@@ -73,6 +73,8 @@ private:
 	FlyCamera camera;
 	// across the picture in degrees; the usual one if there is none
 	std::optional<float> field_of_view;
+	// the player's character would be in the way of the camera
+	bool hides_player = false;
 	// of the scene, with the characters
 	std::span<const render::ModelInstance> instances;
 

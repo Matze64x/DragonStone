@@ -89,7 +89,19 @@ target_link_libraries(story_tests PRIVATE story engine_options Catch2::Catch2Wit
 catch_discover_tests(story_tests)
 
 add_executable(game_tests
+	formats/archive_writer.cpp
+	formats/archive_writer.hpp
+	formats/byte_writer.cpp
+	formats/byte_writer.hpp
+	formats/gamebryo_writer.cpp
+	formats/gamebryo_writer.hpp
+	formats/nif_writer.cpp
+	formats/nif_writer.hpp
+	formats/xml_writer.cpp
+	formats/xml_writer.hpp
 	game/dialog_player_tests.cpp
+	game/game_tests.cpp
 )
-target_link_libraries(game_tests PRIVATE game engine_options Catch2::Catch2WithMain)
+target_include_directories(game_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(game_tests PRIVATE game libdeflate_static engine_options Catch2::Catch2WithMain)
 catch_discover_tests(game_tests)

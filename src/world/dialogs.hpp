@@ -31,11 +31,11 @@ struct Dialog
 	struct Camera
 	{
 		float start = 0.0f;
-		// The place is relative to the feet of this speaker, who looks in the direction of the yaw. Without one, it is a place in the level.
+		// The place is relative to the feet of this speaker, who looked in the direction of the yaw. Without one, it is a place in the level.
 		std::string speaker;
 		float speaker_yaw = 0.0f;
 		glm::vec3 position{0.0f};
-		// in radians, like those of the player's camera
+		// In radians, like those of the player's camera. The yaw is relative to that of the speaker.
 		float yaw = 0.0f;
 		float pitch = 0.0f;
 		// across the picture in degrees

@@ -13,7 +13,8 @@ A `Shot` is a line. Its `id` is its place in the tree, such as `3.0.0`; those wi
   anything else is an event of the story, which knows it as `EVENT_<name>`.
 - `Speaker`, `Cue` (the English text; two others are Spanish and Italian), `SoundEvent`
 - `AnimationData` and `CameraData` have tracks with animations by `start` and `length` in seconds. The animations `FACE_...` move the lips. A camera's place (`x`, `y`, `z`) is relative to
-  the feet of `baseactor`; `actorx` and so on tell where this one stood, and `actoryaw` in which direction. `yaw` is 0 along the second axis and grows to the right.
+  the feet of `baseactor`; `actorx` and so on tell where this one stood, and `actoryaw` in which direction it looked (0 is along the
+  second axis, and it grows to the right). `yaw` is relative to that direction, but the place isn't turned.
 
 `Cast` tells which character a speaker is; `Flags` has names for the flags.
 

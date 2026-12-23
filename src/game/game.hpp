@@ -121,8 +121,13 @@ public:
 	const DialogPlayer* get_dialog() const { return dialog.get(); }
 	// what characters say while the game goes on
 	const std::vector<std::unique_ptr<DialogPlayer>>& get_remarks() const { return remarks; }
+	struct Speaker
+	{
+		glm::vec3 position{0.0f};
+		float yaw = 0.0f;
+	};
 	// where a speaker of the dialog is; nullopt if it isn't in the level
-	std::optional<glm::vec3> find_speaker(const std::string& speaker) const;
+	std::optional<Speaker> find_speaker(const std::string& speaker) const;
 	const std::optional<Message>& get_message() const { return message; }
 	// a hint for the player; empty if there is none
 	const std::string& get_hint() const { return hint; }
@@ -225,6 +230,8 @@ private:
 
 	// the current level
 	const world::Level* level = nullptr;
+	// Whoever runs the game may load the next level into the same object, so its own name doesn't tell where the players were.
+	std::string level_name;
 	std::unique_ptr<sim::Collision> collision;
 	std::unique_ptr<sim::Navigation> navigation;
 	std::unique_ptr<sim::Simulation> simulation;

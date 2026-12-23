@@ -107,6 +107,8 @@ public:
 	// While it is held, its script waits. Whoever holds it can let it look somewhere and play animations.
 	void hold(std::size_t character, bool is_held);
 	void look_at(std::size_t character, glm::vec3 position);
+	// where it looks as soon as it has turned
+	float get_wanted_yaw(std::size_t character) const;
 	// in lower case; empty for none
 	void show_animation(std::size_t character, const std::string& animation);
 	// Orders come before the script, which goes on afterwards. The text is reported when they are done.

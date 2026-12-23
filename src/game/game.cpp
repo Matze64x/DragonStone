@@ -79,15 +79,15 @@ void Game::enter(const world::Level& new_level)
 {
 	if (!level_request) return;
 	const LevelRequest request = *std::exchange(level_request, std::nullopt);
-	const auto get_names = [](const world::Level& any) { return world::split_level(any.name); };
-	const bool is_new = !level || formats::to_lower(level->name) != formats::to_lower(new_level.name);
+	const bool is_new = !is_here(new_level.name);
 	if (level && is_new)
 	{
-		const world::LevelName old = get_names(*level);
+		const world::LevelName old = world::split_level(level_name);
 		raise("EngineRegionEnded", {std::string(engine_object), old.region, old.part});
 	}
-	level = &new_level;
 	end_dialog(true);
+	level = &new_level;
+	level_name = new_level.name;
 	remarks.clear();
 	// first what uses the others
 	simulation.reset();
@@ -115,7 +115,7 @@ void Game::enter(const world::Level& new_level)
 	}
 	for (Registration& registration : registrations) registration.is_inside = false;
 	camera_shot.reset();
-	const world::LevelName name = get_names(new_level);
+	const world::LevelName name = world::split_level(level_name);
 	if (is_new) raise("EngineRegionLoaded", {std::string(engine_object), name.region, name.part});
 }
 
@@ -262,13 +262,14 @@ const std::string& Game::find_character_name(const DialogPlayer& player, const s
 	return actor == player.get_dialog().cast.end() ? speaker : actor->second;
 }
 
-std::optional<glm::vec3> Game::find_speaker(const std::string& speaker) const
+std::optional<Game::Speaker> Game::find_speaker(const std::string& speaker) const
 {
 	if (!simulation || !dialog) return std::nullopt;
 	const std::string& name = find_character_name(*dialog, speaker);
-	if (formats::to_lower(name) == player_name) return simulation->get_player(0).position;
+	if (formats::to_lower(name) == player_name) return Speaker{.position = simulation->get_player(0).position, .yaw = simulation->get_player(0).yaw};
 	const std::optional<std::size_t> character = find_character(name);
-	return character ? std::optional(simulation->get_characters()->get_state(*character).position) : std::nullopt;
+	if (!character) return std::nullopt;
+	return Speaker{.position = simulation->get_characters()->get_state(*character).position, .yaw = simulation->get_characters()->get_wanted_yaw(*character)};
 }
 
 void Game::begin_dialog(const std::string& name)
@@ -290,10 +291,18 @@ void Game::begin_dialog(const std::string& name)
 	dialog = std::make_unique<DialogPlayer>(std::move(*source), make_flags(name));
 	if (!simulation) return;
 	sim::Characters& characters = *simulation->get_characters();
+	// whoever is closest is the one that the player looks at
+	float distance = max_interaction_distance * 2.0f;
 	for (const auto& [speaker, actor] : dialog->get_dialog().cast)
 	{
 		const std::optional<std::size_t> character = find_character(actor);
 		if (!character) continue;
+		const glm::vec3 way = characters.get_state(*character).position - simulation->get_player(0).position;
+		if (turns_characters && glm::length(way) < distance && glm::length(glm::vec2(way)) > 0.01f)
+		{
+			distance = glm::length(way);
+			simulation->turn_player(0, to_yaw(way));
+		}
 		characters.hold(*character, true);
 		if (turns_characters) characters.look_at(*character, simulation->get_player(0).position);
 		held_characters.push_back(*character);
@@ -435,7 +444,9 @@ void Game::use_item(const world::Item& item)
 	if (is_locked) return show_message({.text = "It is locked.", .buttons = {"OK"}, .name = {}});
 	const world::Point* const point = find_point(item.destination);
 	// the story may have sent the player elsewhere already
-	if (point && !level_request) level_request = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
+	if (!point || level_request) return;
+	if (is_here(point->level_directory)) simulation->move_player(0, point->position + glm::vec3(0.0f, 0.0f, 0.1f), to_yaw(point->direction));
+	else level_request = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
 }
 
 bool Game::is_item_visible(const world::Item& item) const
@@ -465,7 +476,7 @@ std::vector<std::string> Game::take_problems()
 
 bool Game::is_here(const std::string& level_directory) const
 {
-	return level && formats::to_lower(level_directory) == formats::to_lower(level->name);
+	return level && formats::to_lower(level_directory) == formats::to_lower(level_name);
 }
 
 const world::Point* Game::find_point(const std::string& name) const

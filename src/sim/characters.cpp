@@ -175,6 +175,11 @@ void Characters::look_at(std::size_t index, glm::vec3 position)
 	if (glm::length(glm::vec2(way)) > 0.01f) character.held_yaw = get_yaw(way);
 }
 
+float Characters::get_wanted_yaw(std::size_t character) const
+{
+	return characters.at(character).held_yaw.value_or(characters.at(character).state.yaw);
+}
+
 void Characters::show_animation(std::size_t index, const std::string& animation)
 {
 	CharacterState& state = characters.at(index).state;
@@ -513,7 +518,7 @@ void Characters::add_functions()
 	{
 		const std::string name = get_text(arguments, 0);
 		const bool value = get_number(arguments, 1) != 0.0;
-		raise_event(name, value);
+		// whoever runs the game tells it to the story and to all characters
 		reports.push_back({.kind = Report::Kind::Event, .character = std::size_t(current - first_character_id), .text = name, .value = value});
 		return ScriptHost::Result();
 	});

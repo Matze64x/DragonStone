@@ -187,7 +187,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position);
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
-	if (is_dialog_camera || camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
+	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all);
 	instances = all;
@@ -196,6 +196,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 bool GameView::place_story_camera()
 {
 	field_of_view.reset();
+	hides_player = false;
 	if (const std::optional<game::CameraShot> shot = game->get_camera_shot())
 	{
 		camera.position = shot->position;
@@ -207,15 +208,25 @@ bool GameView::place_story_camera()
 	const game::DialogPlayer* const dialog = game->get_dialog();
 	const world::Dialog::Camera* const source = dialog ? dialog->find_camera() : nullptr;
 	if (!source) return false;
-	glm::vec3 place(0.0f);
+	camera.position = source->position;
+	camera.yaw = source->yaw;
 	if (!source->speaker.empty())
 	{
-		const std::optional<glm::vec3> speaker = game->find_speaker(source->speaker);
+		const std::optional<game::Game::Speaker> speaker = game->find_speaker(source->speaker);
 		if (!speaker) return false;
-		place = *speaker;
+		// it turns with whoever talks
+		const float turn = speaker->yaw - source->speaker_yaw;
+		const glm::vec3 offset = source->position;
+		camera.position = speaker->position + glm::vec3(offset.x * std::cos(turn) + offset.y * std::sin(turn), offset.y * std::cos(turn) - offset.x * std::sin(turn), offset.z);
+		camera.yaw = speaker->yaw + source->yaw;
+		// whoever stands in front of the camera is left out
+		constexpr float body_radius = 0.6f;
+		const glm::vec2 way = glm::vec2(speaker->position - camera.position);
+		const glm::vec2 player = glm::vec2(shown_position - camera.position);
+		const float part = glm::dot(player, way) / std::max(glm::dot(way, way), 0.01f);
+		const bool is_speaker = glm::distance(speaker->position, shown_position) < 0.1f;
+		hides_player = !is_speaker && part > -0.3f && part < 1.0f && glm::distance(player, way * part) < body_radius;
 	}
-	camera.position = place + source->position;
-	camera.yaw = source->yaw;
 	camera.pitch = source->pitch;
 	field_of_view = source->field_of_view;
 	return true;

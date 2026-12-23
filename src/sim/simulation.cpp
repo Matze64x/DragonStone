@@ -94,6 +94,11 @@ const PlayerState& Simulation::get_player(std::size_t player) const
 	return players.at(player)->state;
 }
 
+void Simulation::turn_player(std::size_t player, float yaw)
+{
+	players.at(player)->state.yaw = yaw;
+}
+
 void Simulation::move_player(std::size_t index, glm::vec3 position, float yaw)
 {
 	Player& player = *players.at(index);

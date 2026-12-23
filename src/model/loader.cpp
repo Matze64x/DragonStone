@@ -271,6 +271,15 @@ private:
 	}
 };
 
+void add_roots(Builder& builder, const formats::NifFile& file, std::string_view name)
+{
+	for (const uint32_t root : file.roots)
+	{
+		const formats::NifAsset* const asset = file.find<formats::NifAsset>(root);
+		builder.add(file, name, asset ? asset->root : root);
+	}
+}
+
 // a path relative to another file, like those in KFM files
 std::string resolve_path(std::string_view file_name, std::string_view relative)
 {
@@ -314,6 +323,17 @@ std::vector<uint32_t> find_carriers(const Model& model, const formats::Character
 		}
 	}
 	return carriers;
+}
+
+// The skeleton for a file with a part of a character, which only has the names of its bones. Such files are in the directory "Meshes" next to it.
+std::optional<std::string> find_skeleton(const formats::GameFiles& files, const formats::NifFile& file, std::string_view lower_name)
+{
+	constexpr std::string_view mesh_directory = "/meshes/";
+	const std::size_t directory = lower_name.rfind(mesh_directory);
+	const bool has_skin = std::ranges::any_of(file.blocks, [](const formats::NifBlock& block) { return std::holds_alternative<formats::NifSkin>(block); });
+	if (directory == std::string_view::npos || !has_skin) return std::nullopt;
+	std::string skeleton = std::string(lower_name.substr(0, directory)) + "/skeleton.nif";
+	return files.find(skeleton) ? std::optional(std::move(skeleton)) : std::nullopt;
 }
 
 AnimatedModel load_character(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, const formats::NifFile& file, const formats::NifTemplate& character, std::string_view name, TextureCache& textures)
@@ -371,22 +391,28 @@ Model build_model(const formats::NifFile& file, std::string_view name, TextureCa
 {
 	Model model;
 	Builder builder(model, textures);
-	for (const uint32_t root : file.roots)
-	{
-		const formats::NifAsset* const asset = file.find<formats::NifAsset>(root);
-		builder.add(file, name, asset ? asset->root : root);
-	}
+	add_roots(builder, file, name);
 	return model;
 }
 
 AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
 {
 	const formats::NifFile file = read_file(files, name);
-	const std::string key = to_lower(name);
+	std::string key = to_lower(name);
+	std::ranges::replace(key, '\\', '/');
 	for (const uint32_t root : file.roots)
 	{
 		if (const formats::NifTemplate* const character = file.find<formats::NifTemplate>(root)) return load_character(files, catalog, file, *character, key, textures);
 	}
-	return {.model = build_model(file, key, textures), .animations = read_animations(file)};
+	AnimatedModel result;
+	Builder builder(result.model, textures);
+	if (const std::optional<std::string> skeleton_name = find_skeleton(files, file, key))
+	{
+		const formats::NifFile skeleton = read_file(files, *skeleton_name);
+		for (const uint32_t root : skeleton.roots) builder.add(skeleton, *skeleton_name, root);
+	}
+	add_roots(builder, file, key);
+	result.animations = read_animations(file);
+	return result;
 }
 } // namespace model

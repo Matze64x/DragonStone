@@ -6,6 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "formats/archive_writer.hpp"
 #include "formats/byte_writer.hpp"
 #include "formats/error.hpp"
 #include "formats/game_files.hpp"
@@ -115,6 +116,23 @@ TEST_CASE("bones move the vertices of a mesh together")
 	CHECK(model::find_bounds(model, model.place_nodes(poses)).max.z == Approx(5.0f));
 	poses[*model.find_node("Lower")].translation.z = 10.0f;
 	CHECK(model::find_bounds(model, model.place_nodes(poses)).max.z == Approx(15.0f));
+}
+
+TEST_CASE("a part of a character gets the skeleton next to it")
+{
+	const auto to_text = [](const std::vector<std::byte>& data) { return std::string(reinterpret_cast<const char*>(data.data()), data.size()); };
+	// the part only has the names of the bones, all of them at the same place
+	NifWriter skeleton;
+	skeleton.add_node("Scene Root", {1});
+	skeleton.add_node("Lower", {2}, {0.0f, 0.0f, 7.0f});
+	skeleton.add_node("Upper", {}, {0.0f, 0.0f, 20.0f});
+	const std::vector<TestEntry> entries{{"Win32\\Characters\\Human\\Skeleton.nif", to_text(skeleton.finish())}, {"Win32\\Characters\\Human\\Meshes\\Body.nif", to_text(make_skinned_model().finish())}};
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive(entries))});
+	model::TextureCache textures(files);
+	const model::Model model = model::load_model(files, {}, "Win32/Characters/Human/Meshes/Body.nif", textures).model;
+	CHECK(model.nodes.size() == 3);
+	CHECK(model::find_bounds(model, model.place_nodes(model.get_poses())).max.z == Approx(7.0f));
 }
 
 TEST_CASE("a node within itself is rejected or left out")

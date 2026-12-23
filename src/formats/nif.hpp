@@ -9,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-// What the engine uses of the block types in Gamebryo files, see docs/formats/nif.md. Coordinates are in centimeters, the third one points up.
+// What the engine uses of the block types in Gamebryo files, see docs/formats/nif.md. The third coordinate points up.
 namespace formats
 {
 using Float2 = std::array<float, 2>;

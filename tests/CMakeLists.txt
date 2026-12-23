@@ -9,6 +9,8 @@ list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 include(Catch)
 
 add_executable(formats_tests
+	formats/archive_writer.cpp
+	formats/archive_writer.hpp
 	formats/byte_writer.cpp
 	formats/byte_writer.hpp
 	formats/character_catalog_tests.cpp
@@ -28,6 +30,8 @@ target_link_libraries(formats_tests PRIVATE formats libdeflate_static engine_opt
 catch_discover_tests(formats_tests)
 
 add_executable(model_tests
+	formats/archive_writer.cpp
+	formats/archive_writer.hpp
 	formats/byte_writer.cpp
 	formats/byte_writer.hpp
 	formats/gamebryo_writer.cpp
@@ -37,5 +41,5 @@ add_executable(model_tests
 	model/model_tests.cpp
 )
 target_include_directories(model_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(model_tests PRIVATE model engine_options Catch2::Catch2WithMain)
+target_link_libraries(model_tests PRIVATE model libdeflate_static engine_options Catch2::Catch2WithMain)
 catch_discover_tests(model_tests)

@@ -3,7 +3,8 @@
 Files with the endings `.nif`, `.kf`, `.item`, `.cat` and `.dialog` are Gamebryo files (see gamebryo.md). NifTools' `nif.xml` describes the fields of
 the block types, Larian's changes included; the parser is `src/formats/nif.cpp`. This is what else one has to know.
 
-- Lengths are in centimeters, the third axis points up. Matrices are stored row by row and multiplied with a column. Quaternions start with w.
+- The third axis points up. Characters are in centimeters. Objects are as well, but their root has a scale of 0.01, so that they and the world are in
+  meters. Matrices are stored row by row and multiplied with a column. Quaternions start with w.
 - `.item` files have a `CStreamableAssetData` as their root, which refers to the actual one.
 - Some directions of vertices (normals and the like) aren't numbers.
 - An object is hidden if the lowest bit of its flags is set.
@@ -26,6 +27,9 @@ green. The models within `.cat` files only refer to the color and the glow; the 
 
 Parts such as weapons have no bones. What carries them is in the catalog (character_catalog.md). Meshes exist in several levels of detail; a text of
 the artists' tool tells which one a mesh is for: `NiBoneLOD#Skin#1#1#` is for the levels 1 to 1, and 0 is the finest.
+
+Parts of characters in `Meshes` directories only have nodes with the names of the bones, all at the same place. The skeleton is `Skeleton.nif` in the
+directory above.
 
 ## Animations
 

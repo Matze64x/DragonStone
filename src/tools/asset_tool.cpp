@@ -192,6 +192,17 @@ std::size_t verify(const formats::GameFiles& files)
 	return failure_count;
 }
 
+// How much larger or smaller a mesh is when its bones place it than it was made. The skeleton stands differently, but it must not tear the mesh apart.
+float find_distortion(const model::Model& model, const model::Mesh& mesh, std::span<const glm::mat4> places)
+{
+	model::Bounds made;
+	for (const model::Vertex& vertex : mesh.vertices) made.add(vertex.position);
+	const model::Bounds placed = model::find_bounds({.nodes = model.nodes, .meshes = {mesh}}, places);
+	const float made_size = glm::length(made.max - made.min);
+	const float placed_size = glm::length(placed.max - placed.min);
+	return std::max(made_size, placed_size) / std::max(std::min(made_size, placed_size), 0.001f);
+}
+
 std::size_t verify_models(const formats::GameFiles& files)
 {
 	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
@@ -211,6 +222,15 @@ std::size_t verify_models(const formats::GameFiles& files)
 		untextured_count += std::size_t(std::ranges::count_if(loaded.model.meshes, [](const model::Mesh& mesh) { return !mesh.material.color; }));
 		animation_count += loaded.animations.size();
 		std::vector<model::Pose> poses = loaded.model.get_poses();
+		const std::vector<glm::mat4> places = loaded.model.place_nodes(poses);
+		for (const model::Mesh& mesh : loaded.model.meshes)
+		{
+			constexpr float max_distortion = 2.0f;
+			// others are swarms of animals, or things that are smaller than they were made
+			if (mesh.skinning.empty() || !name.starts_with("win32/characters/")) continue;
+			const float distortion = find_distortion(loaded.model, mesh, places);
+			if (!(distortion < max_distortion)) throw std::runtime_error(std::format("The bones change the size of the mesh \"{}\" by a factor of {:.2f}", mesh.name, distortion));
+		}
 		for (const model::Animation& animation : loaded.animations) animation.apply(animation.get_duration() / 2.0f, animation.find_nodes(loaded.model), poses);
 		const model::Bounds bounds = model::find_bounds(loaded.model, loaded.model.place_nodes(poses));
 		const glm::vec3 size = bounds.is_empty() ? glm::vec3(0.0f) : bounds.max - bounds.min;

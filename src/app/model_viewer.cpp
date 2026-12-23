@@ -37,7 +37,10 @@ ModelViewer::ModelViewer(const formats::GameFiles& files, render::Renderer& rend
 	}
 	std::ranges::sort(names);
 	if (names.empty()) return;
-	const auto first = std::ranges::find_if(names, [&](const std::string& name) { return to_lower(name).contains(to_lower(model_name)); });
+	const auto matches = [&](const std::string& name) { return to_lower(name).contains(to_lower(model_name)); };
+	// complete characters rather than their parts
+	auto first = std::ranges::find_if(names, [&](const std::string& name) { return matches(name) && to_lower(name).ends_with(".cat"); });
+	if (first == names.end()) first = std::ranges::find_if(names, matches);
 	if (first == names.end()) spdlog::warn("The game has no model whose name contains \"{}\"", model_name);
 	load(first == names.end() ? 0 : std::size_t(first - names.begin()));
 	if (!animation_name.empty())

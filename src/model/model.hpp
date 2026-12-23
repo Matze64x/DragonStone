@@ -16,7 +16,8 @@
 
 #include "formats/nif.hpp"
 
-// What the game's models are for the engine, whatever files they come from. Lengths are in centimeters, the third axis points up.
+// What the game's models are for the engine, whatever files they come from. The third axis points up. Characters are in centimeters,
+// everything else is in meters.
 namespace model
 {
 // where something is, relative to its parent

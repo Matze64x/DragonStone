@@ -43,6 +43,13 @@ float get_font_size()
 	return std::max(ImGui::GetIO().DisplaySize.y / 36.0f, 14.0f);
 }
 
+// of the current window
+void set_font_size(float size)
+{
+	// ImGui::GetFontSize() would include the scale that the window still has from the last frame
+	ImGui::SetWindowFontScale(size / ImGui::GetFont()->FontSize);
+}
+
 // In the middle of the screen, as wide as a part of it. The height is that of its lower or upper end, as a part of the screen.
 void draw_text(const std::string& text, float height, bool grows_up, float size_factor = 1.0f)
 {
@@ -298,7 +305,7 @@ void GameView::draw_dialog()
 	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.7f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
 	ImGui::Begin("Dialog", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-	ImGui::SetWindowFontScale(get_font_size() * 0.9f / ImGui::GetFontSize());
+	set_font_size(get_font_size() * 0.9f);
 	for (std::size_t i = 0; i < choices.size(); i++)
 	{
 		ImGui::PushID(int(i));
@@ -323,7 +330,7 @@ void GameView::draw_message()
 	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.45f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
 	ImGui::Begin("Message", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-	ImGui::SetWindowFontScale(get_font_size() / ImGui::GetFontSize());
+	set_font_size(get_font_size());
 	ImGui::TextWrapped("%s", message->text.c_str());
 	for (std::size_t i = 0; i < message->buttons.size(); i++)
 	{
@@ -341,7 +348,7 @@ void GameView::draw_quests() const
 	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.4f, 0.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
 	ImGui::Begin("Quests", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-	ImGui::SetWindowFontScale(get_font_size() * 0.8f / ImGui::GetFontSize());
+	set_font_size(get_font_size() * 0.8f);
 	const std::vector<game::Game::QuestEntry> quests = game->get_quests();
 	if (quests.empty()) ImGui::TextUnformatted("There are no quests yet.");
 	for (auto entry = quests.rbegin(); entry != quests.rend(); ++entry)

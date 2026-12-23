@@ -8,7 +8,7 @@
 #include <spdlog/spdlog.h>
 
 #include "formats/text.hpp"
-#include "sim/level_collision.hpp"
+#include "sim/geometry.hpp"
 
 namespace app
 {
@@ -62,7 +62,7 @@ void GameView::enter(const std::string& level_directory, glm::vec3 position, flo
 		show_message(scene.load(episode, level_directory, lighting_name).value_or(""));
 		character.add_to(renderer);
 	}
-	collision = sim::build_collision(scene.get_level());
+	collision = std::make_unique<sim::Collision>(sim::build_geometry(scene.get_level()));
 	simulation = std::make_unique<sim::Simulation>(*collision);
 	own_player = simulation->add_player(position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
 	last_state = simulation->get_player(own_player);

@@ -26,8 +26,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
   The third axis points up. Characters are in centimeters, everything else (by the scale of its root) is in meters, like the world.
 - `src/world`: the game's levels as they are at the beginning (`load_level`), with their items and doors (`items`), and their light (`load_lighting`). `tree_builder` grows trees. Without vkte.
-- `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. Uses Jolt for collisions, which only its `.cpp` files include. Without
-  vkte.
+- `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. Uses Jolt for collisions and
+  Recast to find ways (`Navigation`), which only its `.cpp` files include. Without vkte.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`

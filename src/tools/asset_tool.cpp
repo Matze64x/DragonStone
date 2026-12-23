@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +35,9 @@
 #include "model/loader.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
-#include "sim/level_collision.hpp"
+#include "sim/collision.hpp"
+#include "sim/geometry.hpp"
+#include "sim/navigation.hpp"
 #include "sim/simulation.hpp"
 #include "tools/xml_names.hpp"
 #include "world/items.hpp"
@@ -49,7 +52,7 @@ constexpr std::string_view usage =
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
-	"  verify-levels <game directory>               load every level and tell what is missing in it\n";
+	"  verify-levels <game directory> [text]        load every level whose name contains <text> and tell what is missing in it\n";
 
 bool contains_text(const formats::GameFiles::Entry& entry, std::string_view text)
 {
@@ -256,7 +259,7 @@ std::string try_place(sim::Collision& collision, glm::vec3 position)
 	return std::format("{} after moving by {:.1f}, {:.1f}, {:.1f} m", state.is_on_ground ? "stands" : "falls", change.x, change.y, change.z);
 }
 
-std::size_t verify_levels(const formats::GameFiles& files)
+std::size_t verify_levels(const formats::GameFiles& files, std::string_view text)
 {
 	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
 	const std::array points{world::load_points(files, world::Episode::EgoDraconis), world::load_points(files, world::Episode::FlamesOfVengeance)};
@@ -284,6 +287,7 @@ std::size_t verify_levels(const formats::GameFiles& files)
 	std::size_t bad_arrival_count = 0;
 	for (const auto& [episode, name] : levels)
 	{
+		if (!formats::to_lower(name).contains(formats::to_lower(text))) continue;
 		try
 		{
 			model::TextureCache textures(files);
@@ -292,12 +296,20 @@ std::size_t verify_levels(const formats::GameFiles& files)
 			for (const world::GrassCell& cell : level.grass) grass_count += cell.placements.size();
 			std::println("{}: {} models, {} placements, {} plants, {} items, {} characters, {} problems", name, level.models.size(), level.placements.size(), grass_count, level.items.size(), level.characters.size(), level.problems.size());
 			for (const std::string& problem : level.problems) std::println("  {}", problem);
-			const std::unique_ptr<sim::Collision> collision = sim::build_collision(level);
+			const sim::Geometry geometry = sim::build_geometry(level);
+			sim::Collision collision(geometry);
+			const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+			const sim::Navigation navigation(geometry);
+			std::println("  {} polygons to walk on, {:.2f} s", navigation.get_polygon_count(), std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
+			for (const world::Character& character : level.characters)
+			{
+				if (!character.flies && !navigation.find_ground(character.position, 1.0f)) std::println("  {} doesn't stand on the ground", character.name);
+			}
 			for (const auto& [point_name, point] : points[std::size_t(episode)])
 			{
 				if (formats::to_lower(point.level_directory) != formats::to_lower(name) || !destinations.contains(point_name)) continue;
 				arrival_count++;
-				const std::string result = try_place(*collision, point.position);
+				const std::string result = try_place(collision, point.position);
 				if (result.empty()) continue;
 				bad_arrival_count++;
 				std::println("  Whoever arrives at {} ({:.1f}, {:.1f}, {:.1f}) {}", point_name, point.position.x, point.position.y, point.position.z, result);
@@ -318,7 +330,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-levels") && count == 2);
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models") && count == 2) || (command == "verify-levels" && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -329,7 +341,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : verify_levels(files)) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

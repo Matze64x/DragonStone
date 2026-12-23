@@ -1,12 +1,11 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <optional>
-#include <vector>
 
 #include <glm/glm.hpp>
+
+#include "sim/geometry.hpp"
 
 namespace JPH
 {
@@ -15,27 +14,11 @@ class PhysicsSystem;
 
 namespace sim
 {
-// what something solid looks like
-struct SolidMesh
-{
-	std::vector<glm::vec3> vertices;
-	// three for each triangle
-	std::vector<uint32_t> indices;
-};
-
-struct SolidPlacement
-{
-	// among the meshes
-	std::size_t mesh = 0;
-	// only moves, turns and scales evenly
-	glm::mat4 transform{1.0f};
-};
-
 // Everything in a level that one can't walk through.
 class Collision
 {
 public:
-	Collision(const std::vector<SolidMesh>& meshes, const std::vector<SolidPlacement>& placements);
+	explicit Collision(const Geometry& geometry);
 	~Collision();
 	Collision(const Collision&) = delete;
 	Collision& operator=(const Collision&) = delete;

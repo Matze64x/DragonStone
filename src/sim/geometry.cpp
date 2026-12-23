@@ -1,4 +1,4 @@
-#include "sim/level_collision.hpp"
+#include "sim/geometry.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -8,9 +8,11 @@
 
 namespace sim
 {
-std::unique_ptr<Collision> build_collision(const world::Level& level)
+Geometry build_geometry(const world::Level& level)
 {
-	std::vector<SolidMesh> meshes(level.models.size());
+	Geometry geometry;
+	std::vector<SolidMesh>& meshes = geometry.meshes;
+	meshes.resize(level.models.size());
 	for (std::size_t i = 0; i < meshes.size(); i++)
 	{
 		const std::vector<glm::mat4> node_places = level.models[i].place_nodes(level.models[i].get_poses());
@@ -25,20 +27,22 @@ std::unique_ptr<Collision> build_collision(const world::Level& level)
 			for (const uint32_t index : mesh.indices) meshes[i].indices.push_back(first + index);
 		}
 	}
-	std::vector<SolidPlacement> placements;
-	const auto add_placement = [&](std::size_t model, const glm::mat4& transform)
+	const auto add_placement = [&](std::size_t model, const glm::mat4& transform, bool is_door)
 	{
-		if (!meshes[model].indices.empty()) placements.push_back({.mesh = model, .transform = transform});
+		if (!meshes[model].indices.empty()) geometry.placements.push_back({.mesh = model, .transform = transform, .is_door = is_door});
 	};
 	for (const world::Placement& placement : level.placements)
 	{
-		if (placement.is_solid) add_placement(placement.model, placement.transform);
+		if (placement.is_solid) add_placement(placement.model, placement.transform, false);
 	}
 	for (std::size_t i = 0; i < level.items.size(); i++)
 	{
 		// the small ones lie around, and nobody should stumble over them
-		if (level.item_models[i] && (level.items[i].type == "Door" || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform);
+		const bool is_door = level.items[i].type == "Door";
+		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door);
 	}
-	return std::make_unique<Collision>(meshes, placements);
+	for (const world::Character& character : level.characters) geometry.places.push_back(character.position);
+	for (const world::Item& item : level.items) geometry.places.push_back(glm::vec3(item.transform[3]));
+	return geometry;
 }
 } // namespace sim

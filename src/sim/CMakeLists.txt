@@ -16,13 +16,29 @@ FetchContent_Declare(jolt
 )
 FetchContent_MakeAvailable(jolt)
 
+set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
+set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)
+set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(recastnavigation
+	GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
+	GIT_TAG 6dc1667f580357e8a2154c28b7867bea7e8ad3a7 # v1.6.0
+	EXCLUDE_FROM_ALL
+	SYSTEM
+)
+# it still asks for a version of CMake that newer ones refuse
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+FetchContent_MakeAvailable(recastnavigation)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+
 add_library(sim STATIC
 	collision.cpp
 	collision.hpp
-	level_collision.cpp
-	level_collision.hpp
+	geometry.cpp
+	geometry.hpp
+	navigation.cpp
+	navigation.hpp
 	simulation.cpp
 	simulation.hpp
 )
 target_include_directories(sim PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(sim PUBLIC glm::glm world PRIVATE Jolt engine_options)
+target_link_libraries(sim PUBLIC glm::glm world PRIVATE Jolt Recast Detour engine_options)

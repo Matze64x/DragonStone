@@ -88,13 +88,13 @@ struct Collision::Layers
 	}
 };
 
-Collision::Collision(const std::vector<SolidMesh>& meshes, const std::vector<SolidPlacement>& placements) : library(use_library()), layers(std::make_unique<Layers>()), system(std::make_unique<JPH::PhysicsSystem>())
+Collision::Collision(const Geometry& geometry) : library(use_library()), layers(std::make_unique<Layers>()), system(std::make_unique<JPH::PhysicsSystem>())
 {
 	// each mesh is only built once for each scale
 	std::map<std::pair<std::size_t, float>, std::size_t> indices;
 	std::vector<std::pair<std::size_t, float>> keys;
 	const auto get_scale = [](const glm::mat4& transform) { return glm::length(glm::vec3(transform[0])); };
-	for (const SolidPlacement& placement : placements)
+	for (const SolidPlacement& placement : geometry.placements)
 	{
 		const std::pair key(placement.mesh, get_scale(placement.transform));
 		if (indices.emplace(key, keys.size()).second) keys.push_back(key);
@@ -107,16 +107,16 @@ Collision::Collision(const std::vector<SolidMesh>& meshes, const std::vector<Sol
 		{
 			threads.emplace_back([&]
 			{
-				for (std::size_t j = next++; j < keys.size(); j = next++) shapes[j] = build_shape(meshes.at(keys[j].first), keys[j].second);
+				for (std::size_t j = next++; j < keys.size(); j = next++) shapes[j] = build_shape(geometry.meshes.at(keys[j].first), keys[j].second);
 			});
 		}
 	}
 
-	const JPH::uint max_bodies = JPH::uint(placements.size()) + 1;
+	const JPH::uint max_bodies = JPH::uint(geometry.placements.size()) + 1;
 	system->Init(max_bodies, 0, 1024, 1024, layers->broad_phase, layers->broad_phase_pairs, layers->pairs);
 	JPH::BodyInterface& bodies = system->GetBodyInterface();
 	JPH::BodyIDVector added;
-	for (const SolidPlacement& placement : placements)
+	for (const SolidPlacement& placement : geometry.placements)
 	{
 		const float scale = get_scale(placement.transform);
 		const JPH::Ref<JPH::Shape>& shape = shapes[indices.at({placement.mesh, scale})];

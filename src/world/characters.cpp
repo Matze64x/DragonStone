@@ -26,6 +26,7 @@ struct Prototype
 	std::string script;
 	std::string faction;
 	std::string physics;
+	std::string inventory;
 	float walking_speed = 1.0f;
 	float running_speed = 6.0f;
 	float sight = 30.0f;
@@ -46,7 +47,7 @@ std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFi
 	if (!list) return prototypes;
 	for (const formats::XmlElement source : list->get_children())
 	{
-		Prototype prototype{.visual = std::string(get_text(source, "VisualUUID")), .script = std::string(get_text(source, "DefaultScript")), .faction = std::string(get_text(source, "FactionName")), .physics = std::string(get_text(source, "PhysicsPrototypeName"))};
+		Prototype prototype{.visual = std::string(get_text(source, "VisualUUID")), .script = std::string(get_text(source, "DefaultScript")), .faction = std::string(get_text(source, "FactionName")), .physics = std::string(get_text(source, "PhysicsPrototypeName")), .inventory = formats::to_lower(get_text(source, "InventoryPrototype"))};
 		prototype.flies = get_text(source, "IsFlying") == "1";
 		if (const std::optional<formats::XmlElement> stats = source.find_child("BaseStats"))
 		{
@@ -115,6 +116,7 @@ public:
 		character.script = get_own("Script").empty() ? prototype->second.script : std::string(get_own("Script"));
 		character.dialog = get_own("Dialog");
 		character.faction = prototype->second.faction;
+		character.inventory = get_own("InventoryPrototype").empty() ? prototype->second.inventory : formats::to_lower(get_own("InventoryPrototype"));
 		character.position = read_vector(*position);
 		// they look against the second axis of their models
 		character.direction = read_rotation(*rotation) * glm::vec3(0.0f, -1.0f, 0.0f);

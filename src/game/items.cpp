@@ -74,7 +74,7 @@ void Game::use_item(const world::Item& item)
 	if (!is_item_visible(item)) return;
 	const auto record = item_records.find(item.id);
 	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
-	if (is_locked) return show_message({.text = "It is locked.", .buttons = {"OK"}, .name = {}});
+	if (is_locked) return show_notice("It is locked.");
 	if (item.type == "Door") return use_door(item);
 	if (item.type == "Container") return open(item);
 	if (!item.can_pick_up) return;
@@ -114,7 +114,7 @@ void Game::open(const world::Item& container)
 		}
 		for (rpg::ItemStack& stack : rpg::roll_treasure(item_data, container.treasure, heroes.front().level, random)) record.contents.push_back(std::move(stack));
 	}
-	if (record.contents.empty()) return show_message({.text = "It is empty.", .buttons = {"OK"}, .name = {}});
+	if (record.contents.empty()) return show_notice("It is empty.");
 	open_container = container.id;
 	open_container_position = glm::vec3(container.transform[3]);
 }
@@ -153,6 +153,13 @@ void Game::run_command(const PlayerInput::Command& command)
 			hero.inventory.take_off(command.slot, item_data);
 			outfit_version++;
 			break;
+		case Kind::Buy: return buy(command.number);
+		case Kind::Sell: return sell(command.number);
+		case Kind::CloseTrade:
+			if (!trader) return;
+			trader.reset();
+			raise("EngineTradeWindowClosed", {std::string("ENGINE_Divinity")});
+			break;
 		case Kind::RaiseStat:
 		{
 			rpg::Stats& stats = hero.stats;
@@ -165,12 +172,97 @@ void Game::run_command(const PlayerInput::Command& command)
 	}
 }
 
+Game::CharacterRecord& Game::stock_trader(const std::string& name)
+{
+	CharacterRecord& record = character_records[name];
+	const auto source = all_characters.find(name);
+	if (record.has_inventory || source == all_characters.end()) return record;
+	record.has_inventory = true;
+	record.gold = 0;
+	const auto inventory = item_data.inventories.find(source->second.inventory);
+	if (inventory == item_data.inventories.end()) return record;
+	for (const world::InventoryEntry& entry : inventory->second)
+	{
+		// what it wears isn't for sale
+		if (entry.prototype == gold_prototype) record.gold += entry.amount;
+		else if (!entry.is_worn) record.goods.push_back({.prototype = entry.prototype, .name = {}, .amount = entry.amount});
+	}
+	return record;
+}
+
+std::optional<Game::Trade> Game::get_trade() const
+{
+	const auto record = trader ? character_records.find(*trader) : character_records.end();
+	if (record == character_records.end()) return std::nullopt;
+	const auto source = all_characters.find(*trader);
+	return Trade{.title = source == all_characters.end() ? *trader : source->second.title, .goods = &record->second.goods, .gold = record->second.gold};
+}
+
+int Game::get_buying_price(const rpg::ItemStack& stack) const
+{
+	// somebody who likes the players very much sells for half
+	constexpr float discount_per_opinion = 0.005f;
+	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+	const auto record = trader ? character_records.find(*trader) : character_records.end();
+	if (!prototype || record == character_records.end()) return 0;
+	return std::max(int(std::lround(float(prototype->gold) * (1.0f - float(record->second.opinion) * discount_per_opinion))), 1);
+}
+
+int Game::get_selling_price(const rpg::ItemStack& stack) const
+{
+	constexpr int part = 4;
+	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+	// the story needs those with a name
+	if (!prototype || prototype->type == "QuestItem" || !stack.name.empty()) return 0;
+	return prototype->gold / part;
+}
+
+void Game::buy(std::size_t number)
+{
+	if (!trader) return;
+	CharacterRecord& record = character_records[*trader];
+	rpg::Hero& hero = heroes.front();
+	if (number >= record.goods.size()) return;
+	rpg::ItemStack& stack = record.goods[number];
+	const int price = get_buying_price(stack);
+	if (price <= 0 || hero.gold < price) return;
+	hero.gold -= price;
+	record.gold += price;
+	rpg::ItemStack bought = stack;
+	bought.amount = 1;
+	if (--stack.amount <= 0) record.goods.erase(record.goods.begin() + std::ptrdiff_t(number));
+	if (!bought.name.empty()) give_item(bought.name, player_name);
+	else receive(std::move(bought));
+}
+
+void Game::sell(std::size_t number)
+{
+	rpg::Hero& hero = heroes.front();
+	if (!trader || number >= hero.inventory.get_bag().size()) return;
+	CharacterRecord& record = character_records[*trader];
+	rpg::ItemStack stack = hero.inventory.get_bag()[number];
+	const int price = get_selling_price(stack);
+	if (price <= 0 || record.gold < price) return;
+	// one of them
+	rpg::ItemStack rest = hero.inventory.take(number);
+	rest.amount--;
+	hero.inventory.add(std::move(rest), item_data);
+	hero.gold += price;
+	record.gold -= price;
+	stack.amount = 1;
+	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(hero.inventory.count(stack.prototype))});
+	const auto same = std::ranges::find_if(record.goods, [&](const rpg::ItemStack& other) { return other.name.empty() && other.prototype == stack.prototype; });
+	if (same != record.goods.end()) same->amount++;
+	else record.goods.push_back(std::move(stack));
+}
+
 void Game::receive(rpg::ItemStack stack)
 {
 	rpg::Hero& hero = heroes.front();
 	const std::string prototype = stack.prototype;
 	const std::string name = stack.name;
 	const int amount = stack.amount;
+	show_notice("+ " + get_title(stack));
 	if (prototype == gold_prototype)
 	{
 		hero.gold += amount;

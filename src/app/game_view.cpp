@@ -142,7 +142,8 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	// closes what is open first
 	if (event_handler.was_key_pressed(vkte::Key::Escape))
 	{
-		if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
+		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
+		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (shows_inventory) shows_inventory = false;
 		else is_mouse_captured = !is_mouse_captured;
 	}
@@ -284,12 +285,14 @@ void GameView::draw_debug_ui()
 
 void GameView::draw_overlay()
 {
+	if (game->get_trade()) return draw_trade();
 	draw_dialog();
 	draw_message();
 	if (shows_quests) draw_quests();
 	if (shows_inventory) draw_inventory();
 	if (game->get_open_container()) draw_container();
 	draw_text(insert_keys(game->get_hint()), 0.05f, false, 0.8f);
+	draw_text(game->get_notice(), 0.6f, true, 0.8f);
 	if (game->get_dialog() || game->get_message()) return;
 	std::string remark;
 	for (const std::unique_ptr<game::DialogPlayer>& player : game->get_remarks())
@@ -434,7 +437,7 @@ void GameView::draw_inventory()
 	for (const auto& [slot, stack] : hero.inventory.get_worn())
 	{
 		ImGui::PushID(slot.c_str());
-		if (draw_item(stack, "")) input.command = {.kind = Kind::TakeOff, .number = 0, .slot = slot};
+		if (draw_item(stack)) input.command = {.kind = Kind::TakeOff, .number = 0, .slot = slot};
 		ImGui::PopID();
 	}
 	ImGui::Separator();
@@ -443,7 +446,7 @@ void GameView::draw_inventory()
 	for (std::size_t i = 0; i < bag.size(); i++)
 	{
 		ImGui::PushID(int(i));
-		if (draw_item(bag[i], "")) input.command = {.kind = Kind::Wear, .number = uint32_t(i), .slot = {}};
+		if (draw_item(bag[i])) input.command = {.kind = Kind::Wear, .number = uint32_t(i), .slot = {}};
 		ImGui::PopID();
 	}
 	ImGui::End();
@@ -463,7 +466,7 @@ void GameView::draw_container()
 	for (std::size_t i = 0; i < contents.size(); i++)
 	{
 		ImGui::PushID(int(i));
-		if (draw_item(contents[i], "")) input.command = {.kind = Kind::Take, .number = uint32_t(i), .slot = {}};
+		if (draw_item(contents[i])) input.command = {.kind = Kind::Take, .number = uint32_t(i), .slot = {}};
 		ImGui::PopID();
 	}
 	if (ImGui::Button("Take all (R)")) input.command = {.kind = Kind::TakeAll, .number = 0, .slot = {}};
@@ -471,5 +474,40 @@ void GameView::draw_container()
 	if (ImGui::Button("Close (Esc)")) input.command = {.kind = Kind::CloseContainer, .number = 0, .slot = {}};
 	ImGui::End();
 	ImGui::PopStyleVar();
+}
+void GameView::draw_trade()
+{
+	using Kind = game::PlayerInput::Command::Kind;
+	const game::Game::Trade trade = *game->get_trade();
+	const rpg::Hero& hero = game->get_hero(own_player);
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const ImVec4 title_color(1.0f, 0.8f, 0.4f, 1.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
+	const auto draw_side = [&](const char* id, float x, const std::string& title, const std::vector<rpg::ItemStack>& stacks, Kind kind)
+	{
+		ImGui::SetNextWindowPos(ImVec2(screen.x * x, screen.y * 0.1f));
+		ImGui::SetNextWindowSize(ImVec2(screen.x * 0.44f, screen.y * 0.75f));
+		ImGui::Begin(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+		set_font_size(get_font_size() * 0.75f);
+		ImGui::TextColored(title_color, "%s", title.c_str());
+		ImGui::BeginChild("goods", ImVec2(0.0f, 0.0f));
+		set_font_size(get_font_size() * 0.75f);
+		for (std::size_t i = 0; i < stacks.size(); i++)
+		{
+			const int price = kind == Kind::Buy ? game->get_buying_price(stacks[i]) : game->get_selling_price(stacks[i]);
+			const bool is_possible = price > 0 && price <= (kind == Kind::Buy ? hero.gold : trade.gold);
+			ImGui::PushID(int(i));
+			ImGui::BeginDisabled(!is_possible);
+			if (draw_item(stacks[i], price > 0 ? std::format("{:>6}  ", price) : "     -  ")) input.command = {.kind = kind, .number = uint32_t(i), .slot = {}};
+			ImGui::EndDisabled();
+			ImGui::PopID();
+		}
+		ImGui::EndChild();
+		ImGui::End();
+	};
+	draw_side("Trader", 0.04f, std::format("{} has {} gold (click to buy)", trade.title, trade.gold), *trade.goods, Kind::Buy);
+	draw_side("Own", 0.52f, std::format("You have {} gold (click to sell)", hero.gold), hero.inventory.get_bag(), Kind::Sell);
+	ImGui::PopStyleVar();
+	draw_text("Esc: end the trade", 0.95f, true, 0.8f);
 }
 } // namespace app

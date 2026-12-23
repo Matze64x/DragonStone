@@ -219,10 +219,10 @@ TEST_CASE("players take things, open containers and put on clothes")
 	CHECK_FALSE(game.get_open_container());
 	CHECK(hero.gold == 30);
 	CHECK(hero.inventory.count("coat") == 2);
+	CHECK(game.get_notice() == "+ apple\n+ apple\n+ coat\n+ 30 it_gold");
+	// one doesn't look into it again
 	use(3);
-	REQUIRE(game.get_message());
-	CHECK(game.get_message()->text == "It is empty.");
-	read_messages(game);
+	CHECK_FALSE(game.find_target(0));
 
 	const uint64_t version = game.get_outfit_version();
 	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeOff, .slot = "torso"}});

@@ -548,6 +548,7 @@ public:
 			const rpg::Hero& hero = game.get_hero(0);
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
+		std::println("  {} trades, {} things bought", trade_count, bought_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
 		return endless_count;
@@ -563,6 +564,8 @@ private:
 	rpg::Random random{1};
 	bool has_started = false;
 	std::size_t line_count = 0;
+	std::size_t trade_count = 0;
+	std::size_t bought_count = 0;
 	std::size_t endless_count = 0;
 	std::set<std::string> problems;
 
@@ -605,12 +608,49 @@ private:
 		finish_talk();
 	}
 
+	// buys something and sells it again
+	void check_trade()
+	{
+		using Kind = game::PlayerInput::Command::Kind;
+		const auto act = [&](Kind kind, std::size_t number) { tick({.command = game::PlayerInput::Command{.kind = kind, .number = uint32_t(number)}}); };
+		const auto expect = [&](bool is_right, std::string_view what)
+		{
+			if (is_right) return;
+			problems.insert(std::format("The trade with {} goes wrong: {}", game.get_trade()->title, what));
+			endless_count++;
+		};
+		const rpg::Hero& hero = game.get_hero(0);
+		trade_count++;
+		const std::vector<rpg::ItemStack>& goods = *game.get_trade()->goods;
+		const auto wanted = std::ranges::find_if(goods, [&](const rpg::ItemStack& stack) { return stack.name.empty() && game.get_buying_price(stack) > 0 && game.get_buying_price(stack) <= hero.gold && game.get_selling_price(stack) > 0; });
+		if (wanted != goods.end())
+		{
+			const std::string prototype = wanted->prototype;
+			const int buying_price = game.get_buying_price(*wanted);
+			const int selling_price = game.get_selling_price(*wanted);
+			const int gold = hero.gold;
+			const int count = hero.inventory.count(prototype);
+			act(Kind::Buy, std::size_t(wanted - goods.begin()));
+			expect(hero.gold == gold - buying_price && hero.inventory.count(prototype) == count + 1, "buying " + prototype);
+			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
+			act(Kind::Sell, std::size_t(std::ranges::find(bag, prototype, &rpg::ItemStack::prototype) - bag.begin()));
+			expect(hero.gold == gold - buying_price + selling_price && hero.inventory.count(prototype) == count, "selling " + prototype);
+			bought_count++;
+		}
+		act(Kind::CloseTrade, 0);
+	}
+
 	void finish_talk()
 	{
 		constexpr int max_steps = 10000;
 		for (int i = 0; i < max_steps; i++)
 		{
-			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.is_cutscene())) return;
+			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.get_trade() && !game.is_cutscene())) return;
+			if (game.get_trade())
+			{
+				check_trade();
+				continue;
+			}
 			game::PlayerInput input{.skips = true};
 			if (!game.get_dialog() && !game.get_message())
 			{

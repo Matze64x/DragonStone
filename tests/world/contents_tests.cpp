@@ -101,7 +101,7 @@ TEST_CASE("items come from both of their directories")
 TEST_CASE("characters get what they don't have from their prototypes")
 {
 	const TestElement stats = make_element("BaseStats", {}, {make_element("Stat", {{"Type", "WalkingSpeed"}, {"Value", "1.5"}}), make_element("Stat", {{"Type", "RunningSpeed"}, {"Value", "5"}})});
-	const TestElement guard = make_element("Character", {{"UUID", "Guard"}}, {stats, make_text("VisualUUID", "Soldier"), make_text("DefaultScript", "Stand.lua"), make_text("FactionName", "Good"), make_text("PhysicsPrototypeName", "Human")});
+	const TestElement guard = make_element("Character", {{"UUID", "Guard"}}, {stats, make_text("VisualUUID", "Soldier"), make_text("DefaultScript", "Stand.lua"), make_text("FactionName", "Good"), make_text("PhysicsPrototypeName", "Human"), make_text("InventoryPrototype", "Guards")});
 	const TestElement size = make_element("Physic", {{"Name", "Human"}}, {make_text("Height", "1.2"), make_text("Radius", "0.3")});
 	const auto make_visual = [](const std::string& name, const std::string& file) { return make_element("Visual", {{"UUID", name}}, {make_text("TemplateName", file)}); };
 	const auto make_character = [](const std::string& name, const std::string& prototype, const std::string& script, const std::string& visual, const std::string& visual_override) { return Attributes{{"PrototypeUUID", prototype}, {"UUID", name}, {"RegionName", "Valley"}, {"SubRegionName", "Main"}, {"Script", script}, {"Dialog", "Hello"}, {"Name", "Arnold"}, {"FreezePhysics", "0"}, {"VisualPrototypeUUID", visual}, {"VisualPrototypeUUIDOverride", visual_override}, {"CullingRange", "200"}}; };
@@ -121,6 +121,7 @@ TEST_CASE("characters get what they don't have from their prototypes")
 	const world::Character& first = characters[0];
 	CHECK(first.script == "Stand.lua");
 	CHECK(first.faction == "Good");
+	CHECK(first.inventory == "guards");
 	CHECK(first.title == "Arnold");
 	CHECK(first.dialog == "Hello");
 	CHECK(first.model_file == "Win32/Characters/Templates/M_Soldier.cat");

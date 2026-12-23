@@ -6,6 +6,7 @@
 
 #include "formats/text.hpp"
 #include "game/game.hpp"
+#include "rpg/treasure.hpp"
 
 namespace game
 {
@@ -73,6 +74,10 @@ void Game::add_story_calls()
 		{"CharacterSetQuestStatus", &Game::call_set_quest_status},
 		{"CharacterAddGold", &Game::call_add_gold},
 		{"CharacterAddItemsFromPrototype", &Game::call_add_items},
+		{"CharacterOpenTradeWindow", &Game::call_open_trade},
+		{"CharacterGenerateTreasure", &Game::call_generate_treasure},
+		{"CharacterClearGeneratedInventory", &Game::call_clear_inventory},
+		{"CharacterAddCharacterOpinion", &Game::call_add_opinion},
 		{"CharacterRemoveItemsOfPrototype", &Game::call_remove_items},
 		{"CharacterAddExperience", &Game::call_add_experience},
 		{"CharacterAddStatPoints", &Game::call_add_stat_points},
@@ -328,6 +333,35 @@ void Game::call_add_items(Values parameters)
 {
 	// what others have isn't kept yet
 	if (get_name(parameters, 0) == player_name) receive({.prototype = get_name(parameters, 1), .name = {}, .amount = std::max(get_integer(parameters, 2), 1)});
+}
+
+void Game::call_open_trade(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	stock_trader(name);
+	trader = name;
+}
+
+void Game::call_generate_treasure(Values parameters)
+{
+	CharacterRecord& record = stock_trader(get_name(parameters, 0));
+	for (rpg::ItemStack& stack : rpg::roll_treasure(item_data, get_text(parameters, 1), get_integer(parameters, 2), random)) record.goods.push_back(std::move(stack));
+}
+
+void Game::call_clear_inventory(Values parameters)
+{
+	CharacterRecord& record = character_records[get_name(parameters, 0)];
+	// what the story knows stays
+	std::erase_if(record.goods, [](const rpg::ItemStack& stack) { return stack.name.empty(); });
+	record.has_inventory = false;
+}
+
+void Game::call_add_opinion(Values parameters)
+{
+	constexpr int max_opinion = 100;
+	if (get_name(parameters, 1) != player_name) return;
+	int& opinion = character_records[get_name(parameters, 0)].opinion;
+	opinion = std::clamp(opinion + get_integer(parameters, 2), -max_opinion, max_opinion);
 }
 
 void Game::call_remove_items(Values parameters)

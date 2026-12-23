@@ -41,7 +41,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container(); }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade(); }
 
 private:
 	LevelScene& scene;
@@ -94,7 +94,8 @@ private:
 	void draw_quests() const;
 	void draw_inventory();
 	void draw_container();
+	void draw_trade();
 	// the name of an item, and more about it while the mouse is on it; returns whether it was clicked
-	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix) const;
+	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix = {}) const;
 };
 } // namespace app

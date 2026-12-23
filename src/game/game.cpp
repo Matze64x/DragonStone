@@ -91,6 +91,7 @@ void Game::enter(const world::Level& new_level)
 	level_name = new_level.name;
 	remarks.clear();
 	open_container.reset();
+	trader.reset();
 	// first what uses the others
 	simulation.reset();
 	navigation.reset();
@@ -128,10 +129,13 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_count++;
 	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
 	if (input.command) run_command(*input.command);
+	if (trader) return;
 	// everybody waits for the answer
 	if (message)
 	{
 		if (input.choice) answer_message(*input.choice);
+		// there is nothing to choose
+		else if (message->buttons.size() == 1 && !message->is_offer && (input.skips || input.interacts)) answer_message(0);
 		return;
 	}
 	// the story forgets to end some if the player does things in an unusual order
@@ -172,6 +176,7 @@ glm::mat4 Game::get_item_transform(const world::Item& item) const
 
 void Game::tick_timers()
 {
+	if (tick_count >= notice_end_tick) notice.clear();
 	if ((camera_shot || !camera_shot_text.empty()) && tick_count >= camera_shot_end_tick) end_camera_shot();
 	for (std::size_t i = 0; i < later_events.size();)
 	{
@@ -383,6 +388,15 @@ void Game::show_message(Message next)
 	else message = std::move(next);
 }
 
+void Game::show_notice(std::string text)
+{
+	constexpr uint64_t ticks = 3 * sim::ticks_per_second;
+	// several things that are found together
+	const bool goes_on = tick_count < notice_end_tick && text.starts_with('+') && notice.starts_with('+') && std::ranges::count(notice, '\n') < 6;
+	notice = goes_on ? notice + "\n" + text : std::move(text);
+	notice_end_tick = tick_count + ticks;
+}
+
 void Game::answer_message(uint32_t button)
 {
 	if (button >= message->buttons.size()) return;
@@ -431,7 +445,9 @@ std::optional<Target> Game::find_target(std::size_t player) const
 		if (!is_item_visible(item) || !(item.can_pick_up || item.type == "Container" || item.type == "Door" || (item.can_be_used && item.belongs_to_story))) continue;
 		const auto record = item_records.find(item.id);
 		// the origin of some doors is at their top
-		if (record == item_records.end() || record->second.can_be_used) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(item.transform[3]), 2.0f);
+		const bool is_empty = record != item_records.end() && item.type == "Container" && record->second.has_treasure && record->second.contents.empty();
+		const bool is_open = record != item_records.end() && record->second.is_open;
+		if (!is_empty && !is_open && (record == item_records.end() || record->second.can_be_used)) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(item.transform[3]), 2.0f);
 	}
 	return nearest;
 }

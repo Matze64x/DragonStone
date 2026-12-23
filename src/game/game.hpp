@@ -61,7 +61,11 @@ struct PlayerInput
 			// what is in this slot
 			TakeOff,
 			// one of the stats, in the order of rpg::Stats
-			RaiseStat
+			RaiseStat,
+			// one of the trader's goods, or one of what is in the bag
+			Buy,
+			Sell,
+			CloseTrade
 		};
 
 		Kind kind = Kind::Take;
@@ -159,6 +163,8 @@ public:
 	const std::optional<Message>& get_message() const { return message; }
 	// a hint for the player; empty if there is none
 	const std::string& get_hint() const { return hint; }
+	// what has just happened, such as what was found; empty most of the time
+	const std::string& get_notice() const { return notice; }
 	std::optional<Target> find_target(std::size_t player) const;
 	bool is_item_visible(const world::Item& item) const;
 	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
@@ -167,6 +173,18 @@ public:
 	model::Outfit get_outfit(std::size_t player) const;
 	// changes whenever that does
 	uint64_t get_outfit_version() const { return outfit_version; }
+	// what the player trades with somebody
+	struct Trade
+	{
+		std::string title;
+		const std::vector<rpg::ItemStack>* goods = nullptr;
+		int gold = 0;
+	};
+	// nullopt if there is no trade
+	std::optional<Trade> get_trade() const;
+	// for a single one; 0 if it can't be traded
+	int get_buying_price(const rpg::ItemStack& stack) const;
+	int get_selling_price(const rpg::ItemStack& stack) const;
 	// what is in the container that is open; null if none is
 	const std::vector<rpg::ItemStack>* get_open_container() const;
 	// in lower case
@@ -205,6 +223,12 @@ private:
 		std::optional<float> running_speed;
 		// a mark above its head: 0 nothing, 1 has a quest, 2 waits for it, 3 has a reward
 		int quest_mark = 0;
+		// for sale: what it always has, and what the story gives it from time to time
+		std::vector<rpg::ItemStack> goods;
+		int gold = 0;
+		bool has_inventory = false;
+		// of the players; it lowers the prices
+		int opinion = 0;
 	};
 	struct ItemRecord
 	{
@@ -295,12 +319,15 @@ private:
 	std::vector<std::size_t> held_characters;
 	std::optional<Message> message;
 	std::deque<Message> next_messages;
+	std::string notice;
+	uint64_t notice_end_tick = 0;
 	std::string hint;
 	std::string hint_name;
 	uint64_t hint_end_tick = 0;
 	std::optional<CameraShot> camera_shot;
 	uint64_t camera_shot_end_tick = 0;
 	std::string camera_shot_text;
+	std::optional<std::string> trader;
 	std::optional<std::string> open_container;
 	glm::vec3 open_container_position{0.0f};
 	// rewards that the player may choose from, one after the other
@@ -331,6 +358,7 @@ private:
 	void handle_reports();
 	void end_camera_shot();
 	void show_message(Message next);
+	void show_notice(std::string text);
 	void answer_message(uint32_t button);
 	void interact(std::size_t player);
 	void use_item(const world::Item& item);
@@ -351,6 +379,10 @@ private:
 	void open(const world::Item& container);
 	void run_command(const PlayerInput::Command& command);
 	void begin_hero();
+	// with what it has at the beginning
+	CharacterRecord& stock_trader(const std::string& name);
+	void buy(std::size_t number);
+	void sell(std::size_t number);
 	// into the bag of the players, or as gold; tells the story
 	void receive(rpg::ItemStack stack);
 	void lose(const std::string& prototype, int amount);
@@ -385,6 +417,10 @@ private:
 	void call_set_quest_status(Values parameters);
 	void call_add_gold(Values parameters);
 	void call_add_items(Values parameters);
+	void call_open_trade(Values parameters);
+	void call_generate_treasure(Values parameters);
+	void call_clear_inventory(Values parameters);
+	void call_add_opinion(Values parameters);
 	void call_remove_items(Values parameters);
 	void call_add_experience(Values parameters);
 	void call_add_stat_points(Values parameters);

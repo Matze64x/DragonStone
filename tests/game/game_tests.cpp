@@ -143,7 +143,95 @@ std::vector<std::string> read_messages(game::Game& game)
 	}
 	return texts;
 }
+
+using Attributes = std::vector<std::pair<std::string, std::string>>;
+
+TestElement make_element(const std::string& name, const Attributes& attributes, const std::vector<TestElement>& children = {})
+{
+	return {.name = name, .attributes = attributes, .children = children, .text = {}};
+}
+
+std::string make_xml(const TestElement& contents)
+{
+	return to_text(make_xml_file(make_element("root", {}, {contents})));
+}
+
+// something in the valley, one meter from the middle for each number
+TestElement make_item(const std::string& name, const std::string& prototype, int number)
+{
+	const auto make_vector = [](const std::string& x, const std::string& y, const std::string& z) { return make_element("NiPoint3", {{"x", x}, {"y", y}, {"z", z}}); };
+	return make_element("Item", {{"UUID", name}, {"PrototypeUUID", prototype}, {"RegionName", "Valley"}, {"SubRegionName", "Main"}}, {make_element("NiMatrix3", {}, {make_vector("0", "0", "1"), make_vector("0", "1", "0"), make_vector("1", "0", "0")}), make_vector(std::to_string(number * 10), "0", "0")});
+}
 } // namespace
+
+TEST_CASE("players take things, open containers and put on clothes")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const TestElement prototypes = make_element("Items", {}, {
+		make_element("item", {{"UUID", "Apple"}, {"ItemType", "Consumable"}, {"CanPickUp", "1"}, {"CanInteract", "1"}}),
+		make_element("item", {{"UUID", "Coat"}, {"ItemType", "Armor"}, {"CanPickUp", "1"}, {"VisualUUID", "CoatVisual"}}, {make_element("preferredslots", {}, {make_element("preferredslot", {{"PreferredSlot", "torso"}})})}),
+		make_element("item", {{"UUID", "IT_Gold"}, {"ItemType", "Gold"}}),
+		make_element("item", {{"UUID", "Chest"}, {"ItemType", "Container"}, {"CanInteract", "1"}, {"InventoryPrototype", "ChestContents"}})
+	});
+	const auto make_slot = [](const std::string& item, const std::string& amount, const std::string& is_worn) { return make_element("prototypeslots", {}, {make_element("prototypeslot", {{"ItemUUID", item}, {"A", amount}, {"E", is_worn}})}); };
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_itemprototypes.xml", make_xml(prototypes)},
+		{episode + "rpgstats_itemvisualprototypes.xml", make_xml(make_element("visuals", {}, {make_element("itemvisual", {{"UUID", "CoatVisual"}, {"ModelManagerName", "M_Torso_Coat"}, {"Folder", ""}, {"NifFileName", ""}})}))},
+		{episode + "rpgstats_inventoryprototypes.xml", make_xml(make_element("inventoryprototypes", {}, {make_element("inventory", {{"UUID", "ChestContents"}}, {make_slot("Coat", "1", "0"), make_slot("IT_Gold", "30", "0")}), make_element("inventory", {{"UUID", "Player"}}, {make_slot("Coat", "1", "1")})}))},
+		{episode + "Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("GoldenApple", "Apple", 1)}))},
+		{episode + "Regions\\Valley\\Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("Apple_01", "Apple", 2), make_item("Chest_01", "Chest", 3)}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game.enter(level);
+	read_messages(game);
+	using Kind = game::PlayerInput::Command::Kind;
+	const auto tick = [&](const game::PlayerInput& input) { game.tick(std::span(&input, 1)); };
+	const auto use = [&](int number)
+	{
+		game.get_simulation()->move_player(0, {float(number * 10), 0.0f, 0.0f}, 0.0f);
+		tick({.interacts = true});
+	};
+	const rpg::Hero& hero = game.get_hero(0);
+	CHECK(game.get_outfit(0) == model::Outfit{{"torso", "Torso_Coat"}});
+
+	use(1);
+	use(2);
+	CHECK(hero.inventory.count("apple") == 2);
+	REQUIRE(level.items.size() == 3);
+	CHECK_FALSE(game.is_item_visible(level.items[0]));
+	CHECK_FALSE(game.is_item_visible(level.items[1]));
+	// there is nothing left
+	use(2);
+	CHECK(hero.inventory.count("apple") == 2);
+
+	use(3);
+	REQUIRE(game.get_open_container());
+	CHECK(game.get_open_container()->size() == 2);
+	tick({.command = game::PlayerInput::Command{.kind = Kind::Take, .number = 100}});
+	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeAll}});
+	CHECK_FALSE(game.get_open_container());
+	CHECK(hero.gold == 30);
+	CHECK(hero.inventory.count("coat") == 2);
+	use(3);
+	REQUIRE(game.get_message());
+	CHECK(game.get_message()->text == "It is empty.");
+	read_messages(game);
+
+	const uint64_t version = game.get_outfit_version();
+	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeOff, .slot = "torso"}});
+	CHECK(game.get_outfit_version() != version);
+	CHECK(game.get_outfit(0).empty());
+	// without points, nothing happens
+	tick({.command = game::PlayerInput::Command{.kind = Kind::RaiseStat, .number = 1}});
+	CHECK(hero.stats.strength == 1);
+}
 
 TEST_CASE("the story knows when the players come into a level and leave it")
 {

@@ -1,0 +1,289 @@
+// what players do with things, and what they get for quests
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <utility>
+
+#include "formats/text.hpp"
+#include "game/game.hpp"
+#include "rpg/treasure.hpp"
+
+namespace game
+{
+namespace
+{
+constexpr const char* player_name = "player";
+constexpr const char* player_object = "CHARACTER_Player";
+constexpr const char* gold_prototype = "it_gold";
+constexpr const char* left_hand = "handL";
+constexpr const char* right_hand = "handR";
+
+// where a weapon is while nobody fights
+const char* get_back_slot(const world::ItemPrototype& prototype, const std::string& slot)
+{
+	if (prototype.sub_type == "WeaponBow") return "weaponSlotBack4";
+	if (prototype.sub_type == "WeaponShield") return "weaponSlotBack3";
+	return slot == right_hand ? "weaponSlotBack" : "weaponSlotBack2";
+}
+} // namespace
+
+void Game::begin_hero()
+{
+	rpg::Hero& hero = heroes.front();
+	if (const auto start = item_data.inventories.find(player_name); start != item_data.inventories.end())
+	{
+		for (const world::InventoryEntry& entry : start->second)
+		{
+			hero.inventory.add({.prototype = entry.prototype, .name = {}, .amount = entry.amount}, item_data);
+			if (entry.is_worn) hero.inventory.wear(hero.inventory.get_bag().size() - 1, item_data);
+		}
+	}
+	hero.health = float(rpg::get_max_health(hero));
+	hero.mana = float(rpg::get_max_mana(hero));
+}
+
+model::Outfit Game::get_outfit(std::size_t player) const
+{
+	model::Outfit outfit;
+	for (const auto& [slot, stack] : heroes.at(player).inventory.get_worn())
+	{
+		const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+		if (!prototype || prototype->mesh.empty()) continue;
+		outfit[slot == left_hand || slot == right_hand ? get_back_slot(*prototype, slot) : slot] = prototype->mesh;
+	}
+	return outfit;
+}
+
+std::string Game::get_title(const rpg::ItemStack& stack) const
+{
+	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+	const std::string title = prototype && !prototype->title.empty() ? prototype->title : stack.prototype;
+	return stack.amount > 1 ? std::format("{} {}", stack.amount, title) : title;
+}
+
+const std::vector<rpg::ItemStack>* Game::get_open_container() const
+{
+	const auto record = open_container ? item_records.find(*open_container) : item_records.end();
+	return record == item_records.end() ? nullptr : &record->second.contents;
+}
+
+void Game::use_item(const world::Item& item)
+{
+	if (item.belongs_to_story) raise("CharacterItemUsed", {std::string(player_object), "ITEM_" + item.id});
+	// the rules may have taken it away
+	if (!is_item_visible(item)) return;
+	const auto record = item_records.find(item.id);
+	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
+	if (is_locked) return show_message({.text = "It is locked.", .buttons = {"OK"}, .name = {}});
+	if (item.type == "Door") return use_door(item);
+	if (item.type == "Container") return open(item);
+	if (!item.can_pick_up) return;
+	if (item.belongs_to_story) return give_item(item.id, player_name);
+	item_records[item.id].owner = player_name;
+	visibility_version++;
+	receive({.prototype = formats::to_lower(item.prototype), .name = {}, .amount = 1});
+}
+
+void Game::use_door(const world::Item& door)
+{
+	if (door.destination.empty())
+	{
+		// it stays open
+		item_records[door.id].is_open = true;
+		visibility_version++;
+		if (collision) collision->set_solid("item/" + door.id, false);
+		return;
+	}
+	const world::Point* const point = find_point(door.destination);
+	// the story may have sent the player elsewhere already
+	if (!point || level_request) return;
+	const float yaw = std::atan2(point->direction.x, point->direction.y);
+	if (is_here(point->level_directory)) simulation->move_player(0, point->position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
+	else level_request = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = yaw};
+}
+
+void Game::open(const world::Item& container)
+{
+	ItemRecord& record = item_records[container.id];
+	if (!record.has_treasure)
+	{
+		record.has_treasure = true;
+		if (const auto inventory = item_data.inventories.find(container.inventory); inventory != item_data.inventories.end())
+		{
+			for (const world::InventoryEntry& entry : inventory->second) record.contents.push_back({.prototype = entry.prototype, .name = {}, .amount = entry.amount});
+		}
+		for (rpg::ItemStack& stack : rpg::roll_treasure(item_data, container.treasure, heroes.front().level, random)) record.contents.push_back(std::move(stack));
+	}
+	if (record.contents.empty()) return show_message({.text = "It is empty.", .buttons = {"OK"}, .name = {}});
+	open_container = container.id;
+	open_container_position = glm::vec3(container.transform[3]);
+}
+
+void Game::run_command(const PlayerInput::Command& command)
+{
+	using Kind = PlayerInput::Command::Kind;
+	rpg::Hero& hero = heroes.front();
+	switch (command.kind)
+	{
+		case Kind::Take:
+		case Kind::TakeAll:
+		{
+			if (!open_container) return;
+			std::vector<rpg::ItemStack>& contents = item_records[*open_container].contents;
+			std::vector<rpg::ItemStack> taken;
+			if (command.kind == Kind::TakeAll) taken = std::exchange(contents, {});
+			else if (command.number < contents.size())
+			{
+				taken.push_back(contents[command.number]);
+				contents.erase(contents.begin() + command.number);
+			}
+			if (contents.empty()) open_container.reset();
+			for (rpg::ItemStack& stack : taken)
+			{
+				if (!stack.name.empty()) give_item(stack.name, player_name);
+				else receive(std::move(stack));
+			}
+			break;
+		}
+		case Kind::CloseContainer: open_container.reset(); break;
+		case Kind::Wear:
+			if (hero.inventory.wear(command.number, item_data)) outfit_version++;
+			break;
+		case Kind::TakeOff:
+			hero.inventory.take_off(command.slot, item_data);
+			outfit_version++;
+			break;
+		case Kind::RaiseStat:
+		{
+			rpg::Stats& stats = hero.stats;
+			int* const all[] = {&stats.vitality, &stats.strength, &stats.dexterity, &stats.intelligence, &stats.spirit};
+			if (hero.stat_points <= 0 || command.number >= std::size(all)) return;
+			hero.stat_points--;
+			(*all[command.number])++;
+			break;
+		}
+	}
+}
+
+void Game::receive(rpg::ItemStack stack)
+{
+	rpg::Hero& hero = heroes.front();
+	const std::string prototype = stack.prototype;
+	const std::string name = stack.name;
+	const int amount = stack.amount;
+	if (prototype == gold_prototype)
+	{
+		hero.gold += amount;
+		return;
+	}
+	hero.inventory.add(std::move(stack), item_data);
+	if (!name.empty()) raise("CharacterItemAddedToInventory", {std::string(player_object), "ITEM_" + name});
+	raise("CharacterItemPrototypeAddedToInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(hero.inventory.count(prototype))});
+}
+
+void Game::lose(const std::string& prototype, int amount)
+{
+	rpg::Hero& hero = heroes.front();
+	if (hero.inventory.remove(prototype, amount) == 0) return;
+	outfit_version++;
+	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(hero.inventory.count(prototype))});
+}
+
+void Game::give_item(const std::string& item, const std::string& owner)
+{
+	ItemRecord& record = item_records[item];
+	const std::string last_owner = std::exchange(record.owner, owner);
+	if (last_owner == owner) return;
+	visibility_version++;
+	if (collision) collision->set_solid("item/" + item, owner.empty());
+	const auto prototype = story_items.find(item);
+	const rpg::ItemStack stack{.prototype = prototype == story_items.end() ? item : prototype->second, .name = item, .amount = 1};
+	if (last_owner == player_name)
+	{
+		if (heroes.front().inventory.remove_named(item)) outfit_version++;
+		raise("CharacterItemRemovedFromInventory", {std::string(player_object), "ITEM_" + item});
+	}
+	else if (const auto container = item_records.find(last_owner); container != item_records.end()) std::erase_if(container->second.contents, [&](const rpg::ItemStack& other) { return other.name == item; });
+	if (owner == player_name) receive(stack);
+	// characters have no bags yet
+	else if (story_items.contains(owner)) item_records[owner].contents.push_back(stack);
+}
+
+void Game::give_experience(int64_t amount)
+{
+	rpg::Hero& hero = heroes.front();
+	if (rpg::add_experience(hero, amount) > 0) show_message({.text = std::format("You have reached level {}. You can raise {} stats.", hero.level, hero.stat_points), .buttons = {"OK"}, .name = {}});
+}
+
+void Game::give_reward(const std::string& name)
+{
+	const auto reward = item_data.rewards.find(formats::to_lower(name));
+	if (reward == item_data.rewards.end()) return;
+	const auto unpack = [&](const world::Reward::Part& part)
+	{
+		std::vector<rpg::ItemStack> stacks = part.treasure.empty() ? std::vector<rpg::ItemStack>() : rpg::roll_treasure(item_data, part.treasure, heroes.front().level, random);
+		if (!part.item.empty()) stacks.push_back({.prototype = part.item, .name = {}, .amount = part.amount});
+		if (part.gold > 0) stacks.push_back({.prototype = gold_prototype, .name = {}, .amount = part.gold});
+		return stacks;
+	};
+	int experience = 0;
+	std::string text = "You get";
+	for (const world::Reward::Part& part : reward->second.parts)
+	{
+		experience += part.experience;
+		for (rpg::ItemStack& stack : unpack(part))
+		{
+			text += std::format("{} {}", text.ends_with("get") ? "" : ",", get_title(stack));
+			receive(std::move(stack));
+		}
+	}
+	if (experience > 0) text += std::format("{} {} experience", text.ends_with("get") ? "" : ",", experience);
+	show_message({.text = text + ".", .buttons = {"OK"}, .name = {}});
+	give_experience(experience);
+	Offer offer{.choices = {}, .experiences = {}, .left = reward->second.choice_count};
+	for (const world::Reward::Part& part : reward->second.choices)
+	{
+		std::vector<rpg::ItemStack> stacks = unpack(part);
+		// some treasures have nothing for this level
+		if (stacks.empty() && part.experience <= 0) continue;
+		offer.choices.push_back(std::move(stacks));
+		offer.experiences.push_back(part.experience);
+	}
+	if (offer.left <= 0 || offer.choices.empty()) return;
+	offers.push_back(std::move(offer));
+	if (offers.size() == 1) show_offer();
+}
+
+void Game::show_offer()
+{
+	const Offer& offer = offers.front();
+	Message next{.text = std::format("Choose your reward ({} left):", std::min(offer.left, int(offer.choices.size()))), .buttons = {}, .name = {}, .is_offer = true};
+	for (std::size_t i = 0; i < offer.choices.size(); i++)
+	{
+		std::string& button = next.buttons.emplace_back();
+		for (const rpg::ItemStack& stack : offer.choices[i]) button += (button.empty() ? "" : ", ") + get_title(stack);
+		if (offer.experiences[i] > 0) button = std::format("{} experience", offer.experiences[i]);
+	}
+	show_message(std::move(next));
+}
+
+void Game::take_offer(std::size_t choice)
+{
+	if (offers.empty()) return;
+	Offer& offer = offers.front();
+	if (choice >= offer.choices.size()) return;
+	const std::vector<rpg::ItemStack> stacks = std::move(offer.choices[choice]);
+	const int experience = offer.experiences[choice];
+	offer.choices.erase(offer.choices.begin() + std::ptrdiff_t(choice));
+	offer.experiences.erase(offer.experiences.begin() + std::ptrdiff_t(choice));
+	offer.left--;
+	if (offer.left <= 0 || offer.choices.empty())
+	{
+		offers.pop_front();
+		raise("EngineQuestRewardClosed", {std::string("ENGINE_Divinity")});
+	}
+	if (!offers.empty()) show_offer();
+	for (const rpg::ItemStack& stack : stacks) receive(stack);
+	give_experience(experience);
+}
+} // namespace game

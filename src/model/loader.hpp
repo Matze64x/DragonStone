@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,9 @@
 
 namespace model
 {
+// Meshes that a character wears instead of its usual ones, by slot (such as "torso" or "handR"). Their names don't have the "M_" or "F_" for men or women.
+using Outfit = std::map<std::string, std::string>;
+
 struct AnimatedModel
 {
 	Model model;
@@ -36,6 +40,6 @@ std::vector<Animation> load_animations(const formats::GameFiles& files, std::str
 // Loads a character (.cat), an item (.item) or a plain model (.nif) with its animations. Throws a std::runtime_error if there is no such file, a
 // FormatError if it isn't valid.
 AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures);
-// the same without the animations of the KFM file
-AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures);
+// The same without the animations of the KFM file. What isn't there for a character is left out of the outfit.
+AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures, const Outfit& outfit = {});
 } // namespace model

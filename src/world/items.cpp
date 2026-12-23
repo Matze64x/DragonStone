@@ -54,10 +54,27 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 		item.transform = glm::mat4(read_rotation(*rotation));
 		item.transform[3] = glm::vec4(read_vector(*position), 1.0f);
 		item.is_locked = source.find_attribute("IsLocked").value_or("0") != "0";
+		item.can_pick_up = prototype->second.can_pick_up;
+		item.can_be_used = prototype->second.can_be_used;
+		// its own ones count more than those of its kind
+		item.treasure = formats::to_lower(source.find_attribute("TreasurePrototype").value_or(""));
+		if (item.treasure.empty()) item.treasure = prototype->second.treasure;
+		item.inventory = formats::to_lower(source.find_attribute("InventoryPrototype").value_or(""));
+		if (item.inventory.empty()) item.inventory = prototype->second.inventory;
 		if (item.type == "Door") item.destination = source.find_attribute("TriggerUUID").value_or("");
 		item.model_file = prototype->second.model_file;
 		if (item.model_file.empty()) problems.push_back(std::format("The item {} ({}) has no model", item.name, item.prototype));
 		items.push_back(std::move(item));
+	});
+	return items;
+}
+
+std::unordered_map<std::string, std::string> load_story_items(const formats::GameFiles& files, Episode episode)
+{
+	std::unordered_map<std::string, std::string> items;
+	visit_all_contents(files, episode, "Items", [&](const formats::XmlElement& source, bool belongs_to_story)
+	{
+		if (belongs_to_story) items.try_emplace(formats::to_lower(get_attribute(source, "UUID")), formats::to_lower(get_attribute(source, "PrototypeUUID")));
 	});
 	return items;
 }

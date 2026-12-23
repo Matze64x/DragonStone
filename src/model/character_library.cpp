@@ -19,11 +19,12 @@ const Animation* AnimationSet::find(std::string_view name) const
 	return index == indices.end() ? nullptr : &animations[index->second];
 }
 
-std::shared_ptr<const CharacterModel> CharacterLibrary::load(const std::string& file, const std::string& animation_file)
+std::shared_ptr<const CharacterModel> CharacterLibrary::load(const std::string& file, const std::string& animation_file, const Outfit& outfit)
 {
-	const std::string key = formats::normalize_path(file) + "|" + formats::normalize_path(animation_file);
+	std::string key = formats::normalize_path(file) + "|" + formats::normalize_path(animation_file);
+	for (const auto& [slot, mesh] : outfit) key += "|" + slot + "=" + formats::to_lower(mesh);
 	if (const auto model = models.find(key); model != models.end()) return model->second;
-	AnimatedModel source = load_model_alone(files, catalog, file, textures);
+	AnimatedModel source = load_model_alone(files, catalog, file, textures, outfit);
 	const std::shared_ptr<CharacterModel> result = std::make_shared<CharacterModel>(CharacterModel{.model = std::move(source.model), .animations = nullptr});
 	const std::string shared_file = formats::normalize_path(animation_file.empty() ? source.animation_file : animation_file);
 	if (shared_file.empty()) result->animations = std::make_shared<const AnimationSet>(std::move(source.animations));

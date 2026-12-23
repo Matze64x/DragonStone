@@ -44,7 +44,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode))
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
@@ -60,6 +60,7 @@ void Game::start(std::optional<LevelRequest> first_level)
 {
 	constexpr std::string_view first_level_name = "World/004_Tutorial/Main";
 	constexpr std::string_view first_expansion_level_name = "World/Exp_AlerothCity/Main";
+	begin_hero();
 	story_machine->start();
 	raise("EngineStoryStarts", {std::string(engine_object)});
 	if (first_level)
@@ -89,6 +90,7 @@ void Game::enter(const world::Level& new_level)
 	level = &new_level;
 	level_name = new_level.name;
 	remarks.clear();
+	open_container.reset();
 	// first what uses the others
 	simulation.reset();
 	navigation.reset();
@@ -111,7 +113,8 @@ void Game::enter(const world::Level& new_level)
 	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
 	for (const world::Item& item : new_level.items)
 	{
-		if (!is_item_visible(item)) collision->set_solid("item/" + formats::to_lower(item.name), false);
+		const auto record = item_records.find(item.id);
+		if (!is_item_visible(item) || (record != item_records.end() && record->second.is_open)) collision->set_solid("item/" + item.id, false);
 	}
 	for (Registration& registration : registrations) registration.is_inside = false;
 	camera_shot.reset();
@@ -124,6 +127,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	if (!simulation || level_request) return;
 	tick_count++;
 	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
+	if (input.command) run_command(*input.command);
 	// everybody waits for the answer
 	if (message)
 	{
@@ -146,7 +150,9 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_dialogs();
 	tick_timers();
 	tick_areas();
-	if (!is_watching && input.interacts) interact(0);
+	if (open_container && glm::distance(open_container_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_container.reset();
+	if (is_watching) open_container.reset();
+	else if (input.interacts) interact(0);
 }
 
 void Game::end_camera_shot()
@@ -159,7 +165,7 @@ void Game::end_camera_shot()
 glm::mat4 Game::get_item_transform(const world::Item& item) const
 {
 	glm::mat4 transform = item.transform;
-	const auto record = item_records.find(formats::to_lower(item.name));
+	const auto record = item_records.find(item.id);
 	if (record != item_records.end() && record->second.position) transform[3] = glm::vec4(*record->second.position, 1.0f);
 	return transform;
 }
@@ -381,12 +387,14 @@ void Game::answer_message(uint32_t button)
 {
 	if (button >= message->buttons.size()) return;
 	const std::string name = message->name;
+	const bool is_offer = message->is_offer;
 	message.reset();
 	if (!next_messages.empty())
 	{
 		message = std::move(next_messages.front());
 		next_messages.pop_front();
 	}
+	if (is_offer) return take_offer(button);
 	// the first one is yes
 	raise("EngineMessageBoxClosed", {std::string(engine_object), name, int32_t(button == 0 ? 1 : 0)});
 }
@@ -419,8 +427,9 @@ std::optional<Target> Game::find_target(std::size_t player) const
 	for (std::size_t i = 0; i < level->items.size(); i++)
 	{
 		const world::Item& item = level->items[i];
-		if (item.type != "Door" || item.destination.empty() || !is_item_visible(item)) continue;
-		const auto record = item_records.find(formats::to_lower(item.name));
+		// scenery with a name that nobody can do anything with
+		if (!is_item_visible(item) || !(item.can_pick_up || item.type == "Container" || item.type == "Door" || (item.can_be_used && item.belongs_to_story))) continue;
+		const auto record = item_records.find(item.id);
 		// the origin of some doors is at their top
 		if (record == item_records.end() || record->second.can_be_used) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(item.transform[3]), 2.0f);
 	}
@@ -435,23 +444,9 @@ void Game::interact(std::size_t player)
 	else use_item(level->items[target->index]);
 }
 
-void Game::use_item(const world::Item& item)
-{
-	const std::string name = formats::to_lower(item.name);
-	raise("CharacterItemUsed", {std::string(player_object), "ITEM_" + name});
-	const auto record = item_records.find(name);
-	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
-	if (is_locked) return show_message({.text = "It is locked.", .buttons = {"OK"}, .name = {}});
-	const world::Point* const point = find_point(item.destination);
-	// the story may have sent the player elsewhere already
-	if (!point || level_request) return;
-	if (is_here(point->level_directory)) simulation->move_player(0, point->position + glm::vec3(0.0f, 0.0f, 0.1f), to_yaw(point->direction));
-	else level_request = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
-}
-
 bool Game::is_item_visible(const world::Item& item) const
 {
-	const auto record = item_records.find(formats::to_lower(item.name));
+	const auto record = item_records.find(item.id);
 	// how doors open isn't shown yet, so an open one is gone
 	return record == item_records.end() || (record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !record->second.is_open);
 }
@@ -537,16 +532,5 @@ void Game::move_character(const std::string& name, const std::string& point_name
 	}
 	character_records[name].place = place;
 	update_character(name);
-}
-
-void Game::give_item(const std::string& item, const std::string& owner)
-{
-	ItemRecord& record = item_records[item];
-	const std::string last_owner = std::exchange(record.owner, owner);
-	if (last_owner == owner) return;
-	visibility_version++;
-	if (collision) collision->set_solid("item/" + item, owner.empty());
-	if (last_owner == player_name) raise("CharacterItemRemovedFromInventory", {std::string(player_object), "ITEM_" + item});
-	if (owner == player_name) raise("CharacterItemAddedToInventory", {std::string(player_object), "ITEM_" + item});
 }
 } // namespace game

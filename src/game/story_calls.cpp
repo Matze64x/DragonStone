@@ -72,6 +72,16 @@ void Game::add_story_calls()
 		{"CharacterAddQuest", &Game::call_add_quest},
 		{"CharacterSetQuestStatus", &Game::call_set_quest_status},
 		{"CharacterAddGold", &Game::call_add_gold},
+		{"CharacterAddItemsFromPrototype", &Game::call_add_items},
+		{"CharacterRemoveItemsOfPrototype", &Game::call_remove_items},
+		{"CharacterAddExperience", &Game::call_add_experience},
+		{"CharacterAddStatPoints", &Game::call_add_stat_points},
+		{"CharacterAddSkillPoints", &Game::call_add_skill_points},
+		{"CharacterSetStatVitality", &Game::call_set_vitality},
+		{"CharacterSetStatStrength", &Game::call_set_strength},
+		{"CharacterSetStatDexterity", &Game::call_set_dexterity},
+		{"CharacterSetStatIntelligence", &Game::call_set_intelligence},
+		{"CharacterSetStatFatigue", &Game::call_set_spirit},
 		{"TriggerRegisterForCharacter", &Game::call_register_trigger},
 		{"TriggerUnregisterForCharacter", &Game::call_unregister_trigger},
 		{"ItemSetOnStage", &Game::call_item_set_on_stage},
@@ -123,16 +133,23 @@ void Game::call(const std::string& name, Values parameters)
 
 bool Game::query(const std::string& name, std::span<story::Value> parameters)
 {
-	if (name == "IsPlayerFemale" || name == "IsXBox") parameters.back() = int32_t(0);
+	const rpg::Hero& hero = heroes.front();
+	if (name == "IsPlayerFemale") parameters.back() = int32_t(hero.is_female ? 1 : 0);
+	else if (name == "IsXBox") parameters.back() = int32_t(0);
 	// whether the players come from the first game
 	else if (name == "ContinuedFromED") parameters.back() = int32_t(0);
-	else if (name == "CharacterGetGold") parameters.back() = gold;
-	else if (name == "CharacterGetItemPrototypeAmount") parameters.back() = int32_t(0);
+	else if (name == "CharacterGetGold") parameters.back() = int32_t(hero.gold);
+	else if (name == "CharacterGetItemPrototypeAmount") parameters.back() = int32_t(hero.inventory.count(get_name(parameters, 1)));
 	else if (name == "CharacterCheckTriggerForEnemies") return false;
-	else if (name == "CharacterGetVitality" || name == "CharacterGetMaxHitPoints") parameters.back() = 100.0f;
-	// until characters have values
-	else if (name.starts_with("CharacterGetStat")) parameters.back() = int32_t(10);
-	else if (name == "CharacterGetLevel") parameters.back() = int32_t(1);
+	else if (name == "CharacterGetVitality" || name == "CharacterGetMaxHitPoints") parameters.back() = float(rpg::get_max_health(hero));
+	else if (name == "CharacterGetStatVitality") parameters.back() = int32_t(hero.stats.vitality);
+	else if (name == "CharacterGetStatStrength") parameters.back() = int32_t(hero.stats.strength);
+	else if (name == "CharacterGetStatDexterity") parameters.back() = int32_t(hero.stats.dexterity);
+	else if (name == "CharacterGetStatIntelligence") parameters.back() = int32_t(hero.stats.intelligence);
+	else if (name == "CharacterGetStatFatigue") parameters.back() = int32_t(hero.stats.spirit);
+	else if (name == "CharacterGetLevel") parameters.back() = int32_t(hero.level);
+	else if (name == "CharacterGetXP") parameters.back() = int32_t(hero.experience);
+	// until there are skills
 	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(5);
 	else if (name.starts_with("CharacterGet")) parameters.back() = int32_t(0);
 	else
@@ -296,11 +313,66 @@ void Game::call_set_quest_status(Values parameters)
 	const std::string quest = formats::to_lower(get_text(parameters, 1));
 	std::erase_if(quest_log, [&](const auto& entry) { return entry.first == quest; });
 	quest_log.emplace_back(quest, formats::to_lower(get_text(parameters, 2)));
+	const auto source = quests.find(quest);
+	const world::Quest::Status* const status = source == quests.end() ? nullptr : source->second.find_status(get_text(parameters, 2));
+	if (!status) return;
+	for (const std::string& reward : status->rewards) give_reward(reward);
 }
 
 void Game::call_add_gold(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) gold = std::max(gold + get_integer(parameters, 1), 0);
+	if (get_name(parameters, 0) == player_name) heroes.front().gold = std::max(heroes.front().gold + get_integer(parameters, 1), 0);
+}
+
+void Game::call_add_items(Values parameters)
+{
+	// what others have isn't kept yet
+	if (get_name(parameters, 0) == player_name) receive({.prototype = get_name(parameters, 1), .name = {}, .amount = std::max(get_integer(parameters, 2), 1)});
+}
+
+void Game::call_remove_items(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name) lose(get_name(parameters, 1), get_integer(parameters, 2));
+}
+
+void Game::call_add_experience(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name) give_experience(get_integer(parameters, 1));
+}
+
+void Game::call_add_stat_points(Values parameters)
+{
+	heroes.front().stat_points += std::max(get_integer(parameters, 1), 0);
+}
+
+void Game::call_add_skill_points(Values parameters)
+{
+	heroes.front().skill_points += std::max(get_integer(parameters, 1), 0);
+}
+
+void Game::call_set_vitality(Values parameters)
+{
+	heroes.front().stats.vitality = std::max(get_integer(parameters, 1), 1);
+}
+
+void Game::call_set_strength(Values parameters)
+{
+	heroes.front().stats.strength = std::max(get_integer(parameters, 1), 1);
+}
+
+void Game::call_set_dexterity(Values parameters)
+{
+	heroes.front().stats.dexterity = std::max(get_integer(parameters, 1), 1);
+}
+
+void Game::call_set_intelligence(Values parameters)
+{
+	heroes.front().stats.intelligence = std::max(get_integer(parameters, 1), 1);
+}
+
+void Game::call_set_spirit(Values parameters)
+{
+	heroes.front().stats.spirit = std::max(get_integer(parameters, 1), 1);
 }
 
 void Game::call_register_trigger(Values parameters)

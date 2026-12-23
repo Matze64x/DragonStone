@@ -20,7 +20,7 @@ world::ItemData make_data()
 	add({.name = "apple", .type = "Consumable"});
 	add({.name = "it_gold", .type = "Gold"});
 	data.groups["weapons"] = {"sword", "axe"};
-	data.groups["money"] = {"it_gold"};
+	data.groups["money"] = {"gold"};
 	return data;
 }
 } // namespace
@@ -123,5 +123,9 @@ TEST_CASE("treasures fit the level")
 	CHECK(rpg::roll_treasure(data, "nothing", 1, random).empty());
 	const std::vector<rpg::ItemStack> purse = rpg::roll_treasure(data, "purse", 1, random);
 	REQUIRE(purse.size() == 1);
+	CHECK(purse[0].prototype == "it_gold");
 	CHECK(purse[0].amount >= 8);
+	CHECK(purse[0].amount <= 22);
+	data.treasures["hoard"] = {.min_amount = 0, .max_amount = 0, .entries = {{.group = "money", .frequency = -125}}};
+	CHECK(rpg::roll_treasure(data, "hoard", 9, random).at(0).amount == 125);
 }

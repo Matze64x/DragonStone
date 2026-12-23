@@ -372,8 +372,66 @@ std::optional<std::string> find_skeleton(const formats::GameFiles& files, const 
 	return files.find(skeleton) ? std::optional(std::move(skeleton)) : std::nullopt;
 }
 
-AnimatedModel load_character(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, const formats::NifFile& file, const formats::NifTemplate& character, std::string_view name, TextureCache& textures)
+// what a character wears instead of its usual parts
+class Clothes
 {
+public:
+	Clothes(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view character_name, const Outfit& outfit)
+	{
+		const formats::CharacterCatalog::Template* const character = catalog.find_template(get_stem(character_name));
+		if (!character) return;
+		const formats::CharacterCatalog::Prototype& prototype = catalog.prototypes[character->prototype];
+		for (const auto& [slot_name, mesh] : outfit)
+		{
+			const auto slot = std::ranges::find(prototype.slots, slot_name, &formats::CharacterCatalog::Slot::name);
+			const std::string file = find_file(files, prototype.name, mesh);
+			if (slot == prototype.slots.end() || file.empty()) continue;
+			pieces.push_back({.file = file, .bone = slot->bone});
+			for (const formats::CharacterCatalog::Template::Part& part : character->parts)
+			{
+				if (part.slot == slot_name && !part.mesh.empty()) replaced.push_back(formats::to_lower(part.mesh));
+			}
+		}
+	}
+
+	bool replaces(std::string_view mesh) const { return std::ranges::contains(replaced, formats::to_lower(get_stem(mesh))); }
+
+	void add_to(const formats::GameFiles& files, const Model& model, Builder& builder) const
+	{
+		for (const Piece& piece : pieces)
+		{
+			const std::optional<uint32_t> carrier = piece.bone.empty() ? std::nullopt : model.find_node(piece.bone);
+			if (!piece.bone.empty() && !carrier) continue;
+			const formats::NifFile file = read_file(files, piece.file);
+			for (const uint32_t root : file.roots) builder.add(file, piece.file, root, carrier);
+		}
+	}
+
+private:
+	struct Piece
+	{
+		std::string file;
+		// that carries it; empty if it moves with its own bones
+		std::string bone;
+	};
+
+	std::vector<Piece> pieces;
+	std::vector<std::string> replaced;
+
+	static std::string find_file(const formats::GameFiles& files, const std::string& prototype, const std::string& mesh)
+	{
+		const std::string_view prefix = prototype.ends_with("Female") ? "F_" : "M_";
+		for (const std::string& path : {std::format("win32/characters/{}/meshes/{}{}.nif", formats::to_lower(prototype), prefix, mesh), std::format("win32/characters/{}/meshes/{}.nif", formats::to_lower(prototype), mesh), std::format("win32/characters/attachables/{}.nif", mesh)})
+		{
+			if (!mesh.empty() && files.find(path)) return formats::to_lower(path);
+		}
+		return {};
+	}
+};
+
+AnimatedModel load_character(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, const formats::NifFile& file, const formats::NifTemplate& character, std::string_view name, TextureCache& textures, const Outfit& outfit)
+{
+	const Clothes clothes(files, catalog, name, outfit);
 	AnimatedModel result;
 	Builder builder(result.model, textures);
 	bool has_skeleton = false;
@@ -401,11 +459,12 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 	for (const uint32_t part : character.parts)
 	{
 		const formats::NifTemplateMesh* const mesh = file.find<formats::NifTemplateMesh>(part);
-		if (!mesh) continue;
+		if (!mesh || clothes.replaces(mesh->name)) continue;
 		const std::vector<uint32_t> carriers = find_carriers(result.model, catalog, name, mesh->name);
 		if (carriers.empty()) builder.add(file, name, mesh->root);
 		for (const uint32_t carrier : carriers) builder.add(file, name, mesh->root, carrier);
 	}
+	clothes.add_to(files, result.model, builder);
 	append_animations(result.animations, read_animations(file));
 	return result;
 }
@@ -447,14 +506,14 @@ Model build_model(const formats::NifFile& file, uint32_t root, std::string_view 
 	return model;
 }
 
-AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
+AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures, const Outfit& outfit)
 {
 	const formats::NifFile file = read_file(files, name);
 	std::string key = formats::to_lower(name);
 	std::ranges::replace(key, '\\', '/');
 	for (const uint32_t root : file.roots)
 	{
-		if (const formats::NifTemplate* const character = file.find<formats::NifTemplate>(root)) return load_character(files, catalog, file, *character, key, textures);
+		if (const formats::NifTemplate* const character = file.find<formats::NifTemplate>(root)) return load_character(files, catalog, file, *character, key, textures, outfit);
 	}
 	AnimatedModel result;
 	Builder builder(result.model, textures);

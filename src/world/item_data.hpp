@@ -27,6 +27,7 @@ struct ItemPrototype
 	// where one can wear it, such as "torso", "handL" and "handR"
 	std::vector<std::string> slots;
 	bool can_pick_up = false;
+	bool can_be_used = false;
 	int gold = 0;
 	int min_level = 0;
 	int max_level = 0;

@@ -41,7 +41,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices(); }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container(); }
 
 private:
 	LevelScene& scene;
@@ -64,6 +64,8 @@ private:
 	bool walks = false;
 	bool is_mouse_captured = true;
 	bool shows_quests = false;
+	bool shows_inventory = false;
+	uint64_t outfit_version = 0;
 	uint64_t visibility_version = 0;
 	// around the character
 	float camera_yaw = 0.0f;
@@ -78,6 +80,8 @@ private:
 	// of the scene, with the characters
 	std::span<const render::ModelInstance> instances;
 
+	// after the character has changed its clothes
+	void dress_player();
 	// loads the level that the game asks for
 	void change_level();
 	bool has_choices() const;
@@ -88,5 +92,9 @@ private:
 	void draw_dialog();
 	void draw_message();
 	void draw_quests() const;
+	void draw_inventory();
+	void draw_container();
+	// the name of an item, and more about it while the mouse is on it; returns whether it was clicked
+	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix) const;
 };
 } // namespace app

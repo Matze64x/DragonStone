@@ -47,8 +47,15 @@ struct Item
 	// the name of the point that a door leads to; empty for doors that only open
 	std::string destination;
 	bool is_locked = false;
+	bool can_pick_up = false;
+	bool can_be_used = false;
+	// what is in it, for containers: the names of a treasure and an inventory; may be empty
+	std::string treasure;
+	std::string inventory;
 };
 
+// The kinds of the items that the story knows, by their names; both in lower case.
+std::unordered_map<std::string, std::string> load_story_items(const formats::GameFiles& files, Episode episode);
 // Those that are in a level at the beginning; the problems get what is missing.
 std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
 } // namespace world

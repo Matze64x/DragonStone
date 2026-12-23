@@ -532,7 +532,21 @@ public:
 				talk_count++;
 				finish_talk();
 			}
-			std::println("{}: {} areas, {} talks, {} quests, {} lines", name, area_count, talk_count, game.get_quests().size(), line_count);
+			std::size_t use_count = 0;
+			const std::vector<world::Item> items = formats::to_lower(level.name) == formats::to_lower(name) ? level.items : std::vector<world::Item>();
+			for (const world::Item& item : items)
+			{
+				// doors lead away
+				if (item.type == "Door" || !game.is_item_visible(item) || !(item.can_pick_up || item.can_be_used)) continue;
+				go(name, glm::vec3(item.transform[3]) + glm::vec3(0.0f, -0.5f, 0.2f));
+				if (!game.find_target(0)) continue;
+				tick({.interacts = true});
+				if (game.get_open_container()) tick({.command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::TakeAll}});
+				use_count++;
+				finish_talk();
+			}
+			const rpg::Hero& hero = game.get_hero(0);
+			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");

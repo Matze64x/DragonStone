@@ -9,6 +9,7 @@
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
 #include "model/animation.hpp"
+#include "model/loader.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
 
@@ -47,7 +48,7 @@ public:
 	CharacterLibrary(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, TextureCache& textures) : files(files), catalog(catalog), textures(textures) {}
 
 	// Throws like load_model(). A KFM file replaces the usual animations if it is given.
-	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::string& animation_file = {});
+	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::string& animation_file = {}, const Outfit& outfit = {});
 	// forgets the models that nobody uses anymore
 	void clean_up();
 

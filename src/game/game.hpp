@@ -20,12 +20,16 @@
 #include "formats/game_files.hpp"
 #include "formats/osiris.hpp"
 #include "game/dialog_player.hpp"
+#include "model/loader.hpp"
+#include "rpg/hero.hpp"
+#include "rpg/random.hpp"
 #include "sim/collision.hpp"
 #include "sim/navigation.hpp"
 #include "sim/simulation.hpp"
 #include "story/story_machine.hpp"
 #include "world/characters.hpp"
 #include "world/episode.hpp"
+#include "world/item_data.hpp"
 #include "world/items.hpp"
 #include "world/level.hpp"
 #include "world/quests.hpp"
@@ -43,6 +47,28 @@ struct PlayerInput
 	bool skips = false;
 	// takes one of the choices of a dialog or a message
 	std::optional<uint32_t> choice;
+	// what is done with items and points
+	struct Command
+	{
+		enum class Kind : uint8_t
+		{
+			// out of the container that is open; the number is that of the stack
+			Take,
+			TakeAll,
+			CloseContainer,
+			// what has this number in the bag
+			Wear,
+			// what is in this slot
+			TakeOff,
+			// one of the stats, in the order of rpg::Stats
+			RaiseStat
+		};
+
+		Kind kind = Kind::Take;
+		uint32_t number = 0;
+		std::string slot;
+	};
+	std::optional<Command> command;
 };
 
 struct LevelRequest
@@ -83,6 +109,8 @@ struct Message
 	std::vector<std::string> buttons;
 	// by which the story knows it
 	std::string name;
+	// the buttons are rewards, see Game::offers
+	bool is_offer = false;
 };
 
 // The whole campaign: the level where the players are, and everything that is kept while they are elsewhere. It shows nothing by itself. Levels are loaded by whoever
@@ -133,6 +161,14 @@ public:
 	const std::string& get_hint() const { return hint; }
 	std::optional<Target> find_target(std::size_t player) const;
 	bool is_item_visible(const world::Item& item) const;
+	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
+	const world::ItemData& get_item_data() const { return item_data; }
+	// what a player's character wears, for its model
+	model::Outfit get_outfit(std::size_t player) const;
+	// changes whenever that does
+	uint64_t get_outfit_version() const { return outfit_version; }
+	// what is in the container that is open; null if none is
+	const std::vector<rpg::ItemStack>* get_open_container() const;
 	// in lower case
 	bool is_scenery_visible(const std::string& name) const { return !hidden_scenery.contains(name); }
 	// changes whenever something else can be seen
@@ -180,6 +216,16 @@ private:
 		std::optional<glm::vec3> position;
 		// the character or item that has it, in lower case; empty if it lies in the level
 		std::string owner;
+		// what is in it; the treasure only comes to it when somebody opens it
+		std::vector<rpg::ItemStack> contents;
+		bool has_treasure = false;
+	};
+	struct Offer
+	{
+		// what is given for each choice
+		std::vector<std::vector<rpg::ItemStack>> choices;
+		std::vector<int> experiences;
+		int left = 0;
 	};
 	struct Timer
 	{
@@ -204,8 +250,11 @@ private:
 	std::unordered_map<std::string, world::Path> paths;
 	std::unordered_map<std::string, world::Quest> quests;
 	std::unordered_map<std::string, std::string> hints;
+	world::ItemData item_data;
+	// the kinds of those that the story knows
+	std::unordered_map<std::string, std::string> story_items;
 
-	// what is kept; all names are in lower case
+	// what is kept; all names are in lower case, items have their ids
 	std::unordered_map<std::string, CharacterRecord> character_records;
 	std::unordered_map<std::string, ItemRecord> item_records;
 	std::unordered_set<std::string> hidden_scenery;
@@ -224,7 +273,10 @@ private:
 	std::vector<Registration> registrations;
 	// names of quests and statuses, in the order in which they changed
 	std::vector<std::pair<std::string, std::string>> quest_log;
-	int32_t gold = 0;
+	// by player
+	std::vector<rpg::Hero> heroes{1};
+	rpg::Random random;
+	uint64_t outfit_version = 0;
 	uint64_t tick_count = 0;
 	uint64_t visibility_version = 0;
 
@@ -249,6 +301,10 @@ private:
 	std::optional<CameraShot> camera_shot;
 	uint64_t camera_shot_end_tick = 0;
 	std::string camera_shot_text;
+	std::optional<std::string> open_container;
+	glm::vec3 open_container_position{0.0f};
+	// rewards that the player may choose from, one after the other
+	std::deque<Offer> offers;
 	bool cutscene = false;
 	// when something last happened in it
 	uint64_t cutscene_tick = 0;
@@ -289,7 +345,20 @@ private:
 	std::string get_dialog_name(std::size_t character) const;
 	const world::Point* find_point(const std::string& name) const;
 	bool is_here(const std::string& level_directory) const;
+	// one that the story knows; the owner is a character, a container or nobody
 	void give_item(const std::string& item, const std::string& owner);
+	void use_door(const world::Item& door);
+	void open(const world::Item& container);
+	void run_command(const PlayerInput::Command& command);
+	void begin_hero();
+	// into the bag of the players, or as gold; tells the story
+	void receive(rpg::ItemStack stack);
+	void lose(const std::string& prototype, int amount);
+	void give_experience(int64_t amount);
+	void give_reward(const std::string& name);
+	void show_offer();
+	void take_offer(std::size_t choice);
+	std::string get_title(const rpg::ItemStack& stack) const;
 
 	// what the story can tell; the names are the original's
 	void call_set_global_event(Values parameters);
@@ -315,6 +384,16 @@ private:
 	void call_add_quest(Values parameters);
 	void call_set_quest_status(Values parameters);
 	void call_add_gold(Values parameters);
+	void call_add_items(Values parameters);
+	void call_remove_items(Values parameters);
+	void call_add_experience(Values parameters);
+	void call_add_stat_points(Values parameters);
+	void call_add_skill_points(Values parameters);
+	void call_set_vitality(Values parameters);
+	void call_set_strength(Values parameters);
+	void call_set_dexterity(Values parameters);
+	void call_set_intelligence(Values parameters);
+	void call_set_spirit(Values parameters);
 	void call_register_trigger(Values parameters);
 	void call_unregister_trigger(Values parameters);
 	void call_item_set_on_stage(Values parameters);

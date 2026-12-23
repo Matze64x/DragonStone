@@ -60,6 +60,14 @@ Both episodes use the levels of the Battle Tower, each with its own contents.
 `rpgstats_itemprototypes.xml`, which tells the `ItemType` (such as `Door`, `Container` or `Consumable`), the name and the `VisualUUID`. That is found in
 `rpgstats_itemvisualprototypes.xml`: `Win32/Items/<Folder>/<NifFileName>.item`, or in a directory of its own below that.
 
+The names of items for the player are in `rpgstats_itemprototypenames.xml`. `ModelManagerName` of a visual is the mesh for a character that wears the item, in `Win32/Characters/<kind>/Meshes` or
+`Win32/Characters/Attachables`; it replaces the usual mesh in the slot of the same name as the item's `PreferredSlot`. Weapons are on the back in the slots `weaponSlotBack` (right hand),
+`weaponSlotBack2` (left hand), `weaponSlotBack3` (shield) and `weaponSlotBack4` (bow).
+
+A container has an `InventoryPrototype` (`rpgstats_inventoryprototypes.xml`: `A` is the amount, `E` whether it is worn) and a `TreasureID` (`rpgstats_treasures.xml`). A treasure gives `MinAmount` to
+`MaxAmount` times one of its groups, by their frequencies; `DUMMY` is nothing, and a negative frequency is an amount that is always there. The groups are in `rpgstats_itemtypegroups.xml`;
+`Gold` there is the item `IT_Gold`. Item names are only unique for those of the story.
+
 `Characters/*.xml` and `Regions/<region>/Characters/*.xml` place the characters in the same way. `rpgstats_characterprototypes.xml` tells what a `PrototypeUUID` is: values
 (`BaseStats`), the faction, the default script, and the name of its size in `rpgstats_characterphysicsprototypes.xml`, whose height is that of the capsule without its round ends.
 `rpgstats_characterprototypes_visual.xml` gives a visual its `TemplateName`: `Win32/Characters/Templates/<TemplateName>.cat`. The visual is the first one that exists of

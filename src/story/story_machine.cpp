@@ -343,6 +343,8 @@ std::optional<bool> StoryMachine::calculate(const std::string& name, Tuple& para
 	}
 	else if (name == "realsum") parameters.back() = float(get(1) + get(2));
 	else if (name == "realsubtract") parameters.back() = float(get(1) - get(2));
+	else if (name == "realmin") parameters.back() = float(std::min(get(1), get(2)));
+	else if (name == "realmax") parameters.back() = float(std::max(get(1), get(2)));
 	else if (name == "realproduct") parameters.back() = float(get(1) * get(2));
 	else if (name == "integer") parameters.back() = to_integer(get(1));
 	else if (name == "real") parameters.back() = float(get(1));

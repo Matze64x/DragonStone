@@ -163,7 +163,7 @@ std::unordered_map<std::string, Character> load_all_characters(const formats::Ga
 {
 	const Reader reader(files, episode);
 	std::unordered_map<std::string, Character> characters;
-	visit_all_contents(files, episode, "Characters", [&](const formats::XmlElement& source)
+	visit_all_contents(files, episode, "Characters", [&](const formats::XmlElement& source, bool)
 	{
 		std::vector<std::string> problems;
 		if (std::optional<Character> character = reader.read(source, problems)) characters.try_emplace(formats::to_lower(character->name), std::move(*character));

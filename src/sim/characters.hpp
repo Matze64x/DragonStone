@@ -20,6 +20,7 @@
 #include "sim/script_host.hpp"
 #include "world/characters.hpp"
 #include "world/items.hpp"
+#include "world/triggers.hpp"
 
 namespace sim
 {
@@ -58,7 +59,7 @@ public:
 		std::vector<world::Character> characters;
 		// as many as characters; may be null
 		std::vector<std::shared_ptr<const AnimationTimes>> animation_times;
-		// those of other levels are ignored
+		// by their names in lower case, like the paths; those of other levels are ignored
 		std::unordered_map<std::string, world::Point> points;
 		std::unordered_map<std::string, world::Path> paths;
 		std::function<std::optional<std::string>(const std::string&)> read_script;

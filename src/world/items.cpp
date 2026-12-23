@@ -59,31 +59,6 @@ std::unordered_map<std::string, std::string> read_visuals(const formats::GameFil
 }
 } // namespace
 
-std::unordered_map<std::string, Point> load_points(const formats::GameFiles& files, Episode episode)
-{
-	constexpr std::string_view point_type = "5";
-	std::unordered_map<std::string, Point> points;
-	visit_xml_files(files, get_episode_directory(episode) + "/Triggers", [&](const formats::XmlDocument& document)
-	{
-		const std::optional<formats::XmlElement> list = document.get_root().find_child("CRpgStats_V2_TriggerManager");
-		if (!list) return;
-		for (const formats::XmlElement trigger : list->get_children())
-		{
-			if (trigger.find_attribute("Type") != point_type) continue;
-			const std::optional<formats::XmlElement> contents = trigger.find_child("Trigger");
-			const std::optional<formats::XmlElement> orientation = contents ? contents->find_child("Trigger_Orientation") : std::nullopt;
-			const std::optional<formats::XmlElement> base = contents ? contents->find_child("Trigger_base") : std::nullopt;
-			const std::optional<formats::XmlElement> rotation = orientation ? orientation->find_child("NiMatrix3") : std::nullopt;
-			const std::optional<formats::XmlElement> position = orientation ? orientation->find_child("NiPoint3") : std::nullopt;
-			if (!base || !rotation || !position) continue;
-			// characters look against the second axis
-			const glm::vec3 direction = read_rotation(*rotation) * glm::vec3(0.0f, -1.0f, 0.0f);
-			points.try_emplace(std::string(get_attribute(trigger, "UUID")), Point{.level_directory = make_level_directory(get_attribute(*base, "Region"), base->find_attribute("SubRegion").value_or("Main")), .position = read_vector(*position), .direction = direction});
-		}
-	});
-	return points;
-}
-
 std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files, Episode episode)
 {
 	std::unordered_map<std::string, Path> paths;
@@ -98,7 +73,7 @@ std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files
 			const std::optional<formats::XmlElement> position = waypoint.find_child("NiPoint3");
 			if (position) path.waypoints.push_back({.name = std::string(waypoint.find_attribute("Name").value_or("")), .position = read_vector(*position)});
 		}
-		paths.try_emplace(std::string(get_attribute(source, "Name")), std::move(path));
+		paths.try_emplace(formats::to_lower(get_attribute(source, "Name")), std::move(path));
 	}
 	return paths;
 }

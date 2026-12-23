@@ -26,9 +26,9 @@ public:
 	explicit TestWorld(const TestLevel& level = {}) : collision(level), navigation(level)
 	{
 		setup.level_directory = "World/Test/Main";
-		setup.points["Well"] = {.level_directory = "World/Test/Main", .position = {5.0f, 5.0f, 0.0f}, .direction = {1.0f, 0.0f, 0.0f}};
-		setup.points["Elsewhere"] = {.level_directory = "World/Other/Main"};
-		setup.paths["Patrol"] = {.level_directory = "World/Test/Main", .waypoints = {{"A", {0.0f, 0.0f, 0.0f}}, {"B", {4.0f, 0.0f, 0.0f}}, {"C", {4.0f, 4.0f, 0.0f}}}};
+		setup.points["well"] = {.level_directory = "World/Test/Main", .position = {5.0f, 5.0f, 0.0f}, .direction = {1.0f, 0.0f, 0.0f}};
+		setup.points["elsewhere"] = {.level_directory = "World/Other/Main"};
+		setup.paths["patrol"] = {.level_directory = "World/Test/Main", .waypoints = {{"A", {0.0f, 0.0f, 0.0f}}, {"B", {4.0f, 0.0f, 0.0f}}, {"C", {4.0f, 4.0f, 0.0f}}}};
 	}
 
 	// the script is what is in its function BehaveNormal

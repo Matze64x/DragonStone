@@ -18,6 +18,7 @@
 #include "sim/navigation.hpp"
 #include "sim/simulation.hpp"
 #include "world/items.hpp"
+#include "world/triggers.hpp"
 
 namespace app
 {

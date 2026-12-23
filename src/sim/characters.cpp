@@ -87,14 +87,9 @@ std::string get_variable_key(CharacterId owner, const std::string& name)
 }
 } // namespace
 
-Characters::Characters(const Collision& collision, Navigation& navigation, Setup setup) : collision(collision), navigation(navigation), level_directory(formats::to_lower(setup.level_directory)), random(setup.seed), scripts(std::move(setup.read_script))
+Characters::Characters(const Collision& collision, Navigation& navigation, Setup setup) : collision(collision), navigation(navigation), level_directory(formats::to_lower(setup.level_directory)), points(std::move(setup.points)), paths(std::move(setup.paths)), random(setup.seed), scripts(std::move(setup.read_script))
 {
-	// the scripts don't care about the case
-	for (auto& [name, point] : setup.points)
-	{
-		if (formats::to_lower(point.level_directory) == level_directory) points.try_emplace(formats::to_lower(name), std::move(point));
-	}
-	for (auto& [name, path] : setup.paths) paths.try_emplace(formats::to_lower(name), std::move(path));
+	std::erase_if(points, [&](const auto& entry) { return formats::to_lower(entry.second.level_directory) != level_directory; });
 	setup.animation_times.resize(setup.characters.size());
 	for (std::size_t i = 0; i < setup.characters.size(); i++)
 	{

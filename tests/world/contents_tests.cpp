@@ -2,11 +2,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "formats/archive_writer.hpp"
+#include "formats/error.hpp"
 #include "formats/game_files.hpp"
 #include "formats/xml_writer.hpp"
 #include "world/characters.hpp"
+#include "world/dialogs.hpp"
 #include "world/episode.hpp"
 #include "world/items.hpp"
+#include "world/quests.hpp"
+#include "world/triggers.hpp"
 
 namespace
 {
@@ -130,25 +134,98 @@ TEST_CASE("characters get what they don't have from their prototypes")
 	CHECK(characters[2].model_file == "Win32/Characters/Templates/M_Soldier.cat");
 }
 
-TEST_CASE("points and paths are found by their names")
+TEST_CASE("triggers are points or areas")
 {
 	const TestElement base = make_element("Trigger_base", {{"Region", "Valley"}, {"SubRegion", "Tavern"}});
-	const auto make_trigger = [&](const std::string& name, const std::string& type) { return make_element("Trigger", {{"UUID", name}, {"Type", type}}, {make_element("Trigger", {}, {make_element("Trigger_Orientation", {}, {make_quarter_turn(), make_vector("1", "2", "3")}), base})}); };
-	const TestElement triggers = make_element("root", {}, {make_element("CRpgStats_V2_TriggerManager", {}, {make_trigger("Entrance", "5"), make_trigger("Area", "1")})});
+	const auto make_trigger = [&](const std::string& name, const std::string& type, const TestElement& contents) { return make_element("Trigger", {{"UUID", name}, {"Type", type}}, {make_element("Trigger", {}, {contents, base})}); };
+	std::vector<TestElement> corners;
+	for (const auto& [x, y] : {std::pair("0", "0"), std::pair("4", "0"), std::pair("4", "2"), std::pair("2", "2"), std::pair("2", "4"), std::pair("0", "4")}) corners.push_back(make_element("AreaPoint", {}, {make_vector(x, y, "0")}));
+	const TestElement area = make_element("Trigger_area", {}, {make_element("PolyArea", {{"Top", "3"}, {"Bottom", "-1"}}, {make_element("Points", {}, corners)})});
+	const TestElement triggers = make_element("root", {}, {make_element("CRpgStats_V2_TriggerManager", {}, {make_trigger("Entrance", "5", make_element("Trigger_Orientation", {}, {make_quarter_turn(), make_vector("1", "2", "3")})), make_trigger("Start", "12", make_element("Trigger_PlayerSpawnPoint", {}, {make_quarter_turn(), make_vector("4", "5", "6")})), make_trigger("Box", "2", make_element("Trigger_Point", {}, {make_vector("7", "8", "9")})), make_trigger("Corner", "4", area), make_trigger("Frog", "13", make_element("Trigger_PointSound", {}, {make_vector("7", "8", "9")}))})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "Triggers\\a.xml", to_file(triggers)}}))});
+	const world::Triggers loaded = world::load_triggers(files, world::Episode::EgoDraconis);
+	REQUIRE(loaded.points.size() == 3);
+	const world::Point& entrance = loaded.points.at("entrance");
+	CHECK(entrance.level_directory == "World/Valley/Subregions/Tavern");
+	CHECK(entrance.position.z == 3.0f);
+	CHECK(entrance.direction.x == Approx(1.0f).margin(1e-5));
+	CHECK_FALSE(entrance.is_beginning);
+	CHECK(loaded.points.at("start").is_beginning);
+	CHECK(loaded.points.at("box").position.x == 7.0f);
+	REQUIRE(loaded.areas.size() == 1);
+	const world::Area& corner = loaded.areas.at("corner");
+	CHECK(corner.kind == world::Area::Kind::Story);
+	CHECK(corner.contains({1.0f, 3.0f, 0.0f}));
+	CHECK(corner.contains({3.0f, 1.0f, 2.9f}));
+	CHECK_FALSE(corner.contains({3.0f, 3.0f, 0.0f}));
+	CHECK_FALSE(corner.contains({1.0f, 1.0f, 3.1f}));
+	CHECK_FALSE(corner.contains({5.0f, 1.0f, 0.0f}));
+}
+
+TEST_CASE("a dialog has lines that follow each other")
+{
+	const auto make_items = [](const std::string& name, const std::vector<std::string>& texts)
+	{
+		std::vector<TestElement> items;
+		for (const std::string& text : texts) items.push_back(make_text("item", text));
+		return make_element(name, {}, items);
+	};
+	const auto make_line = [&](const Attributes& attributes, const std::vector<std::string>& links, const std::string& speaker, const std::string& text, const std::vector<std::string>& needed = {}) { return make_element("Shot", attributes, {make_items("Links", links), make_element("FlagChecks", {}, {make_items("true", needed), make_items("false", {"0;1"})}), make_element("FlagSets", {}, {make_items("true", {"0;0"})}), make_text("Speaker", speaker), make_text("Cue", text)}); };
+	const TestElement dialog = make_element("dialog", {{"name", "Rose"}, {"automated", "0"}, {"rotatecharacters", "0"}}, {make_line({{"id", "1"}}, {"0.0"}, "Player", "Goodbye."), make_line({{"id", "0"}}, {"0.0"}, "Player", "Hello!"), make_line({{"id", "0.0"}, {"npc", "1"}, {"end", "1"}}, {}, "Rose", "Hm."), make_line({{"sortkey", "1"}}, {"1", "0"}, "Rose", "Who are you?"), make_line({{"sortkey", "0"}}, {"1", "0"}, "Rose", "You again.", {"Quest_Closed_Pigs"}), make_element("Cast", {}, {make_element("Actor", {{"name", "Rose"}, {"actor", "BrokenValley_Rose"}})})});
+	const TestElement broken = make_element("dialog", {}, {make_line({{"id", "0"}}, {"7"}, "Rose", "")});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "Dialogs\\Rose.xml", to_file(dialog)}, {episode_directory + "Dialogs\\Broken.xml", to_file(broken)}}))});
+	const std::optional<world::Dialog> loaded = world::load_dialog(files, world::Episode::EgoDraconis, "rose");
+	REQUIRE(loaded);
+	CHECK_FALSE(loaded->is_automated);
+	CHECK_FALSE(loaded->turns_characters);
+	CHECK(loaded->cast.at("Rose") == "BrokenValley_Rose");
+	REQUIRE(loaded->lines.size() == 5);
+	// the special ones come first
+	REQUIRE(loaded->beginnings.size() == 2);
+	const world::Dialog::Line& first = loaded->lines[loaded->beginnings[0]];
+	CHECK(first.text == "You again.");
+	CHECK_FALSE(first.is_choice);
+	CHECK(first.needed_flags == std::vector<std::string>{"Quest_Closed_Pigs"});
+	CHECK(first.forbidden_flags == std::vector<std::string>{"0;1"});
+	CHECK(first.set_flags == std::vector<std::string>{"0;0"});
+	REQUIRE(first.next.size() == 2);
+	const world::Dialog::Line& choice = loaded->lines[first.next[0]];
+	CHECK(choice.text == "Hello!");
+	CHECK(choice.is_choice);
+	CHECK(loaded->lines[choice.next.at(0)].is_end);
+	CHECK_FALSE(world::load_dialog(files, world::Episode::EgoDraconis, "Nobody"));
+	CHECK_THROWS_AS(world::load_dialog(files, world::Episode::EgoDraconis, "Broken"), formats::FormatError);
+}
+
+TEST_CASE("quests have a text for each status")
+{
+	const TestElement status = make_element("Item", {}, {make_text("Status", "Completed2"), make_text("StatusType", "Completed"), make_text("ShortDescription", "Done."), make_text("LongDescription", "I did it."), make_element("RewardIDs", {}, {make_text("Reward", "Gold")})});
+	const TestElement quests = make_element("root", {}, {make_element("Quests", {}, {make_element("QuestPrototypes", {}, {make_element("Quest", {{"name", "High and Dry"}, {"mainquest", "True"}}, {status})})})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "rpgstats_questprototypes.xml", to_file(quests)}}))});
+	const std::unordered_map<std::string, world::Quest> loaded = world::load_quests(files, world::Episode::EgoDraconis);
+	REQUIRE(loaded.contains("high and dry"));
+	const world::Quest& quest = loaded.at("high and dry");
+	CHECK(quest.is_main);
+	const world::Quest::Status* const completed = quest.find_status("completed2");
+	REQUIRE(completed);
+	CHECK(completed->kind == world::Quest::Kind::Completed);
+	CHECK(completed->description == "I did it.");
+	CHECK(completed->rewards == std::vector<std::string>{"Gold"});
+	CHECK_FALSE(quest.find_status("Closed"));
+}
+
+TEST_CASE("paths are found by their names")
+{
 	const TestElement path = make_element("Path", {{"Name", "Patrol"}, {"Region", "Valley"}, {"SubRegion", "Main"}}, {make_element("WayPoint", {{"Name", "Gate"}}, {make_vector("1", "0", "0")}), make_element("WayPoint", {{"Name", "Tower"}}, {make_vector("2", "0", "0")})});
 	const TemporaryDirectory directory;
-	const formats::GameFiles files({directory.write("a.dv2", make_archive({
-		{episode_directory + "Triggers\\a.xml", to_file(triggers)},
-		{episode_directory + "Paths\\paths_v2.xml", to_file(make_element("root", {}, {make_element("CPathManager", {}, {path})}))}
-	}))});
-	const std::unordered_map<std::string, world::Point> points = world::load_points(files, world::Episode::EgoDraconis);
-	REQUIRE(points.size() == 1);
-	CHECK(points.at("Entrance").level_directory == "World/Valley/Subregions/Tavern");
-	CHECK(points.at("Entrance").position.z == 3.0f);
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "Paths\\paths_v2.xml", to_file(make_element("root", {}, {make_element("CPathManager", {}, {path})}))}}))});
 	const std::unordered_map<std::string, world::Path> paths = world::load_paths(files, world::Episode::EgoDraconis);
 	REQUIRE(paths.size() == 1);
-	CHECK(paths.at("Patrol").level_directory == "World/Valley/Main");
-	REQUIRE(paths.at("Patrol").waypoints.size() == 2);
-	CHECK(paths.at("Patrol").waypoints[1].name == "Tower");
-	CHECK(paths.at("Patrol").waypoints[1].position.x == 2.0f);
+	CHECK(paths.at("patrol").level_directory == "World/Valley/Main");
+	REQUIRE(paths.at("patrol").waypoints.size() == 2);
+	CHECK(paths.at("patrol").waypoints[1].name == "Tower");
+	CHECK(paths.at("patrol").waypoints[1].position.x == 2.0f);
 }

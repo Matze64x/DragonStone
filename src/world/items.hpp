@@ -12,18 +12,6 @@
 
 namespace world
 {
-// A place that has a name, where characters are put.
-struct Point
-{
-	std::string level_directory;
-	glm::vec3 position{0.0f};
-	// that one looks at from there, of length 1
-	glm::vec3 direction{0.0f, 1.0f, 0.0f};
-};
-
-// all of an episode, by name
-std::unordered_map<std::string, Point> load_points(const formats::GameFiles& files, Episode episode);
-
 // Places that characters visit one after the other.
 struct Path
 {
@@ -37,7 +25,7 @@ struct Path
 	std::vector<Waypoint> waypoints;
 };
 
-// all of an episode, by name
+// all of an episode, by their names in lower case
 std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files, Episode episode);
 
 // A thing in a level that one can do something with.

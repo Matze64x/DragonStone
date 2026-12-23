@@ -33,7 +33,7 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 	const std::vector<std::string> levels = world::find_levels(files);
 	const auto level = std::ranges::find_if(levels, [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(start.level_name)); });
 	if (level == levels.end()) throw std::runtime_error("The game has no level whose name contains \"" + start.level_name + "\"");
-	points = world::load_points(files, world::get_episode(*level));
+	points = world::load_triggers(files, world::get_episode(*level)).points;
 	episode = world::get_episode(*level);
 	paths = world::load_paths(files, episode);
 	// in front of the tavern if it is there, or at any other place with a name
@@ -41,8 +41,8 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 	for (const auto& [name, point] : points)
 	{
 		if (formats::to_lower(point.level_directory) != formats::to_lower(*level)) continue;
-		if (!place || name == "BV_Tavern_O") place = &point;
-		if (name == "BV_Tavern_O") break;
+		if (!place || name == "bv_tavern_o") place = &point;
+		if (name == "bv_tavern_o") break;
 	}
 	glm::vec3 position = place ? place->position : glm::vec3(0.0f);
 	float yaw = place ? to_yaw(place->direction) : 0.0f;
@@ -169,7 +169,7 @@ void GameView::find_door()
 
 void GameView::use_door(const world::Item& door)
 {
-	const auto point = points.find(door.destination);
+	const auto point = points.find(formats::to_lower(door.destination));
 	if (point == points.end()) show_message("This door leads nowhere.");
 	else enter(point->second.level_directory, point->second.position, to_yaw(point->second.direction));
 }

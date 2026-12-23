@@ -1,0 +1,31 @@
+# Dialogs, quests and triggers
+
+## Dialogs
+
+`Episodes/<episode>/Dialogs/<name>.xml`. `automated` is 1 if characters only talk among themselves while the game goes on.
+
+A `Shot` is a line. Its `id` is its place in the tree, such as `3.0.0`; those without an `id` are the beginnings. `npc` is 1 if a character says it; the others are what the player can choose
+(but beginnings are always said by characters). `end` is 1 for the last line.
+
+- `Links` are the lines that can follow. All lists are stored from the last to the first one. If characters go on, the first line that is possible is said, so the last one is
+  usually possible in any case. If the player goes on, all possible ones can be chosen. The same applies to the beginnings with their `sortkey`.
+- `FlagChecks` has the flags that have to be set (`true`) or not set (`false`), `FlagSets` those that the line changes. `0;<number>` is a flag of this dialog, which is kept;
+  anything else is an event of the story, which knows it as `EVENT_<name>`.
+- `Speaker`, `Cue` (the English text; two others are Spanish and Italian), `SoundEvent`
+- `AnimationData` and `CameraData` have tracks with animations by `start` and `length` in seconds. The animations `FACE_...` move the lips. A camera's place (`x`, `y`, `z`) is relative to
+  the feet of `baseactor`; `actorx` and so on tell where this one stood, and `actoryaw` in which direction. `yaw` is 0 along the second axis and grows to the right.
+
+`Cast` tells which character a speaker is; `Flags` has names for the flags.
+
+The animations of a dialog are in `Win32/Characters/<episode>/Dialogs/<name>.dialog`.
+
+## Quests
+
+`rpgstats_questprototypes.xml` has a `Quest` for each with an `Item` for each `Status`, such as `Accepted`, `Completed` and `Completed2`: its `StatusType` (one of `Accepted`, `Completed`,
+`Closed`, `Failed`), texts, and the names of the rewards, which are in the same file. Usually, a quest is completed when its task is done and closed when somebody has given the reward.
+
+## Triggers
+
+`Triggers/*.xml`. The type tells what it is. Points have a position, some with a matrix: 5 (characters and doors use them), 2 (items), 12 (where the player begins in a level), 21 (groups of enemies),
+13 (sounds), 14 (dragons can't fly nearby), 18 (effects). Areas have a polygon as seen from above, `Bottom` and `Top`: 4 (the story), 10 and 20 (damage), 11 (characters stay out), 19 (saves the
+game), 22 (groups of enemies), 8 (sounds), 9 (traps), 16 and 17 (effects).

@@ -1,6 +1,8 @@
 add_library(world STATIC
 	characters.cpp
 	characters.hpp
+	dialogs.cpp
+	dialogs.hpp
 	episode.cpp
 	episode.hpp
 	items.cpp
@@ -9,8 +11,12 @@ add_library(world STATIC
 	level.hpp
 	lighting.cpp
 	lighting.hpp
+	quests.cpp
+	quests.hpp
 	tree_builder.cpp
 	tree_builder.hpp
+	triggers.cpp
+	triggers.hpp
 	vegetation.cpp
 	vegetation.hpp
 	xml_values.cpp

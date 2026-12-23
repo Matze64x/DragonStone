@@ -1,0 +1,60 @@
+#pragma once
+
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "formats/game_files.hpp"
+#include "world/episode.hpp"
+
+namespace world
+{
+// A place that has a name, where characters are put.
+struct Point
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	// that one looks at from there, of length 1
+	glm::vec3 direction{0.0f, 1.0f, 0.0f};
+	// a new player begins there
+	bool is_beginning = false;
+};
+
+// A part of a level where something happens to those who enter it.
+struct Area
+{
+	enum class Kind
+	{
+		// the story decides
+		Story,
+		// hurts those in it
+		Damage,
+		// characters aren't let in
+		Repel,
+		// the game is saved
+		Checkpoint,
+		// sounds, effects, traps and groups of enemies
+		Other
+	};
+
+	std::string level_directory;
+	Kind kind = Kind::Story;
+	// around it, as seen from above
+	std::vector<glm::vec2> corners;
+	float bottom = 0.0f;
+	float top = 0.0f;
+
+	bool contains(glm::vec3 position) const;
+};
+
+// all of an episode, by their names in lower case
+struct Triggers
+{
+	std::unordered_map<std::string, Point> points;
+	std::unordered_map<std::string, Area> areas;
+};
+
+Triggers load_triggers(const formats::GameFiles& files, Episode episode);
+} // namespace world

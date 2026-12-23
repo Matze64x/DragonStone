@@ -47,7 +47,10 @@
 #include "story/story_machine.hpp"
 #include "tools/xml_names.hpp"
 #include "world/items.hpp"
+#include "world/dialogs.hpp"
 #include "world/level.hpp"
+#include "world/quests.hpp"
+#include "world/triggers.hpp"
 
 namespace
 {
@@ -290,6 +293,26 @@ std::size_t verify_story(const formats::GameFiles& files)
 		const formats::GameFiles::Entry* const entry = files.find(name);
 		if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
 		const formats::OsirisStory source = formats::read_osiris(files.read(*entry));
+		const std::string dialog_directory = formats::normalize_path(world::get_episode_directory(episode) + "/Dialogs/");
+		std::size_t dialog_count = 0;
+		std::size_t line_count = 0;
+		for (const formats::GameFiles::Entry& candidate : files.get_entries())
+		{
+			const std::string file = formats::normalize_path(candidate.name);
+			if (!file.starts_with(dialog_directory)) continue;
+			try
+			{
+				line_count += world::load_dialog(files, episode, file.substr(dialog_directory.size(), file.rfind('.') - dialog_directory.size()))->lines.size();
+				dialog_count++;
+			}
+			catch (const std::exception& e)
+			{
+				std::println("  {}: {}", file, e.what());
+				failure_count++;
+			}
+		}
+		const world::Triggers triggers = world::load_triggers(files, episode);
+		std::println("{}: {} dialogs with {} lines, {} quests, {} points, {} areas", world::get_episode_directory(episode), dialog_count, line_count, world::load_quests(files, episode).size(), triggers.points.size(), triggers.areas.size());
 		EmptyGame game;
 		story::StoryMachine machine(source, game);
 		machine.start();
@@ -398,7 +421,7 @@ void try_characters(const sim::Collision& collision, sim::Navigation& navigation
 std::size_t verify_levels(const formats::GameFiles& files, std::string_view text)
 {
 	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
-	const std::array points{world::load_points(files, world::Episode::EgoDraconis), world::load_points(files, world::Episode::FlamesOfVengeance)};
+	const std::array points{world::load_triggers(files, world::Episode::EgoDraconis).points, world::load_triggers(files, world::Episode::FlamesOfVengeance).points};
 	const std::array paths{world::load_paths(files, world::Episode::EgoDraconis), world::load_paths(files, world::Episode::FlamesOfVengeance)};
 	// where the doors of all levels lead to
 	std::unordered_set<std::string> destinations;
@@ -414,8 +437,9 @@ std::size_t verify_levels(const formats::GameFiles& files, std::string_view text
 			for (const world::Item& item : items)
 			{
 				if (item.destination.empty()) continue;
-				destinations.insert(item.destination);
-				if (!points[std::size_t(episode)].contains(item.destination)) std::println("{}: the door {} leads to {}, which doesn't exist", name, item.name, item.destination);
+				const std::string destination = formats::to_lower(item.destination);
+				destinations.insert(destination);
+				if (!points[std::size_t(episode)].contains(destination)) std::println("{}: the door {} leads to {}, which doesn't exist", name, item.name, item.destination);
 			}
 		}
 	}

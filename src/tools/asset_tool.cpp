@@ -62,6 +62,7 @@ constexpr std::string_view usage =
 	"  list <game directory> [text]                 list the files whose names contain <text>, with their unpacked sizes\n"
 	"  extract <game directory> <directory> [text]  unpack the files whose names contain <text>\n"
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
+	"  animations <game directory> <name>           list the animations of a KFM file\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
 	"  verify-scripts <game directory>              load every script\n"
@@ -378,6 +379,17 @@ std::optional<std::string> read_script(const formats::GameFiles& files, const st
 	return std::string(reinterpret_cast<const char*>(data.data()), data.size());
 }
 
+// what the animations of a KFM file are called, how long they take and what happens in them
+void print_animations(const formats::GameFiles& files, std::string_view name)
+{
+	for (const model::Animation& animation : model::load_animations(files, name))
+	{
+		std::print("{} {:.2f} s", animation.get_name(), animation.get_duration());
+		for (const model::Animation::Event& event : animation.get_events()) std::print(", {:.2f} {}", event.time, event.text);
+		std::println("");
+	}
+}
+
 std::size_t verify_scripts(const formats::GameFiles& files)
 {
 	constexpr std::string_view directory = "scripts/";
@@ -688,7 +700,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story") && count == 2) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story") && count == 2) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -698,6 +710,7 @@ int run(std::span<const char* const> arguments)
 	const formats::GameFiles files(formats::find_archives(game_directory));
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
+	else if (command == "animations") print_animations(files, arguments[2]);
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
 	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;

@@ -33,7 +33,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/story`: `StoryMachine` runs the rules of the original's compiled story (docs/formats/osiris.md). It knows nothing about the game but what `StoryHost` tells.
 - `src/game`: `Game` is the whole campaign without a picture: the current level's simulation, the story (`story_calls.cpp` has what it can tell the game to do), dialogs, quests, and what
   is kept about characters and items while the players are elsewhere. Whoever runs it loads the levels that it asks for.
-- `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
+- `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the
+  animations of a KFM file with their events.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
   modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. It owns the window and draws the frames. Only this and `src/app` may use vkte.

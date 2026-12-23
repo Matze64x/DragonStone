@@ -61,6 +61,7 @@ CombatValues read_combat_values(const formats::XmlElement& source)
 	values.range = float(get_integer(source, "Range"));
 	values.strikes_standing = get_integer(source, "CanStillMelee") != 0;
 	values.strikes_running = get_integer(source, "CanRunMelee") != 0;
+	if (!get_text(source, "SlotsOccupation").empty()) values.slots = get_integer(source, "SlotsOccupation");
 	values.treasure = get_text(source, "TreasureID");
 	return values;
 }

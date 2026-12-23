@@ -26,6 +26,8 @@ public:
 	void set_attitude(std::string_view first, std::string_view second, int attitude);
 	// What is said about the groups themselves counts before what is said about their parents.
 	int get_attitude(std::string_view first, std::string_view second) const;
+	// whether it is the same or one of its parents
+	bool belongs_to(std::string_view group, std::string_view parent) const;
 
 private:
 	std::unordered_map<std::string, std::vector<std::string>> parents;

@@ -68,6 +68,12 @@ int Factions::get_attitude(std::string_view first, std::string_view second) cons
 	return attitude;
 }
 
+bool Factions::belongs_to(std::string_view group, std::string_view parent) const
+{
+	const std::string name = normalize(parent);
+	return std::ranges::any_of(get_line(group), [&](const auto& entry) { return entry.first == name; });
+}
+
 Factions load_factions(const formats::GameFiles& files, Episode episode)
 {
 	Factions factions;

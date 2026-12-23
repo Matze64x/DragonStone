@@ -40,6 +40,8 @@ struct CombatValues
 	// it can strike while it stands, or while it runs
 	bool strikes_standing = false;
 	bool strikes_running = false;
+	// how much room it takes among those that attack the same one
+	int slots = 2;
 	// what whoever kills it gets
 	int experience = 0;
 	// among the treasures of the items' data; may be empty

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -22,11 +23,12 @@ public:
 	sim::Navigation navigation;
 	sim::Characters::Setup setup;
 	std::unique_ptr<sim::Characters> characters;
+	bool player_can_be_attacked = true;
 
 	explicit TestWorld(const TestLevel& level = {}) : collision(level), navigation(level)
 	{
 		setup.level_directory = "World/Test/Main";
-		setup.get_animation_times = [times = std::make_shared<const sim::AnimationTimes>(sim::AnimationTimes{{"wave", 1.5f}})](const std::string&) { return times; };
+		setup.get_animation_times = [times = std::make_shared<const sim::AnimationTimes>(sim::AnimationTimes{{"wave", {.seconds = 1.5f}}, {"melee_static_01", {.seconds = 1.0f, .blows = {0.5f}}}, {"ranged_0", {.seconds = 1.0f, .blows = {0.4f}}}, {"die_melee_01", {.seconds = 1.0f}}})](const std::string&) { return times; };
 		setup.points["well"] = {.level_directory = "World/Test/Main", .position = {5.0f, 5.0f, 0.0f}, .direction = {1.0f, 0.0f, 0.0f}};
 		setup.points["elsewhere"] = {.level_directory = "World/Other/Main"};
 		setup.paths["patrol"] = {.level_directory = "World/Test/Main", .waypoints = {{"A", {0.0f, 0.0f, 0.0f}}, {"B", {4.0f, 0.0f, 0.0f}}, {"C", {4.0f, 4.0f, 0.0f}}}};
@@ -53,7 +55,12 @@ public:
 			};
 			characters = std::make_unique<sim::Characters>(collision, navigation, setup);
 		}
-		for (int i = 0; i < int(std::lround(seconds * float(sim::ticks_per_second))); i++) characters->tick(++tick_count, players);
+		for (int i = 0; i < int(std::lround(seconds * float(sim::ticks_per_second))); i++)
+		{
+			std::vector<sim::PlayerBody> bodies;
+			for (const glm::vec3& player : players) bodies.push_back({.position = player, .can_be_attacked = player_can_be_attacked});
+			characters->tick(++tick_count, bodies);
+		}
 	}
 
 	const sim::CharacterState& get(std::size_t character) const { return characters->get_state(character); }
@@ -255,4 +262,187 @@ TEST_CASE("players can't walk through characters")
 	}
 	CHECK(simulation.get_player(first).position.y < 2.5f);
 	CHECK(simulation.get_player(second).position.y > 5.0f);
+}
+
+namespace
+{
+constexpr const char* fighting = R"(
+local function BehaveCombatPrimary(OwnerId)
+	while 1 do
+		local Enemy = Script.GiveEnemy()
+		if (Enemy ~= -1) then Script.MeleeAttack(Enemy, 6.0, 0) end
+		Script.Wait(0.2)
+	end
+end
+local function BehaveCombatSecondary(OwnerId)
+	BehaveCombatPrimary(OwnerId)
+end
+local function BehaveRepel(OwnerId)
+	while 1 do
+		Script.RunToPosition(0, 10, 0, 30.0)
+		Script.RepelHandled()
+	end
+end
+)";
+constexpr const char* shooting = R"(
+local function BehaveCombatPrimary(OwnerId)
+	while 1 do
+		local Enemy = Script.GiveEnemy()
+		if (Enemy ~= -1 and Script.IsRangedAttackPossible(OwnerId)) then Script.RangedAttack(Enemy, 6.0) end
+		Script.Wait(0.2)
+	end
+end
+)";
+
+// one that attacks players, 10 meters before the origin
+void add_enemy(TestWorld& world, const std::string& name, glm::vec3 position, const std::string& script)
+{
+	world.add(name, position, "");
+	world.append(name, script);
+	world::Character& character = world.setup.characters.back();
+	character.faction = "Evil";
+	character.running_speed = 6.0f;
+	character.combat = {.level = 1, .vitality = 10.0f, .min_melee_damage = 5, .max_melee_damage = 5, .min_ranged_damage = 3, .max_ranged_damage = 3, .strikes_standing = true};
+	world.setup.factions.set_attitude("Evil", "Player", world::Factions::hostile);
+}
+
+float sum_damage(const std::vector<sim::Characters::Report>& reports, sim::CharacterId victim)
+{
+	float damage = 0.0f;
+	for (const sim::Characters::Report& report : reports)
+	{
+		if (report.kind == sim::Characters::Report::Kind::Blow && report.victim == victim) damage += report.blow.damage;
+	}
+	return damage;
+}
+
+std::size_t count_deaths(const std::vector<sim::Characters::Report>& reports)
+{
+	return std::size_t(std::ranges::count(reports, sim::Characters::Report::Kind::Death, &sim::Characters::Report::kind));
+}
+} // namespace
+
+TEST_CASE("enemies run to a player and strike")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 10.0f, 0.0f}, fighting);
+	world.run(0.6f, {{0.0f, 0.0f, 0.0f}});
+	CHECK(world.get(0).is_fighting);
+	CHECK(sum_damage(world.characters->take_reports(), 0) == 0.0f);
+	world.run(5.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK(world.get(0).position.y < 2.5f);
+	CHECK(world.get(0).position.y > 0.5f);
+	const float damage = sum_damage(world.characters->take_reports(), 0);
+	CHECK(damage >= 10.0f);
+	CHECK(damage <= 25.0f);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("enemies go back when the player is gone")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 10.0f, 0.0f}, fighting);
+	world.run(4.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK(world.get(0).is_fighting);
+	world.player_can_be_attacked = false;
+	world.run(5.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK_FALSE(world.get(0).is_fighting);
+	CHECK(world.get(0).position.y == Approx(10.0f).margin(0.3));
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("nobody fights through walls or without a reason")
+{
+	TestLevel level;
+	level.add_box({40.0f, 1.0f, 5.0f}, {0.0f, 5.0f, 0.0f});
+	TestWorld world(level);
+	add_enemy(world, "Goblin", {0.0f, 10.0f, 0.0f}, fighting);
+	add_enemy(world, "Neighbor", {3.0f, 2.0f, 0.0f}, fighting);
+	world.setup.characters.back().faction = "Good";
+	add_enemy(world, "Tame", {-3.0f, 2.0f, 0.0f}, fighting);
+	world.run(0.1f, {{0.0f, 0.0f, 0.0f}});
+	world.characters->set_attitude(2, "Player", world::Factions::friendly);
+	world.run(2.0f, {{0.0f, 0.0f, 0.0f}});
+	for (std::size_t i = 0; i < 3; i++) CHECK_FALSE(world.get(i).is_fighting);
+	world.characters->set_attitude(1, sim::CharacterId(0), world::Factions::hostile);
+	world.run(1.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK(world.get(1).is_fighting);
+	world.characters->set_can_attack(1, false);
+	CHECK_FALSE(world.get(1).is_fighting);
+}
+
+TEST_CASE("whoever has no functions for fights goes on")
+{
+	TestWorld world;
+	add_enemy(world, "Rabbit", {0.0f, 10.0f, 0.0f}, "");
+	world.run(3.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK_FALSE(world.get(0).is_fighting);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("arrows fly to the player")
+{
+	TestWorld world;
+	add_enemy(world, "Archer", {0.0f, 15.0f, 0.0f}, shooting);
+	bool has_seen_arrow = false;
+	for (int i = 0; i < 30; i++)
+	{
+		world.run(0.1f, {{0.0f, 0.0f, 0.0f}});
+		has_seen_arrow = has_seen_arrow || !world.characters->get_projectiles().empty();
+	}
+	CHECK(has_seen_arrow);
+	CHECK(world.get(0).position.y == Approx(15.0f).margin(0.1));
+	CHECK(sum_damage(world.characters->take_reports(), 0) >= 3.0f);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("a player strikes what is in front until it dies")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 1.2f, 0.0f}, "");
+	add_enemy(world, "Behind", {0.0f, -1.2f, 0.0f}, "");
+	add_enemy(world, "Friend", {0.8f, 1.0f, 0.0f}, "");
+	world.setup.characters.back().faction = "Good";
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	world.characters->set_player_fighter(0, {.melee_damage = {.min = 20, .max = 20}});
+	const float health = world.get(0).max_health;
+	CHECK(health == 48.0f);
+	CHECK(world.characters->strike(0, 1.3f, 1.0f) == 1);
+	CHECK(world.get(0).health == health - 20.0f);
+	CHECK(world.get(1).health == health);
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(count_deaths(world.characters->take_reports()) == 0);
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(world.get(0).is_dead);
+	CHECK(world.get(0).animation == "die_melee_01");
+	CHECK(count_deaths(world.characters->take_reports()) == 1);
+	// it stays dead
+	CHECK(world.characters->strike(0, 1.3f, 1.0f) == 0);
+	world.run(1.0f, players);
+	CHECK(world.get(0).is_dead);
+	CHECK(world.get(2).health == health);
+}
+
+TEST_CASE("groups that hate each other fight without a player")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 4.0f, 0.0f}, fighting);
+	add_enemy(world, "Guard", {0.0f, 8.0f, 0.0f}, fighting);
+	world.setup.characters.back().faction = "Good";
+	world.setup.factions.set_attitude("Good", "Evil", world::Factions::hostile);
+	world.setup.factions.set_attitude("Evil", "Player", world::Factions::friendly);
+	world.run(60.0f);
+	CHECK(world.get(0).is_dead != world.get(1).is_dead);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("events of animations tell when something hits and how fast it goes")
+{
+	const std::vector<model::Animation::Event> events{{0.0f, "start"}, {0.5f, "v=0"}, {0.0f, "v=2.5"}, {0.4f, "Hit=Right"}, {0.2f, "Cast"}, {0.3f, "v=x"}, {0.6f, "vh=3"}};
+	const sim::AnimationFacts facts = sim::read_animation_facts(1.0f, events);
+	CHECK(facts.blows == std::vector{0.4f});
+	CHECK(facts.casts == std::vector{0.2f});
+	CHECK(facts.get_speed(0.3f) == 2.5f);
+	CHECK(facts.get_speed(0.7f) == 0.0f);
 }

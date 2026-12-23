@@ -16,9 +16,12 @@
 
 #include "sim/collision.hpp"
 #include "sim/navigation.hpp"
+#include "rpg/combat.hpp"
 #include "rpg/random.hpp"
+#include "sim/animation_facts.hpp"
 #include "sim/script_host.hpp"
 #include "world/characters.hpp"
+#include "world/factions.hpp"
 #include "world/items.hpp"
 #include "world/triggers.hpp"
 
@@ -28,9 +31,6 @@ namespace sim
 using CharacterId = int;
 constexpr CharacterId no_character = -1;
 constexpr CharacterId first_character_id = 16;
-
-// how long the animations of a character take in seconds, by their names in lower case
-using AnimationTimes = std::unordered_map<std::string, float>;
 
 // everything about a character that others can see
 struct CharacterState
@@ -48,7 +48,33 @@ struct CharacterState
 	bool is_on_stage = true;
 	// whether it does anything; it sleeps while no player is near
 	bool is_awake = false;
+	// Then its animation stays at the end.
 	bool is_dead = false;
+	bool is_fighting = false;
+	float health = 1.0f;
+	float max_health = 1.0f;
+};
+
+// what the characters have to know about a player
+struct PlayerBody
+{
+	// of the feet
+	glm::vec3 position{0.0f};
+	float yaw = 0.0f;
+	bool can_be_attacked = true;
+};
+
+// an arrow or a spell on its way
+struct Projectile
+{
+	glm::vec3 position{0.0f};
+	// in meters per second
+	glm::vec3 velocity{0.0f};
+	CharacterId owner = no_character;
+	rpg::DamageKind kind = rpg::DamageKind::Ranged;
+	// a factor for the damage
+	float strength = 1.0f;
+	uint64_t end_tick = 0;
 };
 
 // The characters of a level that no player controls. Scripts tell them what to do.
@@ -65,6 +91,7 @@ public:
 		std::unordered_map<std::string, world::Point> points;
 		std::unordered_map<std::string, world::Path> paths;
 		std::function<std::optional<std::string>(const std::string&)> read_script;
+		world::Factions factions;
 		uint64_t seed = 0;
 	};
 
@@ -84,13 +111,20 @@ public:
 			// its script begins a dialog, whose name is the text
 			Dialog,
 			// its script tells the story about something, whose name is the text
-			Event
+			Event,
+			// somebody was hit; the game takes the health of players away
+			Blow,
+			// a character has died; the attacker may be nobody
+			Death
 		};
 
 		Kind kind = Kind::OrderDone;
 		std::size_t character = 0;
 		std::string text;
 		bool value = false;
+		CharacterId victim = no_character;
+		CharacterId attacker = no_character;
+		rpg::Blow blow;
 	};
 
 	std::size_t get_count() const { return characters.size(); }
@@ -119,8 +153,24 @@ public:
 	std::vector<Report> take_reports();
 	const world::Character& get_source(std::size_t character) const;
 	const CharacterState& get_state(std::size_t character) const;
-	// The positions of the players' feet, by their numbers. Has to be called once for every tick.
-	void tick(uint64_t tick_count, std::span<const glm::vec3> players);
+	// The players by their numbers. Has to be called once for every tick.
+	void tick(uint64_t tick_count, std::span<const PlayerBody> players);
+	void set_factions(world::Factions factions);
+	// what a character thinks of a group, or of a single one, whatever its own group thinks
+	void set_attitude(std::size_t character, const std::string& faction, int attitude);
+	void set_attitude(std::size_t character, CharacterId other, int attitude);
+	void set_can_attack(std::size_t character, bool can_attack);
+	void set_can_be_attacked(std::size_t character, bool can_be_attacked);
+	// with everything that the player wears
+	void set_player_fighter(std::size_t player, const rpg::Fighter& fighter);
+	// whether they would fight if they saw each other
+	bool are_enemies(CharacterId first, CharacterId second) const;
+	bool is_alive(CharacterId id) const;
+	// Hits all enemies in front of the attacker. Returns how many.
+	std::size_t strike(CharacterId attacker, float reach, float strength);
+	void shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength);
+	void kill(std::size_t character, CharacterId attacker);
+	const std::vector<Projectile>& get_projectiles() const { return projectiles; }
 	// Tells all scripts that asked for it. Their functions for it are named "Event<name>_True" and "Event<name>_False".
 	void raise_event(const std::string& name, bool value);
 	// what went wrong in scripts since the last call
@@ -150,6 +200,13 @@ private:
 	struct Animate
 	{
 	};
+	// the way to somebody who moves
+	struct Chase
+	{
+		std::vector<glm::vec3> corners;
+		std::size_t next_corner = 0;
+		uint64_t next_search_tick = 0;
+	};
 	struct Follow
 	{
 		CharacterId target = no_character;
@@ -158,14 +215,42 @@ private:
 		// from there on it runs
 		float max_distance = 0.0f;
 		float abandon_distance = 0.0f;
-		std::vector<glm::vec3> corners;
-		std::size_t next_corner = 0;
-		uint64_t next_search_tick = 0;
+		Chase chase;
+	};
+	// goes there until nothing is in between
+	struct SeekSight
+	{
+		CharacterId target = no_character;
+		Chase chase;
+	};
+	struct Attack
+	{
+		enum class Kind
+		{
+			Melee,
+			Shot,
+			Spell,
+			Healing,
+			// one that does nothing yet
+			Gesture
+		};
+
+		CharacterId target = no_character;
+		Kind kind = Kind::Melee;
+		// may begin to strike while it still runs
+		bool runs_in = false;
+		float strength = 1.0f;
+		Chase chase;
+		// once it is close enough
+		bool has_begun = false;
+		uint64_t start_tick = 0;
+		AnimationFacts facts;
+		std::size_t next_blow = 0;
 	};
 	// What a script told a character to do. The script goes on when it is over.
 	struct Action
 	{
-		std::variant<Wait, Walk, Turn, Animate, Follow> task;
+		std::variant<Wait, Walk, Turn, Animate, Follow, SeekSight, Attack> task;
 		// then it is over at the latest
 		uint64_t end_tick = 0;
 	};
@@ -190,9 +275,35 @@ private:
 		std::size_t node = 0;
 	};
 
+	enum class Mood
+	{
+		Calm,
+		Fighting,
+		// back to where it was before
+		Returning
+	};
+
 	struct Character
 	{
 		world::Character source;
+		rpg::Fighter fighter;
+		std::size_t faction = 0;
+		Mood mood = Mood::Calm;
+		CharacterId enemy = no_character;
+		uint64_t enemy_tick = 0;
+		// whether it is its turn to attack, as there isn't room for everybody
+		bool is_primary = false;
+		bool can_attack = true;
+		bool can_be_attacked = true;
+		// its script has no functions for it
+		bool is_peaceful = false;
+		// its mood has changed, so something else has to run
+		bool needs_new_run = false;
+		std::unordered_map<std::string, int> faction_attitudes;
+		std::unordered_map<CharacterId, int> character_attitudes;
+		// while it reels from a blow
+		uint64_t stagger_end_tick = 0;
+		uint64_t next_stagger_tick = 0;
 		std::shared_ptr<const AnimationTimes> animation_times;
 		CharacterState state;
 		float running_speed = 0.0f;
@@ -232,7 +343,13 @@ private:
 	std::unordered_map<std::string, std::size_t> variable_indices;
 	rpg::Random random;
 	uint64_t tick_count = 0;
-	std::vector<glm::vec3> players;
+	std::vector<PlayerBody> players;
+	std::vector<rpg::Fighter> player_fighters;
+	std::vector<Projectile> projectiles;
+	world::Factions factions;
+	// The first one is that of the players. What they think of each other is only worked out once.
+	std::vector<std::string> faction_names;
+	std::vector<std::vector<int>> faction_attitudes;
 	// whose script is running
 	CharacterId current = no_character;
 	// refers to the others
@@ -244,11 +361,13 @@ private:
 	void add_variable_functions();
 	void add_movement_functions();
 	void add_question_functions();
+	void add_fight_functions();
 	Character& get_current() { return characters.at(std::size_t(current - first_character_id)); }
 	Character* find(CharacterId id);
+	const Character* find(CharacterId id) const;
 	float get_animation_time(const Character& character, const std::string& animation) const;
 	Action make_walk(std::vector<glm::vec3> destinations, float tolerance, double seconds, bool runs) const;
-	std::optional<glm::vec3> find_position(CharacterId id);
+	std::optional<glm::vec3> find_position(CharacterId id) const;
 	const world::Point* find_point(const std::string& name) const;
 	CharacterId find_nearest_player(glm::vec3 position) const;
 	uint64_t get_tick_in(double seconds) const;
@@ -266,6 +385,35 @@ private:
 	bool act(Character& character, Walk& walk);
 	bool act(Character& character, const Turn& turn);
 	bool act(Character& character, Follow& follow);
+	bool act(Character& character, SeekSight& seek);
+	bool act(Character& character, Attack& attack, uint64_t& end_tick);
+	void chase(Character& character, Chase& chase, glm::vec3 target, float speed);
+
+	// fights, in fights.cpp
+	std::size_t get_faction_index(const std::string& name);
+	int get_attitude(CharacterId first, CharacterId second) const;
+	void remember_attitudes();
+	const rpg::Fighter* find_fighter(CharacterId id) const;
+	float get_radius(CharacterId id) const;
+	float get_height(CharacterId id) const;
+	float find_yaw(CharacterId id) const;
+	bool can_be_target(CharacterId id) const;
+	bool can_see(const Character& character, CharacterId other) const;
+	CharacterId find_enemy(const Character& character) const;
+	bool has_room(const Character& character, CharacterId enemy) const;
+	void think(Character& character);
+	void begin_fight(Character& character, CharacterId enemy);
+	void end_fight(Character& character);
+	// with the ending for its weapon; empty if it has none
+	std::string find_attack(const Character& character, Attack::Kind kind, bool runs_in, uint32_t choice) const;
+	std::string find_variant(const Character& character, const std::string& name) const;
+	void begin_attack(Character& character, Attack& attack, const std::string& animation, uint64_t& end_tick);
+	void deal(CharacterId attacker, CharacterId victim, rpg::DamageKind kind, float strength);
+	void launch(CharacterId owner, glm::vec3 start, glm::vec3 direction, rpg::DamageKind kind, float strength);
+	void move_forwards(Character& character, float distance);
+	void keep_apart(Character& character);
+	void tick_projectiles();
+	void reel(Character& character);
 	// one tick towards a place
 	void step(Character& character, glm::vec3 destination, float speed);
 	void put_on_ground(Character& character, float max_height, float max_depth) const;

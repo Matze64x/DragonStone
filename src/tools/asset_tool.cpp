@@ -417,7 +417,7 @@ void try_characters(const sim::Collision& collision, sim::Navigation& navigation
 	for (world::Character& character : setup.characters) character.max_distance = 1.0e6f;
 	const std::vector<world::Character> sources = setup.characters;
 	sim::Characters characters(collision, navigation, std::move(setup));
-	const std::array<glm::vec3, 1> players{glm::vec3(0.0f)};
+	const std::array<sim::PlayerBody, 1> players{};
 	std::vector<bool> has_moved(sources.size());
 	for (uint64_t tick = 1; tick <= uint64_t(seconds * sim::ticks_per_second); tick++)
 	{

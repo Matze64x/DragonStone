@@ -1,0 +1,597 @@
+// how the characters fight; the rest of the class is in characters.cpp
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <string_view>
+#include <utility>
+
+#include "formats/text.hpp"
+#include "sim/characters.hpp"
+#include "sim/script_values.hpp"
+#include "sim/time.hpp"
+
+namespace sim
+{
+namespace
+{
+// whoever thinks less of others attacks them
+constexpr int max_hostile_attitude = 25;
+constexpr double memory_seconds = 8.0;
+constexpr float help_distance = 12.0f;
+// how many can attack somebody at once, from rpgstats_formulas.xml
+constexpr int max_slots = 10;
+constexpr float player_radius = 0.32f;
+constexpr float player_height = 1.8f;
+// of the arms and the weapon, without the bodies
+constexpr float reach = 1.3f;
+// one may step back a bit, but not much
+constexpr float blow_margin = 0.6f;
+constexpr float max_blow_angle = 1.2f;
+constexpr float max_blow_height = 2.5f;
+constexpr float arrow_speed = 32.0f;
+constexpr float spell_speed = 18.0f;
+constexpr double projectile_seconds = 3.0;
+constexpr float projectile_radius = 0.15f;
+// weaker blows don't stop anybody
+constexpr float stagger_part = 0.08f;
+constexpr double stagger_pause = 3.0;
+constexpr float healed_part = 0.3f;
+
+float get_distance_to_line(glm::vec3 point, glm::vec3 start, glm::vec3 end)
+{
+	const glm::vec3 line = end - start;
+	const float square = glm::dot(line, line);
+	const float part = square > 0.0f ? std::clamp(glm::dot(point - start, line) / square, 0.0f, 1.0f) : 0.0f;
+	return glm::distance(point, start + line * part);
+}
+} // namespace
+
+std::size_t Characters::get_faction_index(const std::string& name)
+{
+	const std::string key = formats::to_lower(name);
+	const auto found = std::ranges::find(faction_names, key);
+	if (found != faction_names.end()) return std::size_t(found - faction_names.begin());
+	faction_names.push_back(key);
+	return faction_names.size() - 1;
+}
+
+void Characters::remember_attitudes()
+{
+	if (faction_attitudes.size() == faction_names.size()) return;
+	faction_attitudes.assign(faction_names.size(), std::vector<int>(faction_names.size()));
+	for (std::size_t i = 0; i < faction_names.size(); i++)
+	{
+		for (std::size_t j = 0; j < faction_names.size(); j++) faction_attitudes[i][j] = factions.get_attitude(faction_names[i], faction_names[j]);
+	}
+}
+
+void Characters::set_factions(world::Factions new_factions)
+{
+	factions = std::move(new_factions);
+	faction_attitudes.clear();
+}
+
+void Characters::set_attitude(std::size_t character, const std::string& faction, int attitude)
+{
+	characters.at(character).faction_attitudes.insert_or_assign(formats::to_lower(faction), attitude);
+}
+
+void Characters::set_attitude(std::size_t character, CharacterId other, int attitude)
+{
+	characters.at(character).character_attitudes.insert_or_assign(other, attitude);
+}
+
+void Characters::set_can_attack(std::size_t character, bool can_attack)
+{
+	characters.at(character).can_attack = can_attack;
+	if (!can_attack && characters.at(character).mood == Mood::Fighting) end_fight(characters.at(character));
+}
+
+void Characters::set_can_be_attacked(std::size_t character, bool can_be_attacked)
+{
+	characters.at(character).can_be_attacked = can_be_attacked;
+}
+
+void Characters::set_player_fighter(std::size_t player, const rpg::Fighter& fighter)
+{
+	if (player_fighters.size() <= player) player_fighters.resize(player + 1);
+	player_fighters[player] = fighter;
+}
+
+int Characters::get_attitude(CharacterId first, CharacterId second) const
+{
+	const Character* const own = find(first);
+	const Character* const other = find(second);
+	const std::size_t own_faction = own ? own->faction : 0;
+	const std::size_t other_faction = other ? other->faction : 0;
+	if (own)
+	{
+		const auto personal = own->character_attitudes.find(second);
+		if (personal != own->character_attitudes.end()) return personal->second;
+		for (const auto& [faction, attitude] : own->faction_attitudes)
+		{
+			if (factions.belongs_to(faction_names[other_faction], faction)) return attitude;
+		}
+	}
+	if (std::max(own_faction, other_faction) < faction_attitudes.size()) return faction_attitudes[own_faction][other_faction];
+	return factions.get_attitude(faction_names[own_faction], faction_names[other_faction]);
+}
+
+bool Characters::are_enemies(CharacterId first, CharacterId second) const
+{
+	if (first == second || (first < first_character_id && second < first_character_id)) return false;
+	return get_attitude(first, second) < max_hostile_attitude || get_attitude(second, first) < max_hostile_attitude;
+}
+
+bool Characters::is_alive(CharacterId id) const
+{
+	if (id >= 0 && std::size_t(id) < players.size()) return players[std::size_t(id)].can_be_attacked;
+	const Character* const character = find(id);
+	return character && !character->state.is_dead && character->state.is_on_stage;
+}
+
+bool Characters::can_be_target(CharacterId id) const
+{
+	const Character* const character = find(id);
+	return is_alive(id) && (!character || character->can_be_attacked);
+}
+
+const rpg::Fighter* Characters::find_fighter(CharacterId id) const
+{
+	if (id >= 0 && std::size_t(id) < player_fighters.size()) return &player_fighters[std::size_t(id)];
+	const Character* const character = find(id);
+	return character ? &character->fighter : nullptr;
+}
+
+float Characters::get_radius(CharacterId id) const
+{
+	const Character* const character = find(id);
+	return character ? character->source.radius : player_radius;
+}
+
+float Characters::get_height(CharacterId id) const
+{
+	const Character* const character = find(id);
+	return character ? character->source.height : player_height;
+}
+
+float Characters::find_yaw(CharacterId id) const
+{
+	if (id >= 0 && std::size_t(id) < players.size()) return players[std::size_t(id)].yaw;
+	const Character* const character = find(id);
+	return character ? character->state.yaw : 0.0f;
+}
+
+bool Characters::can_see(const Character& character, CharacterId other) const
+{
+	constexpr float eye_part = 0.85f;
+	const std::optional<glm::vec3> position = find_position(other);
+	if (!position) return false;
+	const glm::vec3 eyes = character.state.position + glm::vec3(0.0f, 0.0f, character.source.height * eye_part);
+	const glm::vec3 way = *position + glm::vec3(0.0f, 0.0f, get_height(other) * eye_part) - eyes;
+	const float distance = glm::length(way);
+	return distance < 0.1f || !collision.cast_ray(eyes, way / distance, distance);
+}
+
+CharacterId Characters::find_enemy(const Character& character) const
+{
+	const CharacterId own = to_id(std::size_t(&character - characters.data()));
+	CharacterId nearest = no_character;
+	float nearest_distance = character.source.sight;
+	const auto consider = [&](CharacterId id)
+	{
+		const float distance = glm::distance(*find_position(id), character.state.position);
+		// what is seen costs the most, so it comes last
+		if (distance >= nearest_distance || !can_be_target(id) || !are_enemies(own, id) || !can_see(character, id)) return;
+		nearest = id;
+		nearest_distance = distance;
+	};
+	for (std::size_t i = 0; i < players.size(); i++) consider(CharacterId(i));
+	for (std::size_t i = 0; i < characters.size(); i++) consider(to_id(i));
+	return nearest;
+}
+
+bool Characters::has_room(const Character& character, CharacterId enemy) const
+{
+	int slots = character.source.combat.slots;
+	for (const Character& other : characters)
+	{
+		if (&other != &character && other.mood == Mood::Fighting && other.enemy == enemy && other.is_primary && !other.state.is_dead) slots += other.source.combat.slots;
+	}
+	return slots <= max_slots;
+}
+
+void Characters::begin_fight(Character& character, CharacterId enemy)
+{
+	if (!character.can_attack || character.is_peaceful || character.state.is_dead || !character.is_initialized) return;
+	const bool is_new = character.mood != Mood::Fighting;
+	character.enemy = enemy;
+	character.enemy_tick = tick_count;
+	character.mood = Mood::Fighting;
+	character.state.is_fighting = true;
+	if (!is_new) return;
+	character.is_primary = has_room(character, enemy);
+	character.needs_new_run = true;
+}
+
+void Characters::end_fight(Character& character)
+{
+	character.enemy = no_character;
+	character.mood = Mood::Returning;
+	character.state.is_fighting = false;
+	character.needs_new_run = true;
+}
+
+void Characters::think(Character& character)
+{
+	if (character.mood == Mood::Returning || !character.can_attack || character.is_peaceful || !character.is_initialized) return;
+	if (character.mood == Mood::Calm)
+	{
+		const CharacterId enemy = find_enemy(character);
+		if (enemy == no_character) return;
+		begin_fight(character, enemy);
+		if (character.mood != Mood::Fighting) return;
+		for (Character& other : characters)
+		{
+			if (&other == &character || other.mood != Mood::Calm || !other.state.is_on_stage || other.is_held || other.faction != character.faction) continue;
+			if (glm::distance(other.state.position, character.state.position) < help_distance && are_enemies(to_id(std::size_t(&other - characters.data())), enemy)) begin_fight(other, enemy);
+		}
+		return;
+	}
+	const CharacterId own = to_id(std::size_t(&character - characters.data()));
+	const bool is_valid = can_be_target(character.enemy) && are_enemies(own, character.enemy);
+	if (is_valid && can_see(character, character.enemy)) character.enemy_tick = tick_count;
+	if (!is_valid || tick_count > character.enemy_tick + uint64_t(memory_seconds * double(ticks_per_second)))
+	{
+		const CharacterId next = find_enemy(character);
+		if (next == no_character) end_fight(character);
+		else begin_fight(character, next);
+		return;
+	}
+	if (!character.is_primary && has_room(character, character.enemy))
+	{
+		character.is_primary = true;
+		character.needs_new_run = true;
+	}
+}
+
+std::string Characters::find_variant(const Character& character, const std::string& name) const
+{
+	if (!character.animation_times) return {};
+	// Humans have them for all weapons. Which one they hold isn't known yet, so it is a sword if there is one.
+	for (const std::string_view ending : {"", "_1h", "_1hsh", "_2hsw", "_dw", "_ua", "_bow"})
+	{
+		std::string variant = name + std::string(ending);
+		if (character.animation_times->contains(variant)) return variant;
+	}
+	return {};
+}
+
+std::string Characters::find_attack(const Character& character, Attack::Kind kind, bool runs_in, uint32_t choice) const
+{
+	switch (kind)
+	{
+		case Attack::Kind::Melee: break;
+		case Attack::Kind::Shot:
+			for (const char* const name : {"ranged_0", "ranged_01", "ranged_static_01"})
+			{
+				if (std::string animation = find_variant(character, name); !animation.empty()) return animation;
+			}
+			return {};
+		case Attack::Kind::Healing:
+			if (std::string animation = find_variant(character, "skill_cast_self"); !animation.empty()) return animation;
+			return find_variant(character, "skill_cast_target");
+		case Attack::Kind::Spell:
+		case Attack::Kind::Gesture:
+			if (std::string animation = find_variant(character, "skill_cast_target"); !animation.empty()) return animation;
+			return find_variant(character, "skill_cast_self");
+	}
+	if (runs_in) return find_variant(character, "melee_forward_01");
+	constexpr uint32_t count = 4;
+	for (uint32_t i = 0; i < count; i++)
+	{
+		if (std::string animation = find_variant(character, std::format("melee_static_0{}", (choice + i) % count + 1)); !animation.empty()) return animation;
+	}
+	return find_variant(character, "melee_forward_01");
+}
+
+void Characters::begin_attack(Character& character, Attack& attack, const std::string& animation, uint64_t& end_tick)
+{
+	// for those whose animations aren't known
+	constexpr float usual_seconds = 1.0f;
+	attack.has_begun = true;
+	attack.start_tick = tick_count;
+	attack.next_blow = 0;
+	attack.facts = {.seconds = usual_seconds};
+	if (!animation.empty() && character.animation_times) attack.facts = character.animation_times->at(animation);
+	if (attack.kind == Attack::Kind::Spell || attack.kind == Attack::Kind::Healing) attack.facts.blows = attack.facts.casts;
+	if (attack.kind == Attack::Kind::Gesture) attack.facts.blows.clear();
+	else if (attack.facts.blows.empty()) attack.facts.blows = {attack.facts.seconds * 0.5f};
+	character.state.animation = animation;
+	character.state.animation_tick = tick_count;
+	// what has begun is finished
+	end_tick = std::max(end_tick, get_tick_in(double(attack.facts.seconds)) + 1);
+}
+
+bool Characters::act(Character& character, SeekSight& seek)
+{
+	const std::optional<glm::vec3> target = find_position(seek.target);
+	if (!target || !is_alive(seek.target) || can_see(character, seek.target)) return true;
+	chase(character, seek.chase, *target, character.running_speed);
+	return false;
+}
+
+bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
+{
+	const CharacterId own = to_id(std::size_t(&character - characters.data()));
+	const std::optional<glm::vec3> target = find_position(attack.target);
+	const bool is_offensive = attack.kind == Attack::Kind::Melee || attack.kind == Attack::Kind::Shot || attack.kind == Attack::Kind::Spell;
+	if (!attack.has_begun)
+	{
+		if (!target || !is_alive(attack.target) || (is_offensive && !can_be_target(attack.target))) return true;
+		const float distance = get_horizontal_distance(character.state.position, *target);
+		const glm::vec3 way = *target - character.state.position;
+		const auto is_facing = [&](float max_angle) { return distance < 0.1f || std::abs(get_turn(character.state.yaw, get_yaw(way))) < max_angle; };
+		if (attack.kind == Attack::Kind::Melee)
+		{
+			const float strike_distance = character.source.radius + get_radius(attack.target) + reach;
+			if (attack.runs_in && distance > strike_distance + 0.5f)
+			{
+				// it has to arrive when the weapon hits
+				const std::string animation = find_attack(character, attack.kind, true, 0);
+				if (!animation.empty() && !character.animation_times->at(animation).blows.empty())
+				{
+					const AnimationFacts& facts = character.animation_times->at(animation);
+					float run = 0.0f;
+					for (float time = 0.0f; time < facts.blows.front(); time += seconds_per_tick) run += std::max(facts.get_speed(time), 0.0f) * seconds_per_tick;
+					if (distance < strike_distance + run && is_facing(0.3f) && can_see(character, attack.target))
+					{
+						begin_attack(character, attack, animation, end_tick);
+						return false;
+					}
+				}
+			}
+			if (distance > strike_distance * 0.9f || std::abs(way.z) > max_blow_height)
+			{
+				chase(character, attack.chase, *target, character.running_speed);
+				return false;
+			}
+		}
+		else if (is_offensive && (distance > character.source.combat.range || !can_see(character, attack.target)))
+		{
+			chase(character, attack.chase, *target, character.running_speed);
+			return false;
+		}
+		if (attack.target != own && !is_facing(0.35f))
+		{
+			act(character, Turn{.yaw = get_yaw(way)});
+			return false;
+		}
+		begin_attack(character, attack, find_attack(character, attack.kind, false, random.next()), end_tick);
+	}
+	const float seconds = float(tick_count - attack.start_tick) * seconds_per_tick;
+	// it still aims until it strikes
+	if (attack.next_blow == 0 && target && attack.target != own && get_horizontal_distance(*target, character.state.position) > 0.1f) act(character, Turn{.yaw = get_yaw(*target - character.state.position)});
+	move_forwards(character, attack.facts.get_speed(seconds) * seconds_per_tick);
+	while (attack.next_blow < attack.facts.blows.size() && seconds >= attack.facts.blows[attack.next_blow])
+	{
+		attack.next_blow++;
+		if (!target) continue;
+		const glm::vec3 hands = character.state.position + glm::vec3(0.0f, 0.0f, character.source.height * 0.7f);
+		const glm::vec3 aim = *target + glm::vec3(0.0f, 0.0f, get_height(attack.target) * 0.6f) - hands;
+		switch (attack.kind)
+		{
+			case Attack::Kind::Melee:
+				if (can_be_target(attack.target) && get_horizontal_distance(*target, character.state.position) < character.source.radius + get_radius(attack.target) + reach + blow_margin && std::abs(target->z - character.state.position.z) < max_blow_height && std::abs(get_turn(character.state.yaw, get_yaw(*target - character.state.position))) < max_blow_angle) deal(own, attack.target, rpg::DamageKind::Melee, attack.strength);
+				break;
+			case Attack::Kind::Shot: launch(own, hands, aim, rpg::DamageKind::Ranged, attack.strength); break;
+			case Attack::Kind::Spell: launch(own, hands, aim, rpg::DamageKind::Magic, attack.strength); break;
+			case Attack::Kind::Healing:
+				if (Character* const patient = find(attack.target); patient && !patient->state.is_dead) patient->state.health = std::min(patient->state.health + patient->state.max_health * healed_part, patient->state.max_health);
+				break;
+			case Attack::Kind::Gesture: break;
+		}
+	}
+	return seconds >= attack.facts.seconds;
+}
+
+void Characters::move_forwards(Character& character, float distance)
+{
+	if (distance == 0.0f || character.source.is_fixed) return;
+	CharacterState& state = character.state;
+	const glm::vec3 direction = glm::vec3(std::sin(state.yaw), std::cos(state.yaw), 0.0f) * (distance < 0.0f ? -1.0f : 1.0f);
+	const float length = std::abs(distance);
+	// not into the enemy
+	if (const std::optional<glm::vec3> enemy = find_position(character.enemy); enemy && distance > 0.0f && get_horizontal_distance(*enemy, state.position) < character.source.radius + get_radius(character.enemy) + 0.3f) return;
+	const float radius = character.source.radius * 0.8f;
+	if (collision.cast_sphere(state.position + glm::vec3(0.0f, 0.0f, std::max(character.source.height * 0.5f, radius + 0.5f)), radius, direction, length + 0.1f)) return;
+	// and not over an edge
+	if (!character.source.flies && !collision.cast_ray(state.position + direction * (length + radius) + glm::vec3(0.0f, 0.0f, 0.6f), glm::vec3(0.0f, 0.0f, -1.0f), 1.8f)) return;
+	state.position += direction * length;
+	put_on_ground(character, 0.6f, 1.2f);
+}
+
+void Characters::keep_apart(Character& character)
+{
+	constexpr float speed = 1.0f;
+	if (character.source.is_fixed) return;
+	for (const Character& other : characters)
+	{
+		if (&other == &character || other.state.is_dead || !other.state.is_on_stage || std::abs(other.state.position.z - character.state.position.z) > character.source.height) continue;
+		const glm::vec2 way = glm::vec2(character.state.position - other.state.position);
+		const float distance = glm::length(way);
+		if (distance >= character.source.radius + other.source.radius) continue;
+		// two at the same place go into different directions
+		const glm::vec2 direction = distance > 0.01f ? way / distance : glm::vec2(std::sin(float(&character - characters.data())), std::cos(float(&character - characters.data())));
+		const std::optional<glm::vec3> ground = navigation.find_ground(character.state.position + glm::vec3(direction * speed * seconds_per_tick, 0.0f), 0.5f);
+		if (!ground) continue;
+		character.state.position += glm::vec3(direction * speed * seconds_per_tick, 0.0f);
+		put_on_ground(character, 0.6f, 1.2f);
+	}
+}
+
+void Characters::deal(CharacterId attacker, CharacterId victim, rpg::DamageKind kind, float strength)
+{
+	const rpg::Fighter* const attacking = find_fighter(attacker);
+	const rpg::Fighter* const defending = find_fighter(victim);
+	if (!attacking || !defending || !can_be_target(victim)) return;
+	const rpg::Blow blow = rpg::roll_blow(*attacking, *defending, kind, strength, random);
+	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
+	Character* const character = find(victim);
+	if (!character) return;
+	character->state.health = std::max(character->state.health - blow.damage, 0.0f);
+	if (character->state.health <= 0.0f)
+	{
+		kill(std::size_t(victim - first_character_id), attacker);
+		return;
+	}
+	if (character->mood != Mood::Fighting && !character->is_held) begin_fight(*character, attacker);
+	if (tick_count < character->next_stagger_tick || (blow.damage < character->state.max_health * stagger_part && !blow.is_critical)) return;
+	const std::string animation = find_variant(*character, "hit_front");
+	const float seconds = get_animation_time(*character, animation);
+	if (seconds <= 0.0f) return;
+	character->stagger_end_tick = get_tick_in(double(seconds));
+	character->next_stagger_tick = get_tick_in(double(seconds) + stagger_pause);
+	character->state.animation = animation;
+	character->state.animation_tick = tick_count;
+}
+
+void Characters::reel(Character& character)
+{
+	move_forwards(character, character.animation_times->at(character.state.animation).get_speed(float(tick_count - character.state.animation_tick) * seconds_per_tick) * seconds_per_tick);
+	if (tick_count + 1 < character.stagger_end_tick) return;
+	// what it was about to do is over
+	character.state.animation.clear();
+	character.action.reset();
+}
+
+void Characters::kill(std::size_t index, CharacterId attacker)
+{
+	Character& character = characters.at(index);
+	if (character.state.is_dead) return;
+	character.state.is_dead = true;
+	character.state.is_fighting = false;
+	character.state.health = 0.0f;
+	character.state.speed = 0.0f;
+	character.mood = Mood::Calm;
+	character.enemy = no_character;
+	character.action.reset();
+	character.order.reset();
+	constexpr uint32_t count = 5;
+	const uint32_t choice = random.next();
+	character.state.animation.clear();
+	for (uint32_t i = 0; i < count && character.state.animation.empty(); i++) character.state.animation = find_variant(character, std::format("die_melee_0{}", (choice + i) % count + 1));
+	character.state.animation_tick = tick_count;
+	reports.push_back({.kind = Report::Kind::Death, .character = index, .victim = to_id(index), .attacker = attacker});
+}
+
+std::size_t Characters::strike(CharacterId attacker, float strike_reach, float strength)
+{
+	const std::optional<glm::vec3> position = find_position(attacker);
+	if (!position) return 0;
+	const float yaw = find_yaw(attacker);
+	std::size_t hits = 0;
+	for (std::size_t i = 0; i < characters.size(); i++)
+	{
+		const CharacterId id = to_id(i);
+		const glm::vec3 way = characters[i].state.position - *position;
+		const float distance = glm::length(glm::vec2(way));
+		if (distance > strike_reach + get_radius(attacker) + characters[i].source.radius || std::abs(way.z) > max_blow_height || !can_be_target(id) || !are_enemies(attacker, id)) continue;
+		if (distance > 0.3f && std::abs(get_turn(yaw, get_yaw(way))) > max_blow_angle) continue;
+		deal(attacker, id, rpg::DamageKind::Melee, strength);
+		hits++;
+	}
+	return hits;
+}
+
+void Characters::shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength)
+{
+	if (const std::optional<glm::vec3> position = find_position(attacker)) launch(attacker, *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * 0.75f), direction, kind, strength);
+}
+
+void Characters::launch(CharacterId owner, glm::vec3 start, glm::vec3 direction, rpg::DamageKind kind, float strength)
+{
+	const float length = glm::length(direction);
+	if (!(length > 0.01f) || !std::isfinite(length)) return;
+	projectiles.push_back({.position = start, .velocity = direction / length * (kind == rpg::DamageKind::Magic ? spell_speed : arrow_speed), .owner = owner, .kind = kind, .strength = strength, .end_tick = get_tick_in(projectile_seconds)});
+}
+
+void Characters::tick_projectiles()
+{
+	std::erase_if(projectiles, [&](Projectile& projectile)
+	{
+		if (tick_count >= projectile.end_tick) return true;
+		const glm::vec3 step = projectile.velocity * seconds_per_tick;
+		const float length = glm::length(step);
+		const std::optional<float> wall = collision.cast_ray(projectile.position, step / length, length);
+		const glm::vec3 end = projectile.position + (wall ? step / length * *wall : step);
+		const auto is_hit = [&](CharacterId id)
+		{
+			if (!can_be_target(id) || !are_enemies(projectile.owner, id)) return false;
+			const float radius = get_radius(id);
+			glm::vec3 middle = *find_position(id);
+			middle.z = std::clamp((projectile.position.z + end.z) / 2.0f, middle.z + std::min(radius, get_height(id) / 2.0f), middle.z + std::max(get_height(id) - radius, get_height(id) / 2.0f));
+			return get_distance_to_line(middle, projectile.position, end) < radius + projectile_radius;
+		};
+		CharacterId victim = no_character;
+		for (std::size_t i = 0; i < players.size() && victim == no_character; i++) victim = is_hit(CharacterId(i)) ? CharacterId(i) : no_character;
+		for (std::size_t i = 0; i < characters.size() && victim == no_character; i++) victim = is_hit(to_id(i)) ? to_id(i) : no_character;
+		if (victim != no_character) deal(projectile.owner, victim, projectile.kind, projectile.strength);
+		projectile.position = end;
+		return victim != no_character || wall.has_value();
+	});
+}
+
+void Characters::add_fight_functions()
+{
+	const auto add = [this](const char* name, ScriptHost::Function function) { scripts.set_function(name, std::move(function)); };
+	const auto get_end = [this](double seconds) { return std::max(get_tick_in(seconds), tick_count + 1); };
+	add("GiveEnemy", [this](Arguments)
+	{
+		const Character& own = get_current();
+		return give(double(own.mood == Mood::Fighting && is_alive(own.enemy) ? own.enemy : no_character));
+	});
+	add("GiveHitpointsPercentage", [this](Arguments arguments)
+	{
+		const Character* const character = find(arguments.empty() ? current : get_id(arguments, 0));
+		return give(character ? double(character->state.health / character->state.max_health) * 100.0 : 100.0);
+	});
+	add("IsMeleeAttackPossible", [this](Arguments)
+	{
+		const Character& own = get_current();
+		return give((own.source.combat.strikes_standing || own.source.combat.strikes_running) && (!own.animation_times || !find_attack(own, Attack::Kind::Melee, false, 0).empty()));
+	});
+	add("IsRangedAttackPossible", [this](Arguments) { return give(!find_attack(get_current(), Attack::Kind::Shot, false, 0).empty()); });
+	add("MeleeAttack", [this, get_end](Arguments arguments)
+	{
+		const bool runs_in = get_number(arguments, 2, 0.0) != 0.0 && get_current().source.combat.strikes_running;
+		return begin({.task = Attack{.target = get_id(arguments, 0), .kind = Attack::Kind::Melee, .runs_in = runs_in}, .end_tick = get_end(get_number(arguments, 1))});
+	});
+	add("RangedAttack", [this, get_end](Arguments arguments) { return begin({.task = Attack{.target = get_id(arguments, 0), .kind = Attack::Kind::Shot}, .end_tick = get_end(get_number(arguments, 1))}); });
+	add("GetLineOfSight", [this, get_end](Arguments arguments) { return begin({.task = SeekSight{.target = get_id(arguments, 0)}, .end_tick = get_end(get_number(arguments, 1))}); });
+	add("UseSkill", [this, get_end](Arguments arguments)
+	{
+		constexpr double max_seconds = 4.0;
+		constexpr std::array<std::pair<std::string_view, float>, 9> spells{{{"magic missile", 1.0f}, {"fireball", 1.5f}, {"magic blast", 1.4f}, {"firewall", 1.2f}, {"poison arrows", 1.1f}, {"stun arrows", 1.0f}, {"explosive arrows", 1.4f}, {"splitting arrows", 1.2f}, {"creature_magicmissile", 1.0f}}};
+		const std::string name = formats::to_lower(get_text(arguments, 0));
+		Attack attack{.target = get_id(arguments, 2), .kind = Attack::Kind::Gesture};
+		const auto spell = std::ranges::find(spells, std::string_view(name), &std::pair<std::string_view, float>::first);
+		if (spell != spells.end()) attack.kind = Attack::Kind::Spell;
+		if (spell != spells.end()) attack.strength = spell->second;
+		else if (name == "healing") attack.kind = Attack::Kind::Healing;
+		return begin({.task = std::move(attack), .end_tick = get_end(max_seconds)});
+	});
+	add("RepelHandled", [this](Arguments)
+	{
+		Character& own = get_current();
+		if (own.mood == Mood::Returning)
+		{
+			own.mood = Mood::Calm;
+			own.state.health = own.state.max_health;
+			own.needs_new_run = true;
+		}
+		return begin({.task = Wait(), .end_tick = tick_count + 1});
+	});
+}
+} // namespace sim

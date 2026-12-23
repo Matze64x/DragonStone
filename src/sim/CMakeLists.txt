@@ -45,16 +45,20 @@ set_source_files_properties(${LUA_SOURCES} PROPERTIES LANGUAGE CXX)
 target_include_directories(lua SYSTEM PUBLIC "${lua_SOURCE_DIR}/src")
 
 add_library(sim STATIC
+	animation_facts.cpp
+	animation_facts.hpp
 	characters.cpp
 	characters.hpp
 	collision.cpp
 	collision.hpp
+	fights.cpp
 	geometry.cpp
 	geometry.hpp
 	navigation.cpp
 	navigation.hpp
 	script_host.cpp
 	script_host.hpp
+	script_values.hpp
 	simulation.cpp
 	simulation.hpp
 	time.hpp

@@ -122,9 +122,9 @@ void Simulation::tick()
 	for (const std::unique_ptr<Player>& player : players) move(*player);
 	tick_count++;
 	if (!characters) return;
-	std::vector<glm::vec3> positions;
-	for (const std::unique_ptr<Player>& player : players) positions.push_back(player->state.position);
-	characters->tick(tick_count, positions);
+	std::vector<PlayerBody> bodies;
+	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead});
+	characters->tick(tick_count, bodies);
 }
 
 void Simulation::set_characters(std::unique_ptr<Characters> new_characters)

@@ -38,12 +38,7 @@ std::shared_ptr<const sim::AnimationTimes> CharacterScene::get_animation_times(c
 	const std::shared_ptr<const model::CharacterModel> source = load(model_file);
 	if (!source) return nullptr;
 	std::shared_ptr<const sim::AnimationTimes>& times = animation_times[source->animations.get()];
-	if (!times)
-	{
-		const std::shared_ptr<sim::AnimationTimes> result = std::make_shared<sim::AnimationTimes>();
-		for (const model::Animation& animation : source->animations->get_animations()) result->try_emplace(formats::to_lower(animation.get_name()), animation.get_duration());
-		times = result;
-	}
+	if (!times) times = std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(source->animations->get_animations()));
 	return times;
 }
 

@@ -35,6 +35,7 @@ struct PlayerState
 	float air_seconds = 0.0f;
 	// the last place where it stood firmly
 	glm::vec3 safe_position{0.0f};
+	bool is_dead = false;
 };
 
 // What happens in a level. It only depends on the inputs, not on what is shown or how fast.

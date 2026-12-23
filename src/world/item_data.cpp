@@ -51,6 +51,7 @@ struct Visual
 {
 	std::string model_file;
 	std::string mesh;
+	std::string icon;
 };
 
 std::unordered_map<std::string, Visual> read_visuals(const formats::GameFiles& files, Episode episode)
@@ -64,7 +65,7 @@ std::unordered_map<std::string, Visual> read_visuals(const formats::GameFiles& f
 		{
 			const std::string folder = formats::normalize_path(get_text(source, "Folder"));
 			const std::string file = formats::normalize_path(get_text(source, "NifFileName"));
-			Visual visual{.model_file = {}, .mesh = get_text(source, "ModelManagerName")};
+			Visual visual{.model_file = {}, .mesh = get_text(source, "ModelManagerName"), .icon = get_text(source, "SkillHUDVisualID")};
 			// some have a directory of their own
 			for (const std::string& path : {std::format("win32/items/{}/{}.item", folder, file), std::format("win32/items/{}/{}/{}.item", folder, file, file)})
 			{
@@ -87,7 +88,7 @@ int get_value(const std::optional<formats::XmlElement>& list, std::string_view n
 
 ItemPrototype read_prototype(const formats::XmlElement& source)
 {
-	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .slots = {}};
+	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .icon = {}, .slots = {}};
 	prototype.can_pick_up = get_integer(source, "CanPickUp") != 0;
 	prototype.can_be_used = get_integer(source, "CanInteract") != 0;
 	prototype.gold = get_integer(source, "GoldValue");
@@ -151,6 +152,7 @@ std::unordered_map<std::string, ItemPrototype> load_item_prototypes(const format
 			{
 				prototype.model_file = visual->second.model_file;
 				prototype.mesh = visual->second.mesh;
+				prototype.icon = visual->second.icon;
 			}
 			prototypes.try_emplace(formats::to_lower(prototype.name), std::move(prototype));
 		}

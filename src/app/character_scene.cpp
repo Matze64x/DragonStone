@@ -84,11 +84,14 @@ void CharacterScene::update(const sim::Characters& characters, float part, float
 	}
 }
 
-void CharacterScene::add_instances(std::vector<render::ModelInstance>& instances) const
+void CharacterScene::add_instances(std::vector<render::ModelInstance>& instances, std::optional<std::size_t> highlighted_character) const
 {
-	for (const Shown& character : shown)
+	constexpr float highlight = 0.6f;
+	for (std::size_t i = 0; i < shown.size(); i++)
 	{
-		if (character.is_visible) instances.push_back(character.view->get_instance(character.position, character.yaw));
+		if (!shown[i].is_visible) continue;
+		instances.push_back(shown[i].view->get_instance(shown[i].position, shown[i].yaw));
+		if (highlighted_character == i) instances.back().highlight = highlight;
 	}
 }
 } // namespace app

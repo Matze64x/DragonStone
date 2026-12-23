@@ -19,6 +19,8 @@ struct ModelInstance
 	// it isn't drawn from further away
 	float max_distance = std::numeric_limits<float>::max();
 	bool casts_shadow = true;
+	// how much its edges glow, from 0 to 1, to point it out
+	float highlight = 0.0f;
 };
 
 struct Camera

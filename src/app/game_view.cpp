@@ -12,6 +12,7 @@
 #include <spdlog/spdlog.h>
 
 #include "formats/text.hpp"
+#include "model/texture_cache.hpp"
 
 namespace app
 {
@@ -207,12 +208,15 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	if (!is_dialog_camera) place_camera(seconds);
 	scene.get_environment().seconds += seconds;
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
-	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position);
+	load_icons();
+	target = game->get_trade() || game->get_message() ? std::nullopt : game->find_target(own_player);
+	const auto get_index = [&](game::Target::Kind kind) { return target && target->kind == kind ? std::optional(target->index) : std::nullopt; };
+	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position, get_index(game::Target::Kind::Item));
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
-	characters.add_instances(all);
+	characters.add_instances(all, get_index(game::Target::Kind::Character));
 	instances = all;
 }
 
@@ -301,12 +305,7 @@ void GameView::draw_overlay()
 		if (!line.text.empty()) remark += std::format("{}{}: {}", remark.empty() ? "" : "\n", line.speaker, line.text);
 	}
 	draw_text(remark, 0.95f, true, 0.9f);
-	const std::optional<game::Target> target = game->find_target(own_player);
-	if (!target) return;
-	std::string name;
-	if (target->kind == game::Target::Kind::Character) name = game->get_simulation()->get_characters()->get_source(target->index).title;
-	else name = scene.get_level().items[target->index].title;
-	draw_text(std::format("E: {}", name.empty() ? (target->kind == game::Target::Kind::Character ? "Talk" : "Use") : name), 0.72f, false);
+	draw_target();
 }
 
 void GameView::draw_dialog()
@@ -379,28 +378,142 @@ void GameView::draw_quests() const
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
-bool GameView::draw_item(const rpg::ItemStack& stack, const std::string& prefix) const
+void GameView::draw_target()
+{
+	if (!target) return;
+	std::string name;
+	glm::vec3 place(0.0f);
+	if (target->kind == game::Target::Kind::Character)
+	{
+		const sim::Characters& all = *game->get_simulation()->get_characters();
+		if (target->index >= all.get_count()) return;
+		name = all.get_source(target->index).title;
+		place = all.get_state(target->index).position + glm::vec3(0.0f, 0.0f, all.get_source(target->index).height + 0.25f);
+	}
+	else
+	{
+		const world::Item& item = scene.get_level().items[target->index];
+		name = item.title;
+		place = glm::vec3(game->get_item_transform(item)[3]) + glm::vec3(0.0f, 0.0f, item.type == "Door" ? 1.6f : 0.9f);
+	}
+	const std::string text = std::format("E: {}", name.empty() ? (target->kind == game::Target::Kind::Character ? "Talk" : "Use") : name);
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const glm::vec4 projected = camera.get_view_projection(screen.x / screen.y, field_of_view) * glm::vec4(place, 1.0f);
+	const float size = get_font_size() * 0.85f;
+	const float margin = size * 0.4f;
+	const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, screen.x, 0.0f, text.c_str());
+	// what is behind the camera is named at the lower end
+	ImVec2 position((screen.x - extent.x) / 2.0f, screen.y * 0.75f);
+	if (projected.w > 0.1f) position = ImVec2((projected.x / projected.w + 1.0f) / 2.0f * screen.x - extent.x / 2.0f, (1.0f - projected.y / projected.w) / 2.0f * screen.y - extent.y);
+	position.x = std::clamp(position.x, margin, std::max(screen.x - extent.x - margin, margin));
+	position.y = std::clamp(position.y, margin, screen.y * 0.85f);
+	ImDrawList* const list = ImGui::GetForegroundDrawList();
+	list->AddRectFilled(ImVec2(position.x - margin, position.y - margin), ImVec2(position.x + extent.x + margin, position.y + extent.y + margin), shade_color, margin);
+	list->AddText(ImGui::GetFont(), size, position, text_color, text.c_str());
+}
+
+uint64_t GameView::find_icon(const world::ItemPrototype& prototype)
+{
+	if (prototype.icon.empty()) return 0;
+	const auto icon = icons.find(prototype.icon);
+	if (icon != icons.end()) return icon->second;
+	// nothing can be loaded while the frame is drawn
+	wanted_icons.insert(prototype.icon);
+	return 0;
+}
+
+void GameView::load_icons()
+{
+	for (const std::string& name : wanted_icons)
+	{
+		uint64_t& icon = icons[name];
+		model::Texture texture{.name = model::TextureCache::to_file_name(name + ".dds"), .pixels = nullptr};
+		texture.pixels = scene.get_textures().load(texture.name);
+		if (texture.pixels) icon = renderer.add_picture(texture);
+		else spdlog::warn("The game has no picture {}", name);
+	}
+	wanted_icons.clear();
+}
+
+void GameView::draw_tooltip(const rpg::ItemStack& stack) const
+{
+	const world::ItemPrototype* const prototype = game->get_item_data().find(stack.prototype);
+	if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) return;
+	ImGui::BeginTooltip();
+	set_font_size(get_font_size() * 0.7f);
+	ImGui::TextUnformatted(prototype && !prototype->title.empty() ? prototype->title.c_str() : stack.prototype.c_str());
+	if (prototype)
+	{
+		if (prototype->max_damage > 0) ImGui::Text("Damage %d-%d", prototype->min_damage, prototype->max_damage);
+		if (prototype->max_magic_damage > 0) ImGui::Text("Magic damage %d-%d", prototype->min_magic_damage, prototype->max_magic_damage);
+		if (prototype->melee_armor + prototype->ranged_armor + prototype->magic_armor > 0) ImGui::Text("Armor %d, against arrows %d, against magic %d", prototype->melee_armor, prototype->ranged_armor, prototype->magic_armor);
+		if (!prototype->slots.empty()) ImGui::Text("From level %d", prototype->min_level);
+		ImGui::Text("Worth %d gold", prototype->gold);
+		if (!prototype->description.empty())
+		{
+			ImGui::PushTextWrapPos(get_font_size() * 22.0f);
+			ImGui::TextUnformatted(prototype->description.c_str());
+			ImGui::PopTextWrapPos();
+		}
+	}
+	ImGui::EndTooltip();
+}
+
+bool GameView::draw_picture(const rpg::ItemStack& stack, float size)
+{
+	const world::ItemPrototype* const prototype = game->get_item_data().find(stack.prototype);
+	const uint64_t icon = prototype ? find_icon(*prototype) : 0;
+	const ImVec2 start = ImGui::GetCursorScreenPos();
+	const bool is_clicked = ImGui::InvisibleButton("picture", ImVec2(size, size));
+	const ImVec2 end(start.x + size, start.y + size);
+	ImDrawList* const list = ImGui::GetWindowDrawList();
+	list->AddRectFilled(start, end, IM_COL32(45, 40, 34, 255), size * 0.08f);
+	if (icon != 0) list->AddImage(ImTextureID(icon), start, end);
+	// the beginning of the name has to do
+	else list->AddText(ImGui::GetFont(), size * 0.22f, ImVec2(start.x + size * 0.06f, start.y + size * 0.06f), text_color, prototype && !prototype->title.empty() ? prototype->title.c_str() : stack.prototype.c_str(), nullptr, size * 0.88f);
+	list->AddRect(start, end, ImGui::IsItemHovered() ? IM_COL32(255, 200, 100, 255) : IM_COL32(110, 95, 75, 255), size * 0.08f);
+	if (stack.amount > 1)
+	{
+		const std::string amount = std::to_string(stack.amount);
+		const float font_size = size * 0.3f;
+		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, size, 0.0f, amount.c_str());
+		const ImVec2 position(end.x - extent.x - size * 0.06f, end.y - extent.y - size * 0.03f);
+		list->AddText(ImGui::GetFont(), font_size, ImVec2(position.x + 1.0f, position.y + 1.0f), IM_COL32(0, 0, 0, 255), amount.c_str());
+		list->AddText(ImGui::GetFont(), font_size, position, text_color, amount.c_str());
+	}
+	return is_clicked;
+}
+
+std::optional<std::size_t> GameView::draw_items(const std::vector<rpg::ItemStack>& stacks)
+{
+	const float size = get_font_size() * 2.6f;
+	const float gap = ImGui::GetStyle().ItemSpacing.x;
+	const std::size_t columns = std::size_t(std::max((ImGui::GetContentRegionAvail().x + gap) / (size + gap), 1.0f));
+	std::optional<std::size_t> clicked;
+	for (std::size_t i = 0; i < stacks.size(); i++)
+	{
+		if (i % columns != 0) ImGui::SameLine();
+		ImGui::PushID(int(i));
+		if (draw_picture(stacks[i], size)) clicked = i;
+		draw_tooltip(stacks[i]);
+		ImGui::PopID();
+	}
+	return clicked;
+}
+
+bool GameView::draw_item(const rpg::ItemStack& stack, const std::string& prefix)
 {
 	const world::ItemPrototype* const prototype = game->get_item_data().find(stack.prototype);
 	const std::string title = prototype && !prototype->title.empty() ? prototype->title : stack.prototype;
-	const bool is_clicked = ImGui::Selectable(std::format("{}{}{}", prefix, title, stack.amount > 1 ? std::format(" ({})", stack.amount) : "").c_str());
-	if (!prototype || !ImGui::IsItemHovered()) return is_clicked;
-	ImGui::BeginTooltip();
-	set_font_size(get_font_size() * 0.7f);
-	ImGui::TextUnformatted(title.c_str());
-	if (prototype->max_damage > 0) ImGui::Text("Damage %d-%d", prototype->min_damage, prototype->max_damage);
-	if (prototype->max_magic_damage > 0) ImGui::Text("Magic damage %d-%d", prototype->min_magic_damage, prototype->max_magic_damage);
-	if (prototype->melee_armor + prototype->ranged_armor + prototype->magic_armor > 0) ImGui::Text("Armor %d, against arrows %d, against magic %d", prototype->melee_armor, prototype->ranged_armor, prototype->magic_armor);
-	if (!prototype->slots.empty()) ImGui::Text("From level %d", prototype->min_level);
-	ImGui::Text("Worth %d gold", prototype->gold);
-	if (!prototype->description.empty())
-	{
-		ImGui::PushTextWrapPos(get_font_size() * 22.0f);
-		ImGui::TextUnformatted(prototype->description.c_str());
-		ImGui::PopTextWrapPos();
-	}
-	ImGui::EndTooltip();
-	return is_clicked;
+	const float size = get_font_size() * 1.5f;
+	const bool is_picture_clicked = draw_picture({.prototype = stack.prototype, .name = {}, .amount = 1}, size);
+	draw_tooltip(stack);
+	ImGui::SameLine();
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (size - ImGui::GetTextLineHeight()) / 2.0f);
+	const bool is_name_clicked = ImGui::Selectable(std::format("{}{}{}", prefix, title, stack.amount > 1 ? std::format(" ({})", stack.amount) : "").c_str());
+	draw_tooltip(stack);
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (size - ImGui::GetTextLineHeight()) / 2.0f - ImGui::GetStyle().ItemSpacing.y);
+	return is_picture_clicked || is_name_clicked;
 }
 
 void GameView::draw_inventory()
@@ -434,21 +547,17 @@ void GameView::draw_inventory()
 	}
 	ImGui::Separator();
 	ImGui::TextColored(title_color, "Worn (click to take off)");
+	std::vector<std::string> slots;
+	std::vector<rpg::ItemStack> worn;
 	for (const auto& [slot, stack] : hero.inventory.get_worn())
 	{
-		ImGui::PushID(slot.c_str());
-		if (draw_item(stack)) input.command = {.kind = Kind::TakeOff, .number = 0, .slot = slot};
-		ImGui::PopID();
+		slots.push_back(slot);
+		worn.push_back(stack);
 	}
+	if (const std::optional<std::size_t> clicked = draw_items(worn)) input.command = {.kind = Kind::TakeOff, .number = 0, .slot = slots[*clicked]};
 	ImGui::Separator();
 	ImGui::TextColored(title_color, "Bag (click to wear)");
-	const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
-	for (std::size_t i = 0; i < bag.size(); i++)
-	{
-		ImGui::PushID(int(i));
-		if (draw_item(bag[i])) input.command = {.kind = Kind::Wear, .number = uint32_t(i), .slot = {}};
-		ImGui::PopID();
-	}
+	if (const std::optional<std::size_t> clicked = draw_items(hero.inventory.get_bag())) input.command = {.kind = Kind::Wear, .number = uint32_t(*clicked), .slot = {}};
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -463,12 +572,7 @@ void GameView::draw_container()
 	ImGui::Begin("Container", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 	set_font_size(get_font_size() * 0.8f);
 	const std::vector<rpg::ItemStack>& contents = *game->get_open_container();
-	for (std::size_t i = 0; i < contents.size(); i++)
-	{
-		ImGui::PushID(int(i));
-		if (draw_item(contents[i])) input.command = {.kind = Kind::Take, .number = uint32_t(i), .slot = {}};
-		ImGui::PopID();
-	}
+	if (const std::optional<std::size_t> clicked = draw_items(contents)) input.command = {.kind = Kind::Take, .number = uint32_t(*clicked), .slot = {}};
 	if (ImGui::Button("Take all (R)")) input.command = {.kind = Kind::TakeAll, .number = 0, .slot = {}};
 	ImGui::SameLine();
 	if (ImGui::Button("Close (Esc)")) input.command = {.kind = Kind::CloseContainer, .number = 0, .slot = {}};

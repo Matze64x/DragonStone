@@ -44,6 +44,8 @@ public:
 	void clear_models() { model_renderer.clear_models(engine.get_memory_manager()); }
 	// The picture of the sky, a panorama of what is above the horizon. The models' textures and this one are cleared together.
 	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, texture); }
+	// For ImGui, which calls it an ImTextureID. It stays until the end. Not to be called while a frame is drawn.
+	uint64_t add_picture(const model::Texture& texture);
 	std::size_t get_draw_count() const { return model_renderer.get_draw_count(); }
 	// the next frame first adapts to the window's new size
 	void request_resize() { resize_requested = true; }
@@ -69,6 +71,7 @@ private:
 	std::array<FrameResources, vkte::frames_in_flight> frames;
 	// per swapchain image, since presenting uses them until the image is acquired again
 	std::vector<vkte::SemaphoreHandle> render_finished;
+	std::vector<vkte::ImageHandle> pictures;
 	bool resize_requested = false;
 	std::optional<std::filesystem::path> screenshot_path;
 

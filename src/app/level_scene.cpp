@@ -59,6 +59,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	std::optional<std::string> error;
 	instances.clear();
 	lasting_count = 0;
+	item_instances.clear();
 	node_places.clear();
 	models.clear();
 	level = {};
@@ -98,13 +99,16 @@ void LevelScene::filter(const std::function<bool(const std::string&)>& is_scener
 	{
 		if (placement.name.empty() || is_scenery_visible(formats::to_lower(placement.name))) add_instance(placement.model, placement.transform, placement.max_distance);
 	}
+	item_instances.assign(level.items.size(), std::nullopt);
 	for (std::size_t i = 0; i < level.items.size(); i++)
 	{
 		// doors have to be seen from afar, but not every spoon
 		constexpr float item_distance = 60.0f;
 		constexpr float door_distance = 250.0f;
 		const std::optional<glm::mat4> transform = level.item_models[i] ? place_item(level.items[i]) : std::nullopt;
-		if (transform) add_instance(*level.item_models[i], *transform, level.items[i].type == "Door" ? door_distance : item_distance);
+		if (!transform) continue;
+		item_instances[i] = instances.size();
+		add_instance(*level.item_models[i], *transform, level.items[i].type == "Door" ? door_distance : item_distance);
 	}
 	lasting_count = instances.size();
 }
@@ -153,12 +157,16 @@ void LevelScene::adapt_exposure(glm::vec3 position, std::optional<float> seconds
 	environment.exposure = seconds ? glm::mix(exposure, environment.exposure, std::exp(-*seconds * speed)) : exposure;
 }
 
-std::vector<render::ModelInstance>& LevelScene::collect_instances(glm::vec3 camera_position)
+std::vector<render::ModelInstance>& LevelScene::collect_instances(glm::vec3 camera_position, std::optional<std::size_t> highlighted_item)
 {
 	constexpr float max_distance = 75.0f;
 	// from there on, it gets smaller instead of vanishing at once
 	constexpr float fade_distance = 50.0f;
 	instances.resize(lasting_count);
+	for (std::size_t i = 0; i < item_instances.size(); i++)
+	{
+		if (item_instances[i]) instances[*item_instances[i]].highlight = highlighted_item == i ? 1.0f : 0.0f;
+	}
 	for (const world::GrassCell& cell : level.grass)
 	{
 		if (glm::distance(cell.center, camera_position) > max_distance + world::grass_cell_radius * 1.5f) continue;

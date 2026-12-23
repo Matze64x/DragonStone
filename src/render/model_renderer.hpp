@@ -57,6 +57,7 @@ private:
 	{
 		GpuTransform transform;
 		uint32_t first_bone;
+		float highlight;
 	};
 
 	// in the order in which they are drawn

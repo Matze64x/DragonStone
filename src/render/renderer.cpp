@@ -4,6 +4,7 @@
 #include <fstream>
 #include <stdexcept>
 
+#include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
 
 #include "vkte/image.hpp"
@@ -55,8 +56,17 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 Renderer::~Renderer()
 {
 	engine.wait_idle();
+	for (const vkte::ImageHandle& picture : pictures) engine.get_memory_manager().destroy(picture);
 	shadow_map.destruct(engine.get_memory_manager());
 	engine.destruct_components();
+}
+
+uint64_t Renderer::add_picture(const model::Texture& texture)
+{
+	// the window doesn't convert colors, so these have to stay as they are
+	pictures.push_back(add_texture(engine, "picture " + texture.name, texture, ColorSpace::Linear));
+	const vkte::Image& image = engine.get_memory_manager().get_image(pictures.back());
+	return uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)));
 }
 
 bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window)

@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "app/character_scene.hpp"
@@ -66,6 +68,11 @@ private:
 	bool shows_quests = false;
 	bool shows_inventory = false;
 	uint64_t outfit_version = 0;
+	// by the name of the texture; 0 if it can't be loaded
+	std::unordered_map<std::string, uint64_t> icons;
+	// that have been asked for
+	std::set<std::string> wanted_icons;
+	std::optional<game::Target> target;
 	uint64_t visibility_version = 0;
 	// around the character
 	float camera_yaw = 0.0f;
@@ -95,7 +102,15 @@ private:
 	void draw_inventory();
 	void draw_container();
 	void draw_trade();
-	// the name of an item, and more about it while the mouse is on it; returns whether it was clicked
-	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix = {}) const;
+	// a line with the name and picture of an item, and more about it while the mouse is on it; returns whether it was clicked
+	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix = {});
+	// Pictures of items in rows. Returns the one that was clicked.
+	std::optional<std::size_t> draw_items(const std::vector<rpg::ItemStack>& stacks);
+	bool draw_picture(const rpg::ItemStack& stack, float size);
+	void draw_tooltip(const rpg::ItemStack& stack) const;
+	// 0 if there is none, or not yet
+	uint64_t find_icon(const world::ItemPrototype& prototype);
+	void load_icons();
+	void draw_target();
 };
 } // namespace app

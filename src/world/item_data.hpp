@@ -24,6 +24,8 @@ struct ItemPrototype
 	std::string model_file;
 	// on a character, without "M_" for men or "F_" for women if it has one; empty if it can't be seen
 	std::string mesh;
+	// the picture for windows, among the textures
+	std::string icon;
 	// where one can wear it, such as "torso", "handL" and "handR"
 	std::vector<std::string> slots;
 	bool can_pick_up = false;

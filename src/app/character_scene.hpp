@@ -32,7 +32,7 @@ public:
 	// after the ticks; part is how far it is from the last to the next one
 	void update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position);
 	// valid until the next update
-	void add_instances(std::vector<render::ModelInstance>& instances) const;
+	void add_instances(std::vector<render::ModelInstance>& instances, std::optional<std::size_t> highlighted_character) const;
 
 private:
 	struct Shown

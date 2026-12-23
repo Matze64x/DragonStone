@@ -348,7 +348,7 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 					const float radius = mesh.radius * std::max({glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2]))});
 					if (radius < min_radius || !frustum.touches_sphere(glm::vec3(transform * glm::vec4(mesh.center, 1.0f)), radius)) continue;
 				}
-				collection.instances.push_back({.transform = to_gpu(transform), .first_bone = uint32_t(collection.bones.size())});
+				collection.instances.push_back({.transform = to_gpu(transform), .first_bone = uint32_t(collection.bones.size()), .highlight = instance->highlight});
 				for (const model::Bone& bone : mesh.bones) collection.bones.push_back(to_gpu(instance->nodes[bone.node] * bone.from_mesh));
 			}
 			const uint32_t instance_count = uint32_t(collection.instances.size()) - first_instance;
@@ -361,7 +361,7 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 
 void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades)
 {
-	static_assert(sizeof(GpuInstance) == 52);
+	static_assert(sizeof(GpuInstance) == 56);
 	vkte::MemoryManager& memory_manager = engine.get_memory_manager();
 	for (Table* const table : {&materials, &grounds})
 	{

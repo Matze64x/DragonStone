@@ -38,7 +38,7 @@ public:
 	const formats::CharacterCatalog& get_catalog() const { return catalog; }
 	model::TextureCache& get_textures() { return textures; }
 	// everything that is there, with the grass around the camera; valid until the next call or the next level
-	std::vector<render::ModelInstance>& collect_instances(glm::vec3 camera_position);
+	std::vector<render::ModelInstance>& collect_instances(glm::vec3 camera_position, std::optional<std::size_t> highlighted_item = std::nullopt);
 
 private:
 	const formats::GameFiles& files;
@@ -56,5 +56,7 @@ private:
 	// those that are always there come first
 	std::vector<render::ModelInstance> instances;
 	std::size_t lasting_count = 0;
+	// among them, by item of the level
+	std::vector<std::optional<std::size_t>> item_instances;
 };
 } // namespace app

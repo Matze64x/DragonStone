@@ -1,0 +1,10 @@
+#pragma once
+
+// From the CMake project, where the name and the version are defined once.
+namespace app
+{
+inline constexpr const char* product_name = "@ENGINE_NAME@";
+inline constexpr const char* product_version = "@PROJECT_VERSION@";
+// of the directory with the user's data
+inline constexpr const char* product_id = "@ENGINE_ID@";
+} // namespace app

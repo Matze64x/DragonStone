@@ -1,0 +1,54 @@
+# CLAUDE.md
+
+A modern engine for Divinity II: Developer's Cut (2012, with *Ego Draconis* and *Flames of Vengeance*) that reads the user's own copy of the
+game. Windows is the primary target. The program is called DragonStone (defined once, at the top of `CMakeLists.txt`); within the code, it
+is just the engine. Its sister project is Epochwright (`C:\Projects\EmpireEarth`), whose rules and style apply here as well.
+
+## Ground rules
+
+- Nothing of the original game goes into git: no game files, no extracted assets, no decompiled code. The archive and `gamedata/` are
+  ignored; keep it that way and check the staged files before every commit.
+- What the original's files and executable teach us is written down in our own words, and the code is written from those notes, not translated
+  from the disassembly.
+- The original is a reference, not a specification: recreate it in spirit. What can't be used or can be done better is replaced.
+- Co-op for 2 to 4 players comes last, but is prepared from the start: the host runs the game, the others send their input. So the simulation
+  stays apart from what shows it, nothing assumes that there is only one player, and all state can be serialized.
+- English is the target. Other languages are only supported where they need no effort.
+
+## Committing
+
+Claude commits here on its own: one self-contained, working change per commit. The user pushes.
+
+## Structure
+
+- `src/render`: owns the window and draws the frames. Only this and `src/app` may use vkte.
+- `src/app`: the executable.
+- `dependencies/vkTurboEngine`: vkte, the Vulkan layer.
+
+Add a library (own directory, own CMake target) when its first code exists, not before. Code from Epochwright is copied, not shared.
+
+## vkte
+
+Keep changes to vkte to a minimum: first look for a way to do it in `src/render`. What only vkte can do is fixed in the submodule, on its branch
+`ee_engine`, one commit per change, with the existing behavior as the default. Epochwright uses the same branch, so tell its session before
+and after. The user ports the changes to vkte's `master`; never push there.
+
+## Building and checking
+
+On Windows, run the CMake commands from a Visual Studio developer shell (x64), which provides `cl` and `ninja`.
+
+```sh
+cmake --preset debug && cmake --build --preset debug
+cmake --preset release && cmake --build --preset release
+```
+
+To check rendering without watching:
+
+```sh
+./build/debug/src/app/dragonstone --validation --frames 60 --screenshot .claude/scratchpad/frame.ppm
+```
+
+The game is found in `gamedata/Divinity2`; `--game <directory>` names another one. Validation messages appear on the console as `Vulkan: ...`;
+there must be none. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
+Windows PC: `--gpu NVIDIA` and `--gpu AMD`. Always run the app with a timeout. `--input <file>` plays mouse and keyboard events and takes
+screenshots at given frames (see `input_script.hpp`); add `--user-data <directory>` to stay out of the user's data.

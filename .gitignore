@@ -1,0 +1,32 @@
+# original game files and anything unpacked from them never go into git
+*.7z
+/gamedata/
+*.dv2
+*.nif
+*.kf
+*.kfm
+*.item
+*.cat
+*.dialog
+*.bnk
+*.wem
+*.wmv
+*.osi
+*.osb
+*.dsg
+*.nxb
+*.hpd
+*.spt
+*.gfx
+*.dds
+
+# local notes, plans, scratch files
+/.claude/
+
+# build output and files written at runtime
+/build*/
+/.cache/
+/compile_commands.json
+*.log
+imgui.ini
+vkte_key_remap

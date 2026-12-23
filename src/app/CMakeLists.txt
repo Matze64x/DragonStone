@@ -1,0 +1,34 @@
+add_executable(engine
+	console.cpp
+	console.hpp
+	input_script.cpp
+	input_script.hpp
+	installation.cpp
+	installation.hpp
+	main.cpp
+	options.cpp
+	options.hpp
+)
+target_link_libraries(engine PRIVATE render engine_options)
+set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")
+configure_file(product.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/app/product.hpp" @ONLY)
+target_include_directories(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
+if (WIN32)
+	configure_file(product.rc.in "${CMAKE_CURRENT_BINARY_DIR}/product.rc" @ONLY)
+	target_sources(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/product.rc")
+	# no console window, but still the usual main()
+	set_target_properties(engine PROPERTIES WIN32_EXECUTABLE ON)
+	if (MSVC)
+		target_link_options(engine PRIVATE /ENTRY:mainCRTStartup)
+		target_sources(engine PRIVATE "${PROJECT_SOURCE_DIR}/src/utf8.manifest")
+	endif()
+	# vkte is static, but its dependencies may come as DLLs
+	add_custom_command(
+		TARGET engine POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:engine> $<TARGET_FILE_DIR:engine>
+		COMMAND_EXPAND_LISTS
+	)
+endif()
+if (ENGINE_SANITIZE AND NOT MSVC)
+	target_sources(engine PRIVATE sanitizer_support.cpp)
+endif()

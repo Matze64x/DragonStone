@@ -123,6 +123,8 @@ public:
 		const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 		viewer.update(event_handler, std::chrono::duration<float>(time - last_time).count());
 		last_time = time;
+		const float milliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - time).count();
+		update_milliseconds += (milliseconds - update_milliseconds) * 0.05f;
 		renderer.set_mouse_captured(viewer.captures_mouse());
 
 		if (options.screenshot_path && drawn_frames + 1 == *options.frame_limit) renderer.request_screenshot(*options.screenshot_path);
@@ -144,6 +146,8 @@ private:
 	bool show_debug_ui = true;
 	bool is_minimized = false;
 	uint32_t drawn_frames = 0;
+	// on average
+	float update_milliseconds = 0.0f;
 	std::chrono::steady_clock::time_point last_time = std::chrono::steady_clock::now();
 
 	void draw_debug_ui()
@@ -151,7 +155,7 @@ private:
 		const vk::Extent2D resolution = renderer.get_resolution();
 		ImGui::SetWindowSize(ImVec2(0.0f, 0.0f)); // fits the contents
 		ImGui::Text("%s", gpu_name.c_str());
-		ImGui::Text("%u x %u, %.1f fps", resolution.width, resolution.height, double(ImGui::GetIO().Framerate));
+		ImGui::Text("%u x %u, %.1f fps, %.2f ms for the game", resolution.width, resolution.height, double(ImGui::GetIO().Framerate), double(update_milliseconds));
 		viewer.draw_debug_ui();
 		ImGui::Text("F1 hides this window");
 		viewer.draw_overlay();

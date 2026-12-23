@@ -71,7 +71,9 @@ target_link_libraries(world_tests PRIVATE world libdeflate_static engine_options
 catch_discover_tests(world_tests)
 
 add_executable(sim_tests
+	sim/characters_tests.cpp
 	sim/navigation_tests.cpp
+	sim/script_host_tests.cpp
 	sim/simulation_tests.cpp
 	sim/test_level.hpp
 )

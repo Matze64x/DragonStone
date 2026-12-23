@@ -1,0 +1,190 @@
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "sim/characters.hpp"
+#include "sim/simulation.hpp"
+#include "sim/test_level.hpp"
+
+namespace
+{
+using Catch::Approx;
+
+// a level where characters run the scripts "<name>.lua"
+class TestWorld
+{
+public:
+	sim::Collision collision;
+	sim::Navigation navigation;
+	sim::Characters::Setup setup;
+	std::unique_ptr<sim::Characters> characters;
+
+	explicit TestWorld(const TestLevel& level = {}) : collision(level), navigation(level)
+	{
+		setup.level_directory = "World/Test/Main";
+		setup.points["Well"] = {.level_directory = "World/Test/Main", .position = {5.0f, 5.0f, 0.0f}, .direction = {1.0f, 0.0f, 0.0f}};
+		setup.points["Elsewhere"] = {.level_directory = "World/Other/Main"};
+		setup.paths["Patrol"] = {.level_directory = "World/Test/Main", .waypoints = {{"A", {0.0f, 0.0f, 0.0f}}, {"B", {4.0f, 0.0f, 0.0f}}, {"C", {4.0f, 4.0f, 0.0f}}}};
+	}
+
+	// the script is what is in its function BehaveNormal
+	void add(const std::string& name, glm::vec3 position, const std::string& script, const std::string& initialization = "")
+	{
+		scripts[name + ".lua"] = "local function Initialize(OwnerId)\n" + initialization + "\nend\nlocal function BehaveNormal(OwnerId)\n" + script + "\nwhile 1 do Script.Wait(1000) end\nend";
+		setup.characters.push_back({.name = name, .script = name + ".lua", .position = position, .walking_speed = 2.0f});
+		setup.animation_times.push_back(std::make_shared<sim::AnimationTimes>(sim::AnimationTimes{{"wave", 1.5f}}));
+	}
+
+	void append(const std::string& name, const std::string& text) { scripts[name + ".lua"] += "\n" + text; }
+
+	void run(float seconds, const std::vector<glm::vec3>& players = {{0.0f, -10.0f, 0.0f}})
+	{
+		if (!characters)
+		{
+			setup.read_script = [this](const std::string& name) -> std::optional<std::string>
+			{
+				if (name == "CoreLibrary.lua") return "CHARACTER=0\nDOUBLETYPE=1\nNIPOINT3TYPE=3\n";
+				const auto script = scripts.find(name);
+				return script == scripts.end() ? std::nullopt : std::optional(script->second);
+			};
+			characters = std::make_unique<sim::Characters>(collision, navigation, setup);
+		}
+		for (int i = 0; i < int(std::lround(seconds * float(sim::ticks_per_second))); i++) characters->tick(++tick_count, players);
+	}
+
+	const sim::CharacterState& get(std::size_t character) const { return characters->get_state(character); }
+
+private:
+	std::map<std::string, std::string> scripts;
+	uint64_t tick_count = 0;
+};
+} // namespace
+
+TEST_CASE("a character walks to a point and looks where it is told")
+{
+	TestWorld world;
+	world.add("Rose", {0.0f, 5.0f, 0.5f}, "Script.WalkToTrigger(\"well\", 0.1, 30)\nScript.LookAtTriggerDirection(\"Well\")\nScript.PlayAnimation(\"Wave\")");
+	world.run(1.0f);
+	CHECK(world.get(0).position.x > 1.0f);
+	CHECK(world.get(0).position.x < 2.1f);
+	CHECK(world.get(0).position.z == Approx(0.0f).margin(0.02));
+	CHECK(world.get(0).speed == Approx(2.0f).margin(0.01));
+	CHECK(world.get(0).animation.empty());
+	world.run(2.5f);
+	CHECK(world.get(0).position.x == Approx(5.0f).margin(0.15));
+	CHECK(world.get(0).yaw == Approx(std::acos(0.0f)).margin(0.05));
+	CHECK(world.get(0).animation == "wave");
+	CHECK(world.get(0).speed == 0.0f);
+	world.run(1.5f);
+	CHECK(world.get(0).animation.empty());
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("an angle of 0 is against the second axis, and it grows clockwise")
+{
+	TestWorld world;
+	world.add("South", {0.0f, 0.0f, 0.0f}, "Script.LookAtAngle(0)");
+	world.add("West", {3.0f, 0.0f, 0.0f}, "Script.LookAtAngle(90)");
+	world.run(2.0f);
+	CHECK(std::abs(world.get(0).yaw) == Approx(std::acos(-1.0f)).margin(0.03));
+	CHECK(world.get(1).yaw == Approx(-std::acos(0.0f)).margin(0.03));
+}
+
+TEST_CASE("paths go around in circles")
+{
+	TestWorld world;
+	world.add("Guard", {0.0f, 0.0f, 0.0f}, "Script.StartPath(\"Patrol\", Script.GivePathNode(\"Patrol\", \"b\"), 2, 60)\nScript.Wait(1)\nScript.ContinuePath(1, 60)");
+	world.run(4.6f);
+	CHECK(glm::distance(world.get(0).position, glm::vec3(4.0f, 4.0f, 0.0f)) < 0.3f);
+	world.run(5.0f);
+	CHECK(glm::distance(world.get(0).position, glm::vec3(0.0f, 0.0f, 0.0f)) < 0.3f);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("what takes too long ends")
+{
+	TestWorld world;
+	world.add("Slow", {0.0f, 0.0f, 0.0f}, "Script.WalkToPosition(15, 0, 0, 1)\nScript.LookAtAngle(180)");
+	world.run(4.0f);
+	CHECK(world.get(0).position.x == Approx(2.0f).margin(0.3));
+}
+
+TEST_CASE("variables keep their values")
+{
+	TestWorld world;
+	world.add("Memory", {0.0f, 0.0f, 0.0f}, "local x, y = Script.GetVar(Script.GetVarHandle(CHARACTER, OwnerId, \"Home\"))\nlocal h = Script.GetVarHandle(CHARACTER, OwnerId, \"Gone\")\nif x == 3 and h == -1 then Script.TeleportToPosition(x, y, 0) end", "local v = Script.CreateVar(CHARACTER, OwnerId, NIPOINT3TYPE, \"Home\")\nScript.SetVar(v, 3, 7, 0)\nScript.DestroyVar(Script.CreateVar(CHARACTER, OwnerId, DOUBLETYPE, \"Gone\"))");
+	world.run(2.0f);
+	CHECK(world.get(0).position.x == 3.0f);
+	CHECK(world.get(0).position.y == 7.0f);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("characters sleep while no player is near")
+{
+	TestWorld world;
+	world.add("Sleeper", {0.0f, 0.0f, 0.0f}, "Script.WalkToPosition(15, 0, 0, 60)");
+	world.add("Sleepless", {0.0f, 2.0f, 0.0f}, "Script.WalkToPosition(15, 2, 0, 60)", "Script.UpdateWhenCulled()");
+	world.run(0.1f);
+	world.run(1.0f, {{1000.0f, 0.0f, 0.0f}});
+	CHECK_FALSE(world.get(0).is_awake);
+	CHECK(world.get(0).position.x < 0.3f);
+	CHECK(world.get(1).position.x > 1.0f);
+	// one player is enough
+	world.run(1.0f, {{1000.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f}});
+	CHECK(world.get(0).position.x > 1.0f);
+}
+
+TEST_CASE("events interrupt what a character does")
+{
+	TestWorld world;
+	world.add("Wesson", {0.0f, 0.0f, 0.0f}, "Script.WalkToPosition(15, 0, 0, 60)", "Script.RegisterEventHandler(\"Alarm\", 1)");
+	world.append("Wesson", "local function EventAlarm_True(OwnerId)\nScript.TeleportToPosition(-10, 0, 0)\nScript.EventHandled(\"Alarm_True\")\nScript.TeleportToPosition(10, 10, 0)\nend");
+	world.run(1.0f);
+	world.characters->raise_event("Alarm", false);
+	world.run(0.1f);
+	CHECK(world.get(0).position.x > 1.0f);
+	world.characters->raise_event("Alarm", true);
+	world.run(0.1f);
+	CHECK(world.get(0).position.x == Approx(-10.0f).margin(0.3));
+	// then it does the usual again
+	world.run(1.0f);
+	CHECK(world.get(0).position.x > -9.0f);
+	CHECK(world.get(0).position.y == Approx(0.0f).margin(0.1));
+}
+
+TEST_CASE("mistakes in a script only stop this character")
+{
+	TestWorld world;
+	world.add("Broken", {0.0f, 0.0f, 0.0f}, "Script.WalkToPosition(\"home\")");
+	world.add("Missing", {2.0f, 0.0f, 0.0f}, "Script.WalkToTrigger(\"Elsewhere\", 1, 1)\nScript.TeleportToPosition(5, 0, 0)");
+	world.run(3.0f);
+	CHECK(world.characters->take_problems().size() == 1);
+	CHECK(world.get(0).position.x == 0.0f);
+	// a point that isn't there is no reason to stop
+	CHECK(world.get(1).position.x == 5.0f);
+}
+
+TEST_CASE("players can't walk through characters")
+{
+	const TestLevel level;
+	sim::Collision collision(level);
+	sim::Navigation navigation(level);
+	sim::Simulation simulation(collision);
+	sim::Characters::Setup setup{.characters = {{.name = "Rock", .position = {0.0f, 3.0f, 0.0f}}}};
+	setup.read_script = [](const std::string& name) { return std::optional<std::string>(name == "CoreLibrary.lua" ? "" : "local function BehaveNormal(OwnerId)\nwhile 1 do Script.Wait(1) end\nend"); };
+	simulation.set_characters(std::make_unique<sim::Characters>(collision, navigation, setup));
+	const std::size_t first = simulation.add_player({0.0f, 0.0f, 0.0f}, 0.0f);
+	const std::size_t second = simulation.add_player({2.0f, 0.0f, 0.0f}, 0.0f);
+	for (int i = 0; i < sim::ticks_per_second; i++)
+	{
+		simulation.set_input(first, {.direction = {0.0f, 1.0f}});
+		simulation.set_input(second, {.direction = {0.0f, 1.0f}});
+		simulation.tick();
+	}
+	CHECK(simulation.get_player(first).position.y < 2.5f);
+	CHECK(simulation.get_player(second).position.y > 5.0f);
+}

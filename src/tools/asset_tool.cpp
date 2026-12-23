@@ -13,6 +13,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <print>
 #include <span>
 #include <stdexcept>
@@ -35,9 +36,11 @@
 #include "model/loader.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
+#include "sim/characters.hpp"
 #include "sim/collision.hpp"
 #include "sim/geometry.hpp"
 #include "sim/navigation.hpp"
+#include "sim/script_host.hpp"
 #include "sim/simulation.hpp"
 #include "tools/xml_names.hpp"
 #include "world/items.hpp"
@@ -52,6 +55,7 @@ constexpr std::string_view usage =
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
+	"  verify-scripts <game directory>              load every script\n"
 	"  verify-levels <game directory> [text]        load every level whose name contains <text> and tell what is missing in it\n";
 
 bool contains_text(const formats::GameFiles::Entry& entry, std::string_view text)
@@ -259,10 +263,63 @@ std::string try_place(sim::Collision& collision, glm::vec3 position)
 	return std::format("{} after moving by {:.1f}, {:.1f}, {:.1f} m", state.is_on_ground ? "stands" : "falls", change.x, change.y, change.z);
 }
 
+std::optional<std::string> read_script(const formats::GameFiles& files, const std::string& name)
+{
+	const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
+	if (!entry) return std::nullopt;
+	const std::vector<std::byte> data = files.read(*entry);
+	return std::string(reinterpret_cast<const char*>(data.data()), data.size());
+}
+
+std::size_t verify_scripts(const formats::GameFiles& files)
+{
+	constexpr std::string_view directory = "scripts/";
+	sim::ScriptHost scripts([&](const std::string& name) { return read_script(files, name); });
+	// a few have lines outside of all functions that ask for this
+	scripts.set_function("GetVarHandle", [](std::span<const sim::ScriptValue>) { return sim::ScriptHost::Result{.values = {-1.0}}; });
+	std::size_t count = 0;
+	for (const formats::GameFiles::Entry& entry : files.get_entries())
+	{
+		const std::string name = formats::normalize_path(entry.name);
+		if (!name.starts_with(directory) || !name.ends_with(".lua") || name.ends_with("/corelibrary.lua")) continue;
+		count++;
+		if (!scripts.has_function(name.substr(directory.size()), "BehaveNormal")) std::println("{} has no normal behavior", name);
+	}
+	const std::vector<std::string> problems = scripts.take_problems();
+	for (const std::string& problem : problems) std::println("{}", problem);
+	std::println("{} scripts, {} failures", count, problems.size());
+	return problems.size();
+}
+
+// lets the characters live for a while, as if players were everywhere
+void try_characters(const sim::Collision& collision, sim::Navigation& navigation, sim::Characters::Setup setup)
+{
+	constexpr int seconds = 60;
+	for (world::Character& character : setup.characters) character.max_distance = 1.0e6f;
+	const std::vector<world::Character> sources = setup.characters;
+	sim::Characters characters(collision, navigation, std::move(setup));
+	const std::array<glm::vec3, 1> players{glm::vec3(0.0f)};
+	std::vector<bool> has_moved(sources.size());
+	for (uint64_t tick = 1; tick <= uint64_t(seconds * sim::ticks_per_second); tick++)
+	{
+		characters.tick(tick, players);
+		for (std::size_t i = 0; i < sources.size(); i++) has_moved[i] = has_moved[i] || characters.get_state(i).speed > 0.0f;
+	}
+	for (const std::string& problem : characters.take_problems()) std::println("  {}", problem);
+	std::size_t lost_count = 0;
+	for (std::size_t i = 0; i < sources.size(); i++)
+	{
+		const bool is_lost = has_moved[i] && !sources[i].flies && !navigation.find_ground(characters.get_state(i).position, 1.0f);
+		if (is_lost && navigation.find_ground(sources[i].position, 1.0f)) lost_count++;
+	}
+	std::println("  {} of {} characters walked in a minute, {} got lost", std::ranges::count(has_moved, true), sources.size(), lost_count);
+}
+
 std::size_t verify_levels(const formats::GameFiles& files, std::string_view text)
 {
 	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
 	const std::array points{world::load_points(files, world::Episode::EgoDraconis), world::load_points(files, world::Episode::FlamesOfVengeance)};
+	const std::array paths{world::load_paths(files, world::Episode::EgoDraconis), world::load_paths(files, world::Episode::FlamesOfVengeance)};
 	// where the doors of all levels lead to
 	std::unordered_set<std::string> destinations;
 	std::vector<std::pair<world::Episode, std::string>> levels;
@@ -299,12 +356,13 @@ std::size_t verify_levels(const formats::GameFiles& files, std::string_view text
 			const sim::Geometry geometry = sim::build_geometry(level);
 			sim::Collision collision(geometry);
 			const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-			const sim::Navigation navigation(geometry);
+			sim::Navigation navigation(geometry);
 			std::println("  {} polygons to walk on, {:.2f} s", navigation.get_polygon_count(), std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
 			for (const world::Character& character : level.characters)
 			{
 				if (!character.flies && !navigation.find_ground(character.position, 1.0f)) std::println("  {} doesn't stand on the ground", character.name);
 			}
+			try_characters(collision, navigation, {.level_directory = name, .characters = level.characters, .points = points[std::size_t(episode)], .paths = paths[std::size_t(episode)], .read_script = [&](const std::string& script) { return read_script(files, script); }});
 			for (const auto& [point_name, point] : points[std::size_t(episode)])
 			{
 				if (formats::to_lower(point.level_directory) != formats::to_lower(name) || !destinations.contains(point_name)) continue;
@@ -330,7 +388,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models") && count == 2) || (command == "verify-levels" && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts") && count == 2) || (command == "verify-levels" && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -341,7 +399,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

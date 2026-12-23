@@ -1,4 +1,6 @@
 add_executable(engine
+	character_scene.cpp
+	character_scene.hpp
 	character_view.cpp
 	character_view.hpp
 	console.cpp

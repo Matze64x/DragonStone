@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <random>
 
 #include <imgui.h>
 #include <spdlog/spdlog.h>
@@ -27,13 +28,14 @@ float to_yaw(glm::vec3 direction)
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : files(files), scene(scene), renderer(renderer), character(files, scene, character_file, character_animations), lighting_name(start.lighting_name)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), lighting_name(start.lighting_name)
 {
 	const std::vector<std::string> levels = world::find_levels(files);
 	const auto level = std::ranges::find_if(levels, [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(start.level_name)); });
 	if (level == levels.end()) throw std::runtime_error("The game has no level whose name contains \"" + start.level_name + "\"");
 	points = world::load_points(files, world::get_episode(*level));
 	episode = world::get_episode(*level);
+	paths = world::load_paths(files, episode);
 	// in front of the tavern if it is there, or at any other place with a name
 	const world::Point* place = nullptr;
 	for (const auto& [name, point] : points)
@@ -54,16 +56,23 @@ void GameView::enter(const std::string& level_directory, glm::vec3 position, flo
 {
 	// first what uses the old level
 	simulation.reset();
+	navigation.reset();
 	collision.reset();
 	near_door.reset();
 	// some doors lead to another place in the same level
 	if (formats::to_lower(level_directory) != formats::to_lower(scene.get_level().name))
 	{
 		show_message(scene.load(episode, level_directory, lighting_name).value_or(""));
-		character.add_to(renderer);
+		const std::shared_ptr<const model::CharacterModel> player_model = library.load(character_file, character_animations);
+		player_view.emplace(player_model, renderer.add_model(player_model->model));
+		characters = CharacterScene(scene.get_level().characters, library, renderer);
+		library.clean_up();
 	}
-	collision = std::make_unique<sim::Collision>(sim::build_geometry(scene.get_level()));
+	const sim::Geometry geometry = sim::build_geometry(scene.get_level());
+	collision = std::make_unique<sim::Collision>(geometry);
+	navigation = std::make_unique<sim::Navigation>(geometry);
 	simulation = std::make_unique<sim::Simulation>(*collision);
+	simulation->set_characters(make_characters());
 	own_player = simulation->add_player(position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
 	last_state = simulation->get_player(own_player);
 	shown_position = position;
@@ -73,6 +82,18 @@ void GameView::enter(const std::string& level_directory, glm::vec3 position, flo
 	camera_pitch = -0.15f;
 	camera_distance = wanted_distance;
 	scene.adapt_exposure(position, {});
+}
+
+std::unique_ptr<sim::Characters> GameView::make_characters()
+{
+	const auto read_script = [this](const std::string& name) -> std::optional<std::string>
+	{
+		const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
+		if (!entry) return std::nullopt;
+		const std::vector<std::byte> data = files.read(*entry);
+		return std::string(reinterpret_cast<const char*>(data.data()), data.size());
+	};
+	return std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = scene.get_level().name, .characters = scene.get_level().characters, .animation_times = characters.get_animation_times(), .points = points, .paths = paths, .read_script = read_script, .seed = std::random_device()()});
 }
 
 void GameView::update(const vkte::EventHandler& event_handler, float seconds)
@@ -100,6 +121,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	while (remaining_seconds >= sim::seconds_per_tick)
 	{
 		last_state = simulation->get_player(own_player);
+		characters.remember(*simulation->get_characters());
 		simulation->set_input(own_player, {.direction = direction, .walks = walks, .jumps = wants_jump});
 		wants_jump = false;
 		simulation->tick();
@@ -109,7 +131,8 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	const float part = remaining_seconds / sim::seconds_per_tick;
 	shown_position = glm::mix(last_state.position, state.position, part);
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
-	character.update(state, seconds);
+	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = {}}, seconds);
+	for (const std::string& problem : simulation->get_characters()->take_problems()) spdlog::warn("{}", problem);
 
 	find_door();
 	if (near_door && event_handler.was_key_pressed(vkte::Key::E)) use_door(world::Item(scene.get_level().items[*near_door]));
@@ -118,7 +141,11 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	scene.get_environment().seconds += seconds;
 	scene.adapt_exposure(shown_position, seconds);
 	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position);
-	all.push_back(character.get_instance(shown_position, shown_yaw));
+	// one would look into the body
+	constexpr float min_distance = 0.8f;
+	if (camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
+	characters.update(*simulation->get_characters(), part, seconds, camera.position);
+	characters.add_instances(all);
 	instances = all;
 }
 

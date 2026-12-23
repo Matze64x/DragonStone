@@ -9,10 +9,13 @@
 #include <unordered_map>
 #include <vector>
 
+#include "app/character_scene.hpp"
 #include "app/character_view.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
 #include "app/viewer.hpp"
+#include "model/character_library.hpp"
+#include "sim/navigation.hpp"
 #include "sim/simulation.hpp"
 #include "world/items.hpp"
 
@@ -46,12 +49,16 @@ private:
 	const formats::GameFiles& files;
 	LevelScene& scene;
 	render::Renderer& renderer;
-	CharacterView character;
+	model::CharacterLibrary library;
+	std::optional<CharacterView> player_view;
+	CharacterScene characters;
 	std::string lighting_name;
 	world::Episode episode = world::Episode::EgoDraconis;
 	std::unordered_map<std::string, world::Point> points;
+	std::unordered_map<std::string, world::Path> paths;
 	// before the simulation, which uses it
 	std::unique_ptr<sim::Collision> collision;
+	std::unique_ptr<sim::Navigation> navigation;
 	std::unique_ptr<sim::Simulation> simulation;
 	// the one of whoever sits at this machine
 	std::size_t own_player = 0;
@@ -78,6 +85,7 @@ private:
 	float message_seconds = 0.0f;
 
 	void enter(const std::string& level_directory, glm::vec3 position, float yaw);
+	std::unique_ptr<sim::Characters> make_characters();
 	void use_door(const world::Item& door);
 	void show_message(const std::string& text);
 	void place_camera(float seconds);

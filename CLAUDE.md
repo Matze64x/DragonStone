@@ -26,7 +26,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
   The third axis points up. Characters are in centimeters, everything else (by the scale of its root) is in meters, like the world.
 - `src/world`: the game's levels as they are at the beginning (`load_level`), with their items and doors (`items`), and their light (`load_lighting`). `tree_builder` grows trees. Without vkte.
-- `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. Uses Jolt for collisions and
+- `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. The game's own Lua scripts tell the characters what to do
+  (`ScriptHost` runs them, `Characters` has the functions that they call; docs/formats/scripts.md). Uses Jolt for collisions and
   Recast to find ways (`Navigation`), which only its `.cpp` files include. Without vkte.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
@@ -54,7 +55,8 @@ cmake --preset release && cmake --build --preset release
 ctest --preset debug
 ./build/release/src/tools/asset_tool verify gamedata/Divinity2      # after every change to the parsers; there must be no failures
 ./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
-./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim
+./build/release/src/tools/asset_tool verify-scripts gamedata/Divinity2   # the two that nothing uses fail
+./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim; takes a minute, or with a part of a name only some levels
 ```
 
 To check rendering without watching:

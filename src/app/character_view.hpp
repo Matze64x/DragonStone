@@ -1,44 +1,59 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
 
-#include "app/level_scene.hpp"
-#include "model/loader.hpp"
-#include "render/renderer.hpp"
-#include "sim/simulation.hpp"
+#include <glm/glm.hpp>
+
+#include "model/character_library.hpp"
+#include "render/view.hpp"
 
 namespace app
 {
-// How a player's character looks and moves.
+// How a character looks while it moves.
 class CharacterView
 {
 public:
-	// throws like model::load_model()
-	CharacterView(const formats::GameFiles& files, LevelScene& scene, const std::string& model_file, const std::string& animation_file);
+	// what it does, whoever tells it to
+	struct Motion
+	{
+		// horizontally, in meters per second
+		float speed = 0.0f;
+		// at which the animations for walking and running fit
+		float walking_speed = 1.8f;
+		float running_speed = 6.0f;
+		bool is_on_ground = true;
+		float air_seconds = 0.0f;
+		float vertical_speed = 0.0f;
+		// that it was told to play, in lower case; empty if there is none
+		std::string animation;
+		// a different one for each time that it was told
+		uint64_t animation_start = 0;
+	};
 
-	// the renderer forgets its models with every new level
-	void add_to(render::Renderer& renderer) { renderer_model = renderer.add_model(source.model); }
-	void update(const sim::PlayerState& state, float seconds);
-	// valid until the next update
+	CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model);
+
+	void update(const Motion& motion, float seconds);
+	// of the feet; valid until the next update
 	render::ModelInstance get_instance(glm::vec3 position, float yaw) const;
 
 private:
 	struct Clip
 	{
+		// nullptr if there is none with this name
 		const model::Animation* animation = nullptr;
 		std::vector<std::optional<uint32_t>> nodes;
 	};
 
-	model::AnimatedModel source;
-	std::unordered_map<std::string, Clip> clips;
+	std::shared_ptr<const model::CharacterModel> source;
 	uint32_t renderer_model = 0;
+	std::unordered_map<std::string, Clip> clips;
 	std::string current;
+	uint64_t current_start = 0;
 	float current_seconds = 0.0f;
 	// what is being left, and how far
 	std::vector<model::Pose> last_poses;
@@ -47,7 +62,11 @@ private:
 	bool was_on_ground = true;
 	std::vector<glm::mat4> node_places;
 
-	void play(const std::string& name);
-	bool is_over() const;
+	const Clip& get_clip(const std::string& name);
+	// returns whether there is such an animation
+	bool play(const std::string& name, uint64_t start = 0);
+	bool is_over();
+	// returns how fast the animation has to go
+	float choose(const Motion& motion);
 };
 } // namespace app

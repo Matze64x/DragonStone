@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 #include <Jolt/Jolt.h>
 
@@ -107,6 +108,34 @@ void Simulation::tick()
 {
 	for (const std::unique_ptr<Player>& player : players) move(*player);
 	tick_count++;
+	if (!characters) return;
+	std::vector<glm::vec3> positions;
+	for (const std::unique_ptr<Player>& player : players) positions.push_back(player->state.position);
+	characters->tick(tick_count, positions);
+}
+
+void Simulation::set_characters(std::unique_ptr<Characters> new_characters)
+{
+	characters = std::move(new_characters);
+}
+
+glm::vec2 Simulation::avoid_characters(glm::vec3 position, glm::vec2 velocity) const
+{
+	if (!characters) return velocity;
+	for (std::size_t i = 0; i < characters->get_count(); i++)
+	{
+		const CharacterState& other = characters->get_state(i);
+		const world::Character& source = characters->get_source(i);
+		if (!other.is_awake || other.is_dead) continue;
+		const float height = position.z - other.position.z;
+		if (height > source.height || height < -character_height) continue;
+		const glm::vec2 way = glm::vec2(other.position - position);
+		const float distance = glm::length(way);
+		if (distance >= character_radius + source.radius || distance < 0.01f) continue;
+		const glm::vec2 direction = way / distance;
+		velocity -= direction * std::max(glm::dot(velocity, direction), 0.0f);
+	}
+	return velocity;
 }
 
 void Simulation::move(Player& player)
@@ -115,7 +144,7 @@ void Simulation::move(Player& player)
 	JPH::CharacterVirtual& character = *player.character;
 	const glm::vec2 target = player.input.direction * (player.input.walks ? walk_speed : run_speed);
 	const bool is_supported = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
-	const glm::vec2 horizontal = approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick);
+	const glm::vec2 horizontal = avoid_characters(state.position, approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick));
 	float vertical = std::max(state.velocity.z - gravity * seconds_per_tick, -max_fall_speed);
 	if (is_supported && state.velocity.z <= 0.1f) vertical = player.input.jumps ? jump_speed : 0.0f;
 	player.input.jumps = false;

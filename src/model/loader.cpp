@@ -396,7 +396,7 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 		const std::string skeleton_name = resolve_path(actor_name, kfm.skeleton_file);
 		const formats::NifFile skeleton = read_file(files, skeleton_name);
 		for (const uint32_t root : skeleton.roots) builder.add(skeleton, skeleton_name, root);
-		append_animations(result.animations, load_animations(files, actor_name));
+		result.animation_file = actor_name;
 	}
 	for (const uint32_t part : character.parts)
 	{
@@ -447,7 +447,7 @@ Model build_model(const formats::NifFile& file, uint32_t root, std::string_view 
 	return model;
 }
 
-AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
+AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
 {
 	const formats::NifFile file = read_file(files, name);
 	std::string key = formats::to_lower(name);
@@ -465,6 +465,13 @@ AnimatedModel load_model(const formats::GameFiles& files, const formats::Charact
 	}
 	add_roots(builder, file, key);
 	result.animations = read_animations(file);
+	return result;
+}
+
+AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
+{
+	AnimatedModel result = load_model_alone(files, catalog, name, textures);
+	if (!result.animation_file.empty()) append_animations(result.animations, load_animations(files, result.animation_file));
 	return result;
 }
 } // namespace model

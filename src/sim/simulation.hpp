@@ -7,13 +7,12 @@
 
 #include <glm/glm.hpp>
 
+#include "sim/characters.hpp"
 #include "sim/collision.hpp"
+#include "sim/time.hpp"
 
 namespace sim
 {
-constexpr int ticks_per_second = 60;
-constexpr float seconds_per_tick = 1.0f / float(ticks_per_second);
-
 // What a player wants to do during a tick. It is all that a player's machine has to send to the one that runs the game.
 struct PlayerInput
 {
@@ -50,6 +49,10 @@ public:
 
 	// returns the number of the player for the other functions
 	std::size_t add_player(glm::vec3 position, float yaw);
+	// replaces those that were there; may be null
+	void set_characters(std::unique_ptr<Characters> characters);
+	// null if there are none
+	Characters* get_characters() { return characters.get(); }
 	std::size_t get_player_count() const { return players.size(); }
 	const PlayerState& get_player(std::size_t player) const;
 	// stays until the next one, except that a jump is only for one tick
@@ -64,8 +67,11 @@ private:
 	struct Memory;
 	std::unique_ptr<Memory> memory;
 	std::vector<std::unique_ptr<Player>> players;
+	std::unique_ptr<Characters> characters;
 	uint64_t tick_count = 0;
 
 	void move(Player& player);
+	// takes away the part of the velocity that leads into other characters
+	glm::vec2 avoid_characters(glm::vec3 position, glm::vec2 velocity) const;
 };
 } // namespace sim

@@ -1,8 +1,8 @@
 #include "app/character_view.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <numbers>
+#include <utility>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -13,63 +13,71 @@ namespace
 {
 constexpr float meters_per_unit = 0.01f;
 constexpr float fade_duration = 0.15f;
-// at which the feet of the animations don't slide
-constexpr float natural_run_speed = 6.0f;
-constexpr float natural_walk_speed = 1.8f;
 // a short drop, such as from a stair, isn't worth another animation
 constexpr float fall_delay = 0.18f;
 } // namespace
 
-CharacterView::CharacterView(const formats::GameFiles& files, LevelScene& scene, const std::string& model_file, const std::string& animation_file) : source(model::load_model(files, scene.get_catalog(), model_file, scene.get_textures()))
+CharacterView::CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model) : source(std::move(source)), renderer_model(renderer_model), last_poses(this->source->model.get_poses())
 {
-	std::vector<model::Animation> animations = model::load_animations(files, animation_file);
-	source.animations = std::move(animations);
-	for (const model::Animation& animation : source.animations) clips.try_emplace(animation.get_name(), Clip{.animation = &animation, .nodes = animation.find_nodes(source.model)});
-	last_poses = source.model.get_poses();
-	play("Still");
 	update({}, 0.0f);
 }
 
-void CharacterView::play(const std::string& name)
+const CharacterView::Clip& CharacterView::get_clip(const std::string& name)
 {
-	if (name == current || !clips.contains(name)) return;
+	const auto [clip, is_new] = clips.try_emplace(name);
+	if (is_new && (clip->second.animation = source->animations->find(name))) clip->second.nodes = clip->second.animation->find_nodes(source->model);
+	return clip->second;
+}
+
+bool CharacterView::play(const std::string& name, uint64_t start)
+{
+	if (name == current && start == current_start) return true;
+	if (!get_clip(name).animation) return false;
 	current = name;
+	current_start = start;
 	current_seconds = 0.0f;
 	fade_poses = last_poses;
 	fade_seconds = 0.0f;
+	return true;
 }
 
-bool CharacterView::is_over() const
+bool CharacterView::is_over()
 {
-	const auto clip = clips.find(current);
-	return clip == clips.end() || current_seconds >= clip->second.animation->get_duration();
+	const Clip& clip = get_clip(current);
+	return !clip.animation || current_seconds >= clip.animation->get_duration();
 }
 
-void CharacterView::update(const sim::PlayerState& state, float seconds)
+float CharacterView::choose(const Motion& motion)
 {
-	const float speed = glm::length(glm::vec2(state.velocity));
-	const bool is_moving = speed > 0.3f;
-	float rate = 1.0f;
-	if (!state.is_on_ground)
+	const bool is_moving = motion.speed > 0.1f;
+	if (!motion.is_on_ground)
 	{
-		const bool jumps = state.velocity.z > 1.0f;
+		const bool jumps = motion.vertical_speed > 1.0f;
 		if (jumps && was_on_ground) play(is_moving ? "Jump_Low_F" : "Jump_Low_Static");
-		else if (state.air_seconds > fall_delay && !(current.starts_with("Jump") && !is_over())) play("Fall");
+		else if (motion.air_seconds > fall_delay && !(current.starts_with("Jump") && !is_over())) play("Fall");
+		return 1.0f;
 	}
-	else if (is_moving)
+	if (is_moving)
 	{
-		const bool runs = speed > (natural_run_speed + natural_walk_speed) / 2.0f;
-		play(runs ? "Move_F_Fast" : "Move_F_Normal");
-		rate = std::clamp(speed / (runs ? natural_run_speed : natural_walk_speed), 0.5f, 1.5f);
+		const bool runs = motion.speed > (motion.running_speed + motion.walking_speed) / 2.0f;
+		// some can only do one of them
+		if (!play(runs ? "Move_F_Fast" : "Move_F_Normal")) play(runs ? "Move_F_Normal" : "Move_F_Fast");
+		return std::clamp(motion.speed / std::max(runs ? motion.running_speed : motion.walking_speed, 0.1f), 0.5f, 1.5f);
 	}
-	else if (current == "Fall") play("T_Land");
-	else if (current != "T_Land" || is_over()) play("Still");
-	was_on_ground = state.is_on_ground;
+	if (!motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
+	if (current == "Fall" && play("T_Land")) return 1.0f;
+	if (current != "T_Land" || is_over()) play("Still");
+	return 1.0f;
+}
 
+void CharacterView::update(const Motion& motion, float seconds)
+{
+	const float rate = choose(motion);
+	was_on_ground = motion.is_on_ground;
 	current_seconds += seconds * rate;
 	fade_seconds += seconds;
-	std::vector<model::Pose> poses = source.model.get_poses();
-	if (const auto clip = clips.find(current); clip != clips.end()) clip->second.animation->apply(current_seconds, clip->second.nodes, poses);
+	std::vector<model::Pose> poses = source->model.get_poses();
+	if (const Clip& clip = get_clip(current); clip.animation) clip.animation->apply(current_seconds, clip.nodes, poses);
 	if (fade_seconds < fade_duration && fade_poses.size() == poses.size())
 	{
 		const float part = fade_seconds / fade_duration;
@@ -81,7 +89,7 @@ void CharacterView::update(const sim::PlayerState& state, float seconds)
 		}
 	}
 	last_poses = poses;
-	node_places = source.model.place_nodes(poses);
+	node_places = source->model.place_nodes(poses);
 }
 
 render::ModelInstance CharacterView::get_instance(glm::vec3 position, float yaw) const

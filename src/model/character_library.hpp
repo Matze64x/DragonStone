@@ -1,0 +1,61 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "formats/character_catalog.hpp"
+#include "formats/game_files.hpp"
+#include "model/animation.hpp"
+#include "model/model.hpp"
+#include "model/texture_cache.hpp"
+
+namespace model
+{
+// Animations that are found by their names, whose case doesn't matter.
+class AnimationSet
+{
+public:
+	// if several have the same name, the first one counts
+	explicit AnimationSet(std::vector<Animation> animations);
+	AnimationSet(const AnimationSet&) = delete;
+	AnimationSet& operator=(const AnimationSet&) = delete;
+
+	// nullptr if there is none
+	const Animation* find(std::string_view name) const;
+	const std::vector<Animation>& get_animations() const { return animations; }
+
+private:
+	std::vector<Animation> animations;
+	std::unordered_map<std::string, std::size_t> indices;
+};
+
+// a character with everything that it can do
+struct CharacterModel
+{
+	Model model;
+	std::shared_ptr<const AnimationSet> animations;
+};
+
+// Loads each character only once, and the animations that many of them have in common as well.
+class CharacterLibrary
+{
+public:
+	// they have to outlive it
+	CharacterLibrary(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, TextureCache& textures) : files(files), catalog(catalog), textures(textures) {}
+
+	// Throws like load_model(). A KFM file replaces the usual animations if it is given.
+	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::string& animation_file = {});
+	// forgets the models that nobody uses anymore
+	void clean_up();
+
+private:
+	const formats::GameFiles& files;
+	const formats::CharacterCatalog& catalog;
+	TextureCache& textures;
+	std::unordered_map<std::string, std::shared_ptr<const CharacterModel>> models;
+	std::unordered_map<std::string, std::shared_ptr<const AnimationSet>> animation_sets;
+};
+} // namespace model

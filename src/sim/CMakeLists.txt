@@ -30,15 +30,35 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(recastnavigation)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 
+FetchContent_Declare(lua
+	URL https://www.lua.org/ftp/lua-5.1.5.tar.gz
+	URL_HASH SHA256=2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333
+)
+FetchContent_MakeAvailable(lua)
+# without what reaches out of the program: files, other libraries and the system
+set(LUA_SOURCES lapi lauxlib lbaselib lcode ldebug ldo ldump lfunc lgc llex lmathlib lmem lobject lopcodes lparser lstate lstring lstrlib ltable ltablib ltm lundump lvm lzio)
+list(TRANSFORM LUA_SOURCES PREPEND "${lua_SOURCE_DIR}/src/")
+list(TRANSFORM LUA_SOURCES APPEND ".c")
+add_library(lua STATIC ${LUA_SOURCES})
+# As C++, its errors are exceptions, which clean up our functions on their way.
+set_source_files_properties(${LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+target_include_directories(lua SYSTEM PUBLIC "${lua_SOURCE_DIR}/src")
+
 add_library(sim STATIC
+	characters.cpp
+	characters.hpp
 	collision.cpp
 	collision.hpp
 	geometry.cpp
 	geometry.hpp
 	navigation.cpp
 	navigation.hpp
+	random.hpp
+	script_host.cpp
+	script_host.hpp
 	simulation.cpp
 	simulation.hpp
+	time.hpp
 )
 target_include_directories(sim PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(sim PUBLIC glm::glm world PRIVATE Jolt Recast Detour engine_options)
+target_link_libraries(sim PUBLIC glm::glm world PRIVATE Jolt Recast Detour lua engine_options)

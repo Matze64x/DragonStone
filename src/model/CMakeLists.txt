@@ -1,6 +1,8 @@
 add_library(model STATIC
 	animation.cpp
 	animation.hpp
+	character_library.cpp
+	character_library.hpp
 	loader.cpp
 	loader.hpp
 	model.cpp

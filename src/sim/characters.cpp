@@ -1,0 +1,652 @@
+#include "sim/characters.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <numbers>
+#include <stdexcept>
+#include <utility>
+
+#include "formats/text.hpp"
+#include "sim/time.hpp"
+
+namespace sim
+{
+namespace
+{
+constexpr float turn_speed = 6.0f;
+// the scripts of characters that are a bit further away than they can be seen go on, so that nobody sees them begin
+constexpr float awake_margin = 15.0f;
+constexpr double rest_seconds = 1.0;
+constexpr double very_far = 1.0e6;
+constexpr double max_action_seconds = 3600.0;
+// to a place that a character walks to
+constexpr float close_enough = 0.1f;
+
+float get_horizontal_distance(glm::vec3 a, glm::vec3 b)
+{
+	return glm::distance(glm::vec2(a), glm::vec2(b));
+}
+
+float get_turn(float from, float to)
+{
+	return std::remainder(to - from, 2.0f * std::numbers::pi_v<float>);
+}
+
+float get_yaw(glm::vec3 direction)
+{
+	return std::atan2(direction.x, direction.y);
+}
+
+double get_number(std::span<const ScriptValue> arguments, std::size_t index)
+{
+	if (index < arguments.size())
+	{
+		if (const double* const number = std::get_if<double>(&arguments[index]); number && std::isfinite(*number)) return *number;
+	}
+	throw std::runtime_error(std::format("argument {} has to be a number", index + 1));
+}
+
+double get_number(std::span<const ScriptValue> arguments, std::size_t index, double fallback)
+{
+	return index < arguments.size() ? get_number(arguments, index) : fallback;
+}
+
+CharacterId get_id(std::span<const ScriptValue> arguments, std::size_t index)
+{
+	return CharacterId(std::clamp(get_number(arguments, index), -1.0, 1.0e9));
+}
+
+std::string get_text(std::span<const ScriptValue> arguments, std::size_t index)
+{
+	if (index < arguments.size())
+	{
+		if (const std::string* const text = std::get_if<std::string>(&arguments[index])) return *text;
+	}
+	throw std::runtime_error(std::format("argument {} has to be a text", index + 1));
+}
+
+glm::vec3 get_position(std::span<const ScriptValue> arguments, std::size_t index)
+{
+	return {float(get_number(arguments, index)), float(get_number(arguments, index + 1)), float(get_number(arguments, index + 2))};
+}
+
+ScriptHost::Result give(ScriptValue value)
+{
+	return {.values = {std::move(value)}};
+}
+
+ScriptHost::Result give(glm::vec3 position)
+{
+	return {.values = {double(position.x), double(position.y), double(position.z)}};
+}
+
+std::string get_variable_key(CharacterId owner, const std::string& name)
+{
+	return std::format("{}/{}", owner, name);
+}
+} // namespace
+
+Characters::Characters(const Collision& collision, Navigation& navigation, Setup setup) : collision(collision), navigation(navigation), level_directory(formats::to_lower(setup.level_directory)), random(setup.seed), scripts(std::move(setup.read_script))
+{
+	// the scripts don't care about the case
+	for (auto& [name, point] : setup.points)
+	{
+		if (formats::to_lower(point.level_directory) == level_directory) points.try_emplace(formats::to_lower(name), std::move(point));
+	}
+	for (auto& [name, path] : setup.paths) paths.try_emplace(formats::to_lower(name), std::move(path));
+	setup.animation_times.resize(setup.characters.size());
+	for (std::size_t i = 0; i < setup.characters.size(); i++)
+	{
+		Character character{.source = std::move(setup.characters[i]), .animation_times = std::move(setup.animation_times[i])};
+		character.state.position = character.source.position;
+		character.state.yaw = get_yaw(character.source.direction);
+		character.running_speed = character.source.running_speed;
+		put_on_ground(character, 1.0f, 2.0f);
+		ids.try_emplace(formats::to_lower(character.source.name), first_character_id + CharacterId(i));
+		characters.push_back(std::move(character));
+	}
+	add_functions();
+	add_variable_functions();
+	add_movement_functions();
+	add_question_functions();
+}
+
+// the runs have to end before the scripts
+Characters::~Characters()
+{
+	characters.clear();
+}
+
+const world::Character& Characters::get_source(std::size_t character) const
+{
+	return characters.at(character).source;
+}
+
+const CharacterState& Characters::get_state(std::size_t character) const
+{
+	return characters.at(character).state;
+}
+
+void Characters::raise_event(const std::string& name, bool value)
+{
+	const std::string function = std::format("Event{}_{}", name, value ? "True" : "False");
+	for (Character& character : characters)
+	{
+		if (std::ranges::contains(character.wanted_events, function)) character.pending_events.push_back(function);
+	}
+}
+
+void Characters::tick(uint64_t new_tick_count, std::span<const glm::vec3> new_players)
+{
+	tick_count = new_tick_count;
+	players.assign(new_players.begin(), new_players.end());
+	for (std::size_t i = 0; i < characters.size(); i++)
+	{
+		Character& character = characters[i];
+		character.state.speed = 0.0f;
+		character.state.is_awake = should_be_awake(character);
+		if (!character.state.is_awake || character.state.is_dead) continue;
+		current = first_character_id + CharacterId(i);
+		if (character.action && !character.pending_events.empty() && !character.is_handling_event) character.action.reset();
+		if (character.action)
+		{
+			if (tick_count < character.action->end_tick && !act(character)) continue;
+			character.action.reset();
+			character.state.animation.clear();
+		}
+		run_script(character);
+	}
+	current = no_character;
+}
+
+bool Characters::should_be_awake(const Character& character) const
+{
+	if (character.is_always_awake) return true;
+	const float distance = character.source.max_distance + awake_margin;
+	return std::ranges::any_of(players, [&](glm::vec3 player) { return glm::distance(player, character.state.position) < distance; });
+}
+
+void Characters::run_script(Character& character)
+{
+	if (character.has_failed || (tick_count < character.rest_tick && character.pending_events.empty())) return;
+	const std::vector<ScriptValue> owner{double(current)};
+	if (std::exchange(character.has_handled_event, false))
+	{
+		character.run.reset();
+		character.is_handling_event = false;
+	}
+	if (!character.pending_events.empty() && !character.is_handling_event)
+	{
+		character.run = scripts.start(character.source.script, character.pending_events.front(), owner);
+		character.pending_events.erase(character.pending_events.begin());
+		character.is_handling_event = character.run != nullptr;
+		character.is_usual_run = false;
+		character.state.animation.clear();
+	}
+	if (!character.run)
+	{
+		character.is_usual_run = character.is_initialized;
+		character.run = scripts.start(character.source.script, character.is_initialized ? "BehaveNormal" : "Initialize", owner);
+		if (!character.run && character.is_initialized) character.has_failed = true;
+		character.is_initialized = true;
+		if (!character.run) return;
+	}
+	const ScriptHost::Status status = scripts.resume(*character.run, {});
+	if (status == ScriptHost::Status::Waiting) return;
+	character.run.reset();
+	character.action.reset();
+	character.state.animation.clear();
+	character.is_handling_event = false;
+	character.has_failed = status == ScriptHost::Status::Failed;
+	// the usual function never ends by itself; if it does, it begins again, but not all the time
+	character.rest_tick = character.is_usual_run ? get_tick_in(rest_seconds) : tick_count;
+	character.is_usual_run = false;
+}
+
+bool Characters::act(Character& character)
+{
+	Action& action = *character.action;
+	if (Walk* const walk = std::get_if<Walk>(&action.task)) return act(character, *walk);
+	if (const Turn* const turn = std::get_if<Turn>(&action.task)) return act(character, *turn);
+	if (Follow* const follow = std::get_if<Follow>(&action.task)) return act(character, *follow);
+	// the others only take their time
+	return false;
+}
+
+bool Characters::act(Character& character, Walk& walk)
+{
+	const float speed = walk.runs ? character.running_speed : character.source.walking_speed;
+	// a step may not go past a corner
+	const float corner_distance = std::max(speed * seconds_per_tick, 0.05f);
+	const glm::vec3 last = walk.destinations.back();
+	if (get_horizontal_distance(character.state.position, last) <= walk.tolerance && std::abs(character.state.position.z - last.z) < character.source.height && walk.next_destination + 1 >= walk.destinations.size()) return true;
+	while (true)
+	{
+		if (walk.next_corner < walk.corners.size())
+		{
+			if (get_horizontal_distance(character.state.position, walk.corners[walk.next_corner]) > corner_distance) break;
+			walk.next_corner++;
+			continue;
+		}
+		if (!walk.corners.empty()) walk.next_destination++;
+		if (walk.next_destination >= walk.destinations.size()) return true;
+		const glm::vec3 destination = walk.destinations[walk.next_destination];
+		walk.corners = character.source.flies ? std::vector{destination} : navigation.find_path(character.state.position, destination);
+		// where there is no way, it still tries
+		if (walk.corners.empty()) walk.corners.push_back(destination);
+		walk.next_corner = 0;
+	}
+	step(character, walk.corners[walk.next_corner], speed);
+	return false;
+}
+
+bool Characters::act(Character& character, const Turn& turn)
+{
+	constexpr float max_error = 0.02f;
+	const float change = get_turn(character.state.yaw, turn.yaw);
+	const float max_change = turn_speed * seconds_per_tick;
+	character.state.yaw = std::remainder(character.state.yaw + std::clamp(change, -max_change, max_change), 2.0f * std::numbers::pi_v<float>);
+	return std::abs(get_turn(character.state.yaw, turn.yaw)) < max_error;
+}
+
+bool Characters::act(Character& character, Follow& follow)
+{
+	constexpr double search_interval = 0.5;
+	const std::optional<glm::vec3> target = find_position(follow.target);
+	if (!target) return true;
+	const float distance = glm::distance(*target, character.state.position);
+	if (distance > follow.abandon_distance) return true;
+	if (distance <= follow.min_distance)
+	{
+		follow.corners.clear();
+		return false;
+	}
+	if (tick_count >= follow.next_search_tick)
+	{
+		follow.corners = character.source.flies ? std::vector{*target} : navigation.find_path(character.state.position, *target);
+		follow.next_corner = 0;
+		follow.next_search_tick = get_tick_in(search_interval);
+	}
+	const float speed = distance > follow.max_distance ? character.running_speed : character.source.walking_speed;
+	while (follow.next_corner < follow.corners.size() && get_horizontal_distance(character.state.position, follow.corners[follow.next_corner]) <= std::max(speed * seconds_per_tick, 0.05f)) follow.next_corner++;
+	if (follow.next_corner < follow.corners.size()) step(character, follow.corners[follow.next_corner], speed);
+	return false;
+}
+
+void Characters::step(Character& character, glm::vec3 destination, float speed)
+{
+	CharacterState& state = character.state;
+	const glm::vec3 way = destination - state.position;
+	const float distance = glm::length(glm::vec2(way));
+	const float max_turn = turn_speed * seconds_per_tick;
+	if (distance > 1.0e-4f) state.yaw = std::remainder(state.yaw + std::clamp(get_turn(state.yaw, get_yaw(way)), -max_turn, max_turn), 2.0f * std::numbers::pi_v<float>);
+	// it turns before it goes, instead of sliding sideways
+	const float facing = distance > 1.0e-4f ? std::cos(get_turn(state.yaw, get_yaw(way))) : 1.0f;
+	const float length = std::min(speed * std::max(facing, 0.0f) * seconds_per_tick, character.source.flies ? glm::length(way) : distance);
+	if (length <= 0.0f) return;
+	state.speed = length / seconds_per_tick;
+	if (character.source.flies)
+	{
+		state.position += glm::normalize(way) * length;
+		return;
+	}
+	// the height changes in step with the way, and then the ground tells exactly
+	state.position += glm::vec3(glm::vec2(way) / distance * length, way.z * length / distance);
+	put_on_ground(character, 0.6f, 1.2f);
+}
+
+void Characters::put_on_ground(Character& character, float max_height, float max_depth) const
+{
+	if (character.source.is_fixed || character.source.flies) return;
+	glm::vec3& position = character.state.position;
+	const std::optional<float> depth = collision.cast_ray(position + glm::vec3(0.0f, 0.0f, max_height), glm::vec3(0.0f, 0.0f, -1.0f), max_height + max_depth);
+	if (depth) position.z += max_height - *depth;
+}
+
+Characters::Character* Characters::find(CharacterId id)
+{
+	const std::size_t index = std::size_t(id - first_character_id);
+	return id >= first_character_id && index < characters.size() ? &characters[index] : nullptr;
+}
+
+std::optional<glm::vec3> Characters::find_position(CharacterId id)
+{
+	if (id >= 0 && std::size_t(id) < players.size()) return players[std::size_t(id)];
+	const Character* const character = find(id);
+	return character ? std::optional(character->state.position) : std::nullopt;
+}
+
+const world::Point* Characters::find_point(const std::string& name) const
+{
+	const auto point = points.find(formats::to_lower(name));
+	return point == points.end() ? nullptr : &point->second;
+}
+
+CharacterId Characters::find_nearest_player(glm::vec3 position) const
+{
+	const auto nearest = std::ranges::min_element(players, {}, [&](glm::vec3 player) { return glm::distance(player, position); });
+	return nearest == players.end() ? no_character : CharacterId(nearest - players.begin());
+}
+
+uint64_t Characters::get_tick_in(double seconds) const
+{
+	return tick_count + uint64_t(std::ceil(std::clamp(seconds, 0.0, max_action_seconds) * double(ticks_per_second)));
+}
+
+ScriptHost::Result Characters::begin(Action action)
+{
+	get_current().action = std::move(action);
+	return {.values = {}, .waits = true};
+}
+
+ScriptHost::Result Characters::rest()
+{
+	return begin({.task = Wait(), .end_tick = get_tick_in(rest_seconds)});
+}
+
+ScriptHost::Result Characters::begin_walk(std::vector<glm::vec3> destinations, float tolerance, double seconds, bool runs)
+{
+	return begin({.task = Walk{.destinations = std::move(destinations), .tolerance = tolerance, .runs = runs}, .end_tick = get_tick_in(seconds)});
+}
+
+ScriptHost::Result Characters::begin_turn(glm::vec3 position)
+{
+	constexpr double max_seconds = 2.0;
+	const CharacterState& state = get_current().state;
+	const glm::vec3 way = position - state.position;
+	return begin({.task = Turn{.yaw = glm::length(glm::vec2(way)) > 0.01f ? get_yaw(way) : state.yaw}, .end_tick = get_tick_in(max_seconds)});
+}
+
+// The paths are circles: from the last node, it goes on with the first one.
+ScriptHost::Result Characters::begin_path(const std::string& name, std::size_t first, std::size_t last, double seconds)
+{
+	constexpr float tolerance = 0.1f;
+	const auto path = paths.find(formats::to_lower(name));
+	if (path == paths.end() || path->second.waypoints.empty()) throw std::runtime_error(std::format("there is no path {}", name));
+	const std::vector<world::Path::Waypoint>& waypoints = path->second.waypoints;
+	std::vector<glm::vec3> destinations;
+	for (std::size_t node = first % waypoints.size();; node = (node + 1) % waypoints.size())
+	{
+		destinations.push_back(waypoints[node].position);
+		if (node == last % waypoints.size()) break;
+	}
+	get_current().path = Path{.name = name, .node = last % waypoints.size()};
+	return begin_walk(std::move(destinations), tolerance, seconds, false);
+}
+
+void Characters::add_functions()
+{
+	const auto add = [this](const char* name, ScriptHost::Function function) { scripts.set_function(name, std::move(function)); };
+	const auto wait = [this](Arguments arguments) { return begin({.task = Wait(), .end_tick = std::max(get_tick_in(get_number(arguments, 0)), tick_count + 1)}); };
+	for (const char* const name : {"Wait", "WaitSeconds", "WaitSecond"}) add(name, wait);
+	add("PlayAnimation", [this](Arguments arguments)
+	{
+		Character& character = get_current();
+		const std::string name = formats::to_lower(get_text(arguments, 0));
+		const auto time = character.animation_times ? character.animation_times->find(name) : AnimationTimes::const_iterator();
+		// it doesn't have all that the scripts ask for
+		if (!character.animation_times || time == character.animation_times->end()) return rest();
+		character.state.animation = name;
+		character.state.animation_tick = tick_count;
+		return begin({.task = Animate(), .end_tick = std::max(get_tick_in(double(time->second)), tick_count + 1)});
+	});
+	add("RegisterEventHandler", [this](Arguments arguments)
+	{
+		get_current().wanted_events.push_back(std::format("Event{}_{}", get_text(arguments, 0), get_number(arguments, 1) != 0.0 ? "True" : "False"));
+		return ScriptHost::Result();
+	});
+	add("TriggerEvent", [this](Arguments arguments)
+	{
+		raise_event(get_text(arguments, 0), get_number(arguments, 1) != 0.0);
+		return ScriptHost::Result();
+	});
+	add("UpdateWhenCulled", [this](Arguments)
+	{
+		get_current().is_always_awake = true;
+		return ScriptHost::Result();
+	});
+	add("SetRunningSpeed", [this](Arguments arguments)
+	{
+		get_current().running_speed = float(std::clamp(get_number(arguments, 0), 0.1, 50.0));
+		return ScriptHost::Result();
+	});
+	add("Die", [this](Arguments)
+	{
+		get_current().state.is_dead = true;
+		return begin({.task = Wait(), .end_tick = 0});
+	});
+	// what is loaded is always there
+	for (const char* const name : {"LoadAnimation", "LoadSkill", "DebugPrintString", "DebugPrintNumber"}) add(name, [](Arguments) { return ScriptHost::Result(); });
+	// Nobody fights or talks yet. They wait for a moment, as the scripts rely on that these take time.
+	const auto pause = [this](Arguments) { return begin({.task = Wait(), .end_tick = tick_count + 1}); };
+	for (const char* const name : {"StartDialog", "MeleeAttack", "RangedAttack", "UseSkill", "GetLineOfSight", "Hide", "Defend", "FlyToNewSpotInSafeZone", "FlyAwayInRandomDirection", "RepelHandled", "PostHandled"}) add(name, pause);
+	for (const char* const name : {"SetCombatMode", "RegisterPostHandler", "SetSassanTriggerIndex"}) add(name, [](Arguments) { return ScriptHost::Result(); });
+	// whatever comes after that in the function isn't run anymore
+	add("EventHandled", [this](Arguments)
+	{
+		get_current().has_handled_event = get_current().is_handling_event;
+		return begin({.task = Wait(), .end_tick = tick_count + 1});
+	});
+}
+
+void Characters::add_variable_functions()
+{
+	const auto add = [this](const char* name, ScriptHost::Function function) { scripts.set_function(name, std::move(function)); };
+	const auto get_variable = [this](Arguments arguments) -> Variable&
+	{
+		const double handle = get_number(arguments, 0);
+		if (handle < 0.0 || handle >= double(variables.size()) || !variables[std::size_t(handle)].is_used) throw std::runtime_error("there is no such variable");
+		return variables[std::size_t(handle)];
+	};
+	add("CreateVar", [this](Arguments arguments)
+	{
+		constexpr double text_type = 2.0;
+		constexpr double position_type = 3.0;
+		const CharacterId owner = get_id(arguments, 1);
+		const double type = get_number(arguments, 2);
+		const std::string name = get_text(arguments, 3);
+		std::vector<ScriptValue> values(type == position_type ? 3 : 1, type == text_type ? ScriptValue(std::string()) : ScriptValue(0.0));
+		const auto [index, is_new] = variable_indices.try_emplace(get_variable_key(owner, name), variables.size());
+		if (is_new) variables.push_back({.owner = owner, .name = name, .values = std::move(values)});
+		else variables[index->second] = {.owner = owner, .name = name, .values = std::move(values)};
+		return give(double(index->second));
+	});
+	add("GetVarHandle", [this](Arguments arguments)
+	{
+		// some scripts have lines outside of all functions, where nobody owns anything
+		if (arguments.size() < 2 || !std::holds_alternative<double>(arguments[1])) return give(-1.0);
+		const auto index = variable_indices.find(get_variable_key(get_id(arguments, 1), get_text(arguments, 2)));
+		return give(index == variable_indices.end() || !variables[index->second].is_used ? -1.0 : double(index->second));
+	});
+	// It can be created again, but only with the same name, so the handles stay valid.
+	add("DestroyVar", [get_variable](Arguments arguments)
+	{
+		get_variable(arguments).is_used = false;
+		return ScriptHost::Result();
+	});
+	add("SetVar", [get_variable](Arguments arguments)
+	{
+		Variable& variable = get_variable(arguments);
+		if (arguments.size() != variable.values.size() + 1) throw std::runtime_error("the variable has another count of values");
+		variable.values.assign(arguments.begin() + 1, arguments.end());
+		return ScriptHost::Result();
+	});
+	add("GetVar", [get_variable](Arguments arguments) { return ScriptHost::Result{.values = get_variable(arguments).values}; });
+	add("GiveRandomNumber", [this](Arguments arguments) { return give(double(random.next_int(int(std::clamp(get_number(arguments, 0), -1.0e9, 1.0e9)), int(std::clamp(get_number(arguments, 1), -1.0e9, 1.0e9))))); });
+	add("GiveTime", [this](Arguments) { return give(double(tick_count) / double(ticks_per_second)); });
+}
+
+void Characters::add_movement_functions()
+{
+	const auto add = [this](const char* name, ScriptHost::Function function) { scripts.set_function(name, std::move(function)); };
+	const auto teleport = [this](glm::vec3 position)
+	{
+		Character& character = get_current();
+		character.state.position = position;
+		put_on_ground(character, 1.0f, 2.0f);
+		return ScriptHost::Result();
+	};
+	for (const auto& [name, runs] : {std::pair("WalkToPosition", false), std::pair("RunToPosition", true)}) add(name, [this, runs](Arguments arguments) { return begin_walk({get_position(arguments, 0)}, close_enough, get_number(arguments, 3), runs); });
+	for (const auto& [name, runs] : {std::pair("WalkToTrigger", false), std::pair("RunToTrigger", true)}) add(name, [this, runs](Arguments arguments)
+	{
+		const world::Point* const point = find_point(get_text(arguments, 0));
+		return point ? begin_walk({point->position}, std::max(float(get_number(arguments, 1)), close_enough), get_number(arguments, 2), runs) : rest();
+	});
+	add("TeleportToPosition", [teleport](Arguments arguments) { return teleport(get_position(arguments, 0)); });
+	add("TeleportToTrigger", [this, teleport](Arguments arguments)
+	{
+		const world::Point* const point = find_point(get_text(arguments, 0));
+		return point ? teleport(point->position) : ScriptHost::Result();
+	});
+	add("TeleportToTriggerWithTolerance", [this, teleport](Arguments arguments)
+	{
+		const world::Point* const point = find_point(get_text(arguments, 0));
+		return point && double(glm::distance(point->position, get_current().state.position)) > get_number(arguments, 1) ? teleport(point->position) : ScriptHost::Result();
+	});
+	add("GivePathNode", [this](Arguments arguments)
+	{
+		const std::string name = get_text(arguments, 0);
+		const std::string node = formats::to_lower(get_text(arguments, 1));
+		const auto path = paths.find(formats::to_lower(name));
+		if (path == paths.end()) throw std::runtime_error(std::format("there is no path {}", name));
+		const auto waypoint = std::ranges::find_if(path->second.waypoints, [&](const world::Path::Waypoint& candidate) { return formats::to_lower(candidate.name) == node; });
+		return give(waypoint == path->second.waypoints.end() ? 0.0 : double(waypoint - path->second.waypoints.begin()));
+	});
+	add("StartPath", [this](Arguments arguments)
+	{
+		const std::string name = get_text(arguments, 0);
+		const auto path = paths.find(formats::to_lower(name));
+		const double count = path == paths.end() ? 1.0 : double(std::max<std::size_t>(path->second.waypoints.size(), 1));
+		// negative ones count from the end
+		const auto get_node = [&](std::size_t index) { return std::size_t(std::fmod(std::fmod(std::floor(get_number(arguments, index)), count) + count, count)); };
+		return begin_path(name, get_node(1), get_node(2), get_number(arguments, 3));
+	});
+	add("ContinuePath", [this](Arguments arguments)
+	{
+		const std::optional<Path> path = get_current().path;
+		if (!path) throw std::runtime_error("there is no path to continue");
+		const std::size_t steps = std::size_t(std::clamp(get_number(arguments, 0), 1.0, 1000.0));
+		return begin_path(path->name, path->node + 1, path->node + steps, get_number(arguments, 1));
+	});
+	add("Wander", [this](Arguments arguments)
+	{
+		const CharacterState& state = get_current().state;
+		const float distance = float(std::clamp(get_number(arguments, 0), 0.0, 100.0));
+		const float angle = random.next_float() * 2.0f * std::numbers::pi_v<float>;
+		const glm::vec3 wish = state.position + glm::vec3(std::sin(angle), std::cos(angle), 0.0f) * distance;
+		const std::optional<glm::vec3> ground = navigation.find_ground(wish, distance * 0.5f + 0.5f);
+		// at the usual speed, that is more than enough
+		return begin_walk({ground.value_or(state.position)}, close_enough, double(distance) * 2.0 + 1.0, false);
+	});
+	add("Flee", [this](Arguments arguments)
+	{
+		const CharacterState& state = get_current().state;
+		const std::optional<glm::vec3> threat = find_position(find_nearest_player(state.position));
+		const float distance = float(std::clamp(get_number(arguments, 0), 0.0, 100.0));
+		const glm::vec2 way = threat ? glm::vec2(state.position - *threat) : glm::vec2(0.0f);
+		const glm::vec2 direction = glm::length(way) > 0.01f ? glm::normalize(way) : glm::vec2(std::sin(state.yaw), std::cos(state.yaw));
+		const std::optional<glm::vec3> ground = navigation.find_ground(state.position + glm::vec3(direction * distance, 0.0f), distance * 0.5f + 0.5f);
+		return begin_walk({ground.value_or(state.position)}, close_enough, get_number(arguments, 1), true);
+	});
+	add("Follow", [this](Arguments arguments)
+	{
+		constexpr double usual_seconds = 5.0;
+		const double seconds = get_number(arguments, 4, usual_seconds);
+		return begin({.task = Follow{.target = get_id(arguments, 0), .min_distance = float(get_number(arguments, 1)), .max_distance = float(get_number(arguments, 2)), .abandon_distance = float(get_number(arguments, 3))}, .end_tick = std::max(get_tick_in(seconds > 0.0 ? seconds : usual_seconds), tick_count + 1)});
+	});
+	add("LookAtCharacter", [this](Arguments arguments) { return begin_turn(find_position(get_id(arguments, 0)).value_or(get_current().state.position)); });
+	add("LookAtTrigger", [this](Arguments arguments)
+	{
+		const world::Point* const point = find_point(get_text(arguments, 0));
+		return point ? begin_turn(point->position) : rest();
+	});
+	add("LookAtTriggerDirection", [this](Arguments arguments)
+	{
+		const world::Point* const point = find_point(get_text(arguments, 0));
+		return point ? begin_turn(get_current().state.position + point->direction) : rest();
+	});
+	add("LookAtCoordinates", [this](Arguments arguments) { return begin_turn(get_position(arguments, 0)); });
+	// 0 is against the second axis
+	add("LookAtAngle", [this](Arguments arguments)
+	{
+		const float yaw = glm::radians(float(std::fmod(get_number(arguments, 0), 360.0))) - std::numbers::pi_v<float>;
+		return begin_turn(get_current().state.position + glm::vec3(std::sin(yaw), std::cos(yaw), 0.0f));
+	});
+	add("ResetStartPosition", [this](Arguments)
+	{
+		const auto index = variable_indices.find(get_variable_key(current, "StartPos"));
+		if (index != variable_indices.end()) variables[index->second].values = give(get_current().state.position).values;
+		return ScriptHost::Result();
+	});
+}
+
+void Characters::add_question_functions()
+{
+	const auto add = [this](const char* name, ScriptHost::Function function) { scripts.set_function(name, std::move(function)); };
+	const auto get_distance = [this](CharacterId id, std::optional<glm::vec3> position)
+	{
+		const std::optional<glm::vec3> own = find_position(id);
+		return give(own && position ? double(glm::distance(*own, *position)) : very_far);
+	};
+	add("GivePlayer", [this](Arguments) { return give(double(find_nearest_player(get_current().state.position))); });
+	add("GiveCharacter", [this](Arguments arguments)
+	{
+		const auto id = ids.find(formats::to_lower(get_text(arguments, 0)));
+		return give(double(id == ids.end() ? no_character : id->second));
+	});
+	add("GiveClosestFriend", [this](Arguments)
+	{
+		const Character& own = get_current();
+		CharacterId nearest = no_character;
+		float distance = own.source.sight;
+		for (std::size_t i = 0; i < characters.size(); i++)
+		{
+			const float other_distance = glm::distance(own.state.position, characters[i].state.position);
+			if (&characters[i] == &own || characters[i].state.is_dead || characters[i].source.faction != own.source.faction || other_distance >= distance) continue;
+			distance = other_distance;
+			nearest = first_character_id + CharacterId(i);
+		}
+		return give(double(nearest));
+	});
+	add("GivePosition", [this](Arguments) { return give(get_current().state.position); });
+	add("GiveCharacterPosition", [this](Arguments arguments) { return give(find_position(get_id(arguments, 0)).value_or(glm::vec3(0.0f))); });
+	add("GiveDistanceFromCharacterToCharacter", [this, get_distance](Arguments arguments) { return get_distance(get_id(arguments, 0), find_position(get_id(arguments, 1))); });
+	add("GiveDistanceFromCharacterToPosition", [get_distance](Arguments arguments) { return get_distance(get_id(arguments, 0), get_position(arguments, 1)); });
+	add("GiveDistanceFromCharacterToTrigger", [this, get_distance](Arguments arguments)
+	{
+		const world::Point* const point = find_point(get_text(arguments, 1));
+		return get_distance(get_id(arguments, 0), point ? std::optional(point->position) : std::nullopt);
+	});
+	add("GiveSightRange", [this](Arguments) { return give(double(get_current().source.sight)); });
+	add("IsDead", [this](Arguments arguments)
+	{
+		const Character* const character = find(get_id(arguments, 0));
+		return give(character && character->state.is_dead);
+	});
+	add("IsActiveInRegion", [this](Arguments arguments) { return give(find(get_id(arguments, 0)) != nullptr); });
+	// until there are fights
+	add("GiveEnemy", [](Arguments) { return give(double(no_character)); });
+	add("GiveHitpointsPercentage", [](Arguments) { return give(100.0); });
+	add("GiveNumberSummoned", [](Arguments) { return give(0.0); });
+	add("GiveCreatureSkillLevel", [](Arguments) { return give(1.0); });
+	add("GetSassanTriggerIndex", [](Arguments) { return give(0.0); });
+	add("CanFleeAgain", [](Arguments) { return give(true); });
+	add("IsRangedAttackPossible", [](Arguments) { return give(false); });
+	add("IsMeleeAttackPossible", [](Arguments) { return give(false); });
+	// the friends nearby
+	add("GiveNPCList", [this](Arguments arguments)
+	{
+		const Character& own = get_current();
+		const double range = get_number(arguments, 0);
+		std::vector<double> friends;
+		for (std::size_t i = 0; i < characters.size(); i++)
+		{
+			const Character& other = characters[i];
+			if (&other != &own && !other.state.is_dead && other.source.faction == own.source.faction && double(glm::distance(own.state.position, other.state.position)) <= range) friends.push_back(double(first_character_id + CharacterId(i)));
+		}
+		scripts.set_list("NPCList", friends);
+		return ScriptHost::Result();
+	});
+}
+} // namespace sim

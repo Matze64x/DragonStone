@@ -67,6 +67,7 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 	shadow_map.update(view);
 	model_renderer.prepare(engine, view, shadow_map.get_cascades());
 	engine.begin_frame();
+	model_renderer.write_frame_data(engine);
 	const std::optional<uint32_t> image_idx = acquire_image(frame);
 	if (!image_idx)
 	{

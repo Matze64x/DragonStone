@@ -302,9 +302,9 @@ void ModelRenderer::clear_models(vkte::MemoryManager& memory_manager)
 	for (std::vector<Draw>& cascade : shadow_draws) cascade.clear();
 }
 
-void ModelRenderer::upload(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const
+void ModelRenderer::reserve(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const
 {
-	if (data.empty()) return;
+	buffer.data.assign(data.begin(), data.end());
 	if (data.size() > buffer.byte_capacity)
 	{
 		if (buffer.handle.valid()) memory_manager.destroy(buffer.handle);
@@ -316,7 +316,15 @@ void ModelRenderer::upload(vkte::MemoryManager& memory_manager, FrameBuffer& buf
 		settings.queues = QueueFamilyFlags::Graphics;
 		buffer.handle = memory_manager.add_bindless_buffer(name, settings);
 	}
-	memory_manager.get_buffer(buffer.handle).update_data_bytes(data.data(), data.size());
+}
+
+void ModelRenderer::write_frame_data(vkte::Engine& engine)
+{
+	Frame& frame = frames[engine.get_current_frame()];
+	for (FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones})
+	{
+		if (!buffer->data.empty()) engine.get_memory_manager().get_buffer(buffer->handle).update_data_bytes(buffer->data.data(), buffer->data.size());
+	}
 }
 
 std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collection, const Frustum& frustum, float min_radius, bool only_solid) const
@@ -388,7 +396,7 @@ void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::a
 
 	const Environment& environment = view.environment;
 	Frame& frame = frames[engine.get_current_frame()];
-	upload(memory_manager, frame.lamps, "lamps", std::as_bytes(std::span(lamps)));
+	reserve(memory_manager, frame.lamps, "lamps", std::as_bytes(std::span(lamps)));
 	GpuScene scene{
 		.view_projection = view.camera.view_projection,
 		.camera_position = view.camera.position,
@@ -408,9 +416,9 @@ void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::a
 		.cascades = {}
 	};
 	for (std::size_t i = 0; i < cascade_count; i++) scene.cascades[i] = {.transform = to_gpu(cascades[i].view_projection), .image = cascades[i].image, .texel_size = cascades[i].texel_size, .bias = cascades[i].bias};
-	upload(memory_manager, frame.scene, "scene", std::as_bytes(std::span(&scene, 1)));
-	upload(memory_manager, frame.instances, "model instances", std::as_bytes(std::span(collection.instances)));
-	upload(memory_manager, frame.bones, "model bones", std::as_bytes(std::span(collection.bones)));
+	reserve(memory_manager, frame.scene, "scene", std::as_bytes(std::span(&scene, 1)));
+	reserve(memory_manager, frame.instances, "model instances", std::as_bytes(std::span(collection.instances)));
+	reserve(memory_manager, frame.bones, "model bones", std::as_bytes(std::span(collection.bones)));
 }
 
 void ModelRenderer::draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_transparent) const

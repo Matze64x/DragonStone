@@ -34,8 +34,10 @@ public:
 	uint32_t add_model(vkte::Engine& engine, const model::Model& source);
 	// their resources live on until no frame uses them
 	void clear_models(vkte::MemoryManager& memory_manager);
-	// Collects what is to be drawn. Has to come before the engine begins the frame.
+	// Collects what is to be drawn. Has to come before the engine begins the frame, as new buffers are only known to the shaders from then on.
 	void prepare(vkte::Engine& engine, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades);
+	// Writes what prepare() has collected. Has to come after the engine has begun the frame: before that, the GPU may still read the buffers for an older one.
+	void write_frame_data(vkte::Engine& engine);
 	void draw_shadows(vkte::Engine& engine, vk::CommandBuffer cb, std::size_t cascade) const;
 	// none for a sky without a picture
 	void set_sky(vkte::Engine& engine, const std::optional<model::Texture>& texture);
@@ -101,6 +103,8 @@ private:
 	{
 		vkte::BufferHandle handle;
 		std::size_t byte_capacity = 0;
+		// for write_frame_data()
+		std::vector<std::byte> data;
 	};
 	struct Frame
 	{
@@ -149,6 +153,7 @@ private:
 	uint32_t add_material(vkte::Engine& engine, const model::Material& material);
 	uint32_t add_ground(vkte::Engine& engine, const model::Ground& ground);
 	void draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_transparent) const;
-	void upload(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const;
+	// makes the buffer large enough for the data, which is written later
+	void reserve(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const;
 };
 } // namespace render

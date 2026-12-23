@@ -32,6 +32,9 @@ std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files
 struct Item
 {
 	std::string name;
+	// In lower case. Different for all items of an episode: the name if the story knows it, otherwise with the level, as others have the same names in several levels.
+	std::string id;
+	bool belongs_to_story = false;
 	// what kind of item it is
 	std::string prototype;
 	// such as "Door", "Container" or "Consumable"

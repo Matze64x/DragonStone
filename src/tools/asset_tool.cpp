@@ -44,7 +44,7 @@
 #include "sim/collision.hpp"
 #include "sim/geometry.hpp"
 #include "sim/navigation.hpp"
-#include "sim/random.hpp"
+#include "rpg/random.hpp"
 #include "sim/script_host.hpp"
 #include "sim/simulation.hpp"
 #include "story/story_machine.hpp"
@@ -546,7 +546,7 @@ private:
 	world::Triggers triggers;
 	world::Level level;
 	game::Game game;
-	sim::Random random{1};
+	rpg::Random random{1};
 	bool has_started = false;
 	std::size_t line_count = 0;
 	std::size_t endless_count = 0;

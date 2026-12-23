@@ -1,0 +1,127 @@
+#include <algorithm>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "rpg/hero.hpp"
+#include "rpg/inventory.hpp"
+#include "rpg/treasure.hpp"
+
+namespace
+{
+world::ItemData make_data()
+{
+	world::ItemData data;
+	const auto add = [&](world::ItemPrototype prototype) { data.prototypes[prototype.name] = std::move(prototype); };
+	add({.name = "sword", .type = "Weapon", .sub_type = "WeaponSword1H", .slots = {"handL", "handR"}, .min_level = 1, .max_level = 5, .min_damage = 2, .max_damage = 4});
+	add({.name = "axe", .type = "Weapon", .sub_type = "WeaponAxe1H", .slots = {"handL", "handR"}, .min_level = 6, .max_level = 9, .min_damage = 5, .max_damage = 6});
+	add({.name = "bow", .type = "Weapon", .sub_type = "WeaponBow", .slots = {"handL"}, .min_level = 1, .max_level = 9, .min_damage = 3, .max_damage = 5});
+	add({.name = "shield", .type = "Weapon", .sub_type = "WeaponShield", .slots = {"handL"}, .melee_armor = 3});
+	add({.name = "armor", .type = "Armor", .slots = {"torso"}, .melee_armor = 2, .magic_armor = 1});
+	add({.name = "apple", .type = "Consumable"});
+	add({.name = "it_gold", .type = "Gold"});
+	data.groups["weapons"] = {"sword", "axe"};
+	data.groups["money"] = {"it_gold"};
+	return data;
+}
+} // namespace
+
+TEST_CASE("things of the same kind are together in the bag")
+{
+	const world::ItemData data = make_data();
+	rpg::Inventory inventory;
+	inventory.add({.prototype = "apple", .amount = 2}, data);
+	inventory.add({.prototype = "apple"}, data);
+	inventory.add({.prototype = "apple", .name = "rose_apple"}, data);
+	inventory.add({.prototype = "sword"}, data);
+	inventory.add({.prototype = "sword"}, data);
+	CHECK(inventory.get_bag().size() == 4);
+	CHECK(inventory.count("Apple") == 4);
+	CHECK(inventory.remove_named("Rose_Apple"));
+	CHECK_FALSE(inventory.remove_named("Rose_Apple"));
+	CHECK(inventory.remove("apple", 2) == 2);
+	CHECK(inventory.remove("apple", 5) == 1);
+	CHECK(inventory.count("apple") == 0);
+}
+
+TEST_CASE("one has two hands")
+{
+	const world::ItemData data = make_data();
+	rpg::Inventory inventory;
+	for (const char* const name : {"sword", "axe", "bow", "shield", "apple"}) inventory.add({.prototype = name}, data);
+	const auto wear = [&](std::string_view name)
+	{
+		const auto stack = std::ranges::find(inventory.get_bag(), name, &rpg::ItemStack::prototype);
+		REQUIRE(stack != inventory.get_bag().end());
+		return inventory.wear(std::size_t(stack - inventory.get_bag().begin()), data);
+	};
+	const auto get = [&](const std::string& slot) { return inventory.get_worn().contains(slot) ? inventory.get_worn().at(slot).prototype : std::string(); };
+	CHECK(wear("sword"));
+	CHECK(get("handR") == "sword");
+	CHECK(wear("axe"));
+	CHECK(get("handL") == "axe");
+	CHECK(wear("shield"));
+	CHECK(get("handL") == "shield");
+	CHECK(get("handR") == "sword");
+	// that needs both
+	CHECK(wear("bow"));
+	CHECK(get("handL") == "bow");
+	CHECK(get("handR").empty());
+	CHECK(wear("sword"));
+	CHECK(get("handL").empty());
+	CHECK_FALSE(wear("apple"));
+	CHECK_FALSE(inventory.wear(100, data));
+	CHECK(inventory.get_bag().size() == 4);
+}
+
+TEST_CASE("what one wears and has learned makes one stronger")
+{
+	const world::ItemData data = make_data();
+	rpg::Hero hero;
+	CHECK(rpg::get_damage(hero, data).max == 2);
+	CHECK(rpg::get_max_health(hero) == 71);
+	hero.inventory.add({.prototype = "sword"}, data);
+	hero.inventory.add({.prototype = "armor"}, data);
+	hero.inventory.wear(0, data);
+	hero.inventory.wear(0, data);
+	hero.stats.strength = 11;
+	CHECK(rpg::get_damage(hero, data).min == 7);
+	CHECK(rpg::get_damage(hero, data).max == 9);
+	CHECK(rpg::get_armor(hero, data).melee == 2);
+	CHECK(rpg::get_armor(hero, data).magic == 1);
+}
+
+TEST_CASE("experience leads to levels")
+{
+	rpg::Hero hero;
+	CHECK(rpg::add_experience(hero, rpg::get_needed_experience(2) - 1) == 0);
+	CHECK(hero.level == 1);
+	CHECK(rpg::add_experience(hero, 1) == 1);
+	CHECK(hero.level == 2);
+	CHECK(hero.stat_points == 4);
+	CHECK(hero.health == float(rpg::get_max_health(hero)));
+	CHECK(rpg::add_experience(hero, rpg::get_needed_experience(5) - hero.experience) == 3);
+	CHECK(rpg::add_experience(hero, -100) == 0);
+	CHECK(hero.level == 5);
+}
+
+TEST_CASE("treasures fit the level")
+{
+	world::ItemData data = make_data();
+	data.treasures["chest"] = {.min_amount = 3, .max_amount = 3, .entries = {{.group = "weapons", .frequency = 1}}};
+	data.treasures["trader"] = {.min_amount = 0, .max_amount = 0, .entries = {{.group = "apple", .frequency = -50}, {.group = "weapons", .frequency = 1}}};
+	data.treasures["empty"] = {.min_amount = 5, .max_amount = 5, .entries = {{.group = "dummy", .frequency = 100}}};
+	data.treasures["purse"] = {.min_amount = 2, .max_amount = 2, .entries = {{.group = "money", .frequency = 1}}};
+	rpg::Random random(1);
+	const std::vector<rpg::ItemStack> weak = rpg::roll_treasure(data, "Chest", 2, random);
+	CHECK(weak.size() == 3);
+	CHECK(std::ranges::all_of(weak, [](const rpg::ItemStack& stack) { return stack.prototype == "sword"; }));
+	CHECK(rpg::roll_treasure(data, "chest", 7, random).front().prototype == "axe");
+	const std::vector<rpg::ItemStack> goods = rpg::roll_treasure(data, "trader", 1, random);
+	REQUIRE(goods.size() == 1);
+	CHECK(goods[0].amount == 50);
+	CHECK(rpg::roll_treasure(data, "empty", 1, random).empty());
+	CHECK(rpg::roll_treasure(data, "nothing", 1, random).empty());
+	const std::vector<rpg::ItemStack> purse = rpg::roll_treasure(data, "purse", 1, random);
+	REQUIRE(purse.size() == 1);
+	CHECK(purse[0].amount >= 8);
+}

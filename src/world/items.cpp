@@ -5,60 +5,11 @@
 
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
+#include "world/item_data.hpp"
 #include "world/xml_values.hpp"
 
 namespace world
 {
-namespace
-{
-struct Prototype
-{
-	std::string type;
-	std::string visual;
-	std::string title;
-};
-
-std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFiles& files, Episode episode)
-{
-	std::unordered_map<std::string, Prototype> prototypes;
-	const std::optional<formats::XmlDocument> document = read_xml(files, get_episode_directory(episode) + "/rpgstats_itemprototypes.xml");
-	if (!document) return prototypes;
-	for (const formats::XmlElement group : document->get_root().get_children())
-	{
-		for (const formats::XmlElement item : group.get_children())
-		{
-			const std::optional<std::string_view> name = item.find_attribute("UUID");
-			if (name) prototypes.try_emplace(std::string(*name), Prototype{.type = std::string(item.find_attribute("ItemType").value_or("")), .visual = std::string(item.find_attribute("VisualUUID").value_or("")), .title = std::string(item.find_attribute("Name").value_or(""))});
-		}
-	}
-	return prototypes;
-}
-
-// the files of the models, by the name of the visual
-std::unordered_map<std::string, std::string> read_visuals(const formats::GameFiles& files, Episode episode)
-{
-	std::unordered_map<std::string, std::string> visuals;
-	const std::optional<formats::XmlDocument> document = read_xml(files, get_episode_directory(episode) + "/rpgstats_itemvisualprototypes.xml");
-	if (!document) return visuals;
-	for (const formats::XmlElement group : document->get_root().get_children())
-	{
-		for (const formats::XmlElement visual : group.get_children())
-		{
-			const std::optional<std::string_view> name = visual.find_attribute("UUID");
-			const std::string folder = formats::normalize_path(visual.find_attribute("Folder").value_or(""));
-			const std::string file = formats::normalize_path(visual.find_attribute("NifFileName").value_or(""));
-			if (!name || file.empty()) continue;
-			// some have a directory of their own
-			for (const std::string& path : {std::format("win32/items/{}/{}.item", folder, file), std::format("win32/items/{}/{}/{}.item", folder, file, file)})
-			{
-				if (files.find(path)) visuals.try_emplace(std::string(*name), path);
-			}
-		}
-	}
-	return visuals;
-}
-} // namespace
-
 std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files, Episode episode)
 {
 	std::unordered_map<std::string, Path> paths;
@@ -80,17 +31,18 @@ std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files
 
 std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems)
 {
-	const std::unordered_map<std::string, Prototype> prototypes = read_prototypes(files, episode);
-	const std::unordered_map<std::string, std::string> visuals = read_visuals(files, episode);
+	const std::unordered_map<std::string, ItemPrototype> prototypes = load_item_prototypes(files, episode);
 	std::vector<Item> items;
-	visit_contents(files, episode, level_directory, "Items", [&](const formats::XmlElement& source)
+	visit_contents(files, episode, level_directory, "Items", [&](const formats::XmlElement& source, bool belongs_to_story)
 	{
 		const std::optional<formats::XmlElement> rotation = source.find_child("NiMatrix3");
 		const std::optional<formats::XmlElement> position = source.find_child("NiPoint3");
 		Item item;
 		item.name = get_attribute(source, "UUID");
 		item.prototype = get_attribute(source, "PrototypeUUID");
-		const auto prototype = prototypes.find(item.prototype);
+		item.belongs_to_story = belongs_to_story;
+		item.id = formats::to_lower(belongs_to_story ? item.name : std::format("{}/{}", level_directory, item.name));
+		const auto prototype = prototypes.find(formats::to_lower(item.prototype));
 		if (prototype == prototypes.end() || !rotation || !position)
 		{
 			problems.push_back(std::format("The item {} has no prototype or place", item.name));
@@ -103,9 +55,8 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 		item.transform[3] = glm::vec4(read_vector(*position), 1.0f);
 		item.is_locked = source.find_attribute("IsLocked").value_or("0") != "0";
 		if (item.type == "Door") item.destination = source.find_attribute("TriggerUUID").value_or("");
-		const auto visual = visuals.find(prototype->second.visual);
-		if (visual != visuals.end()) item.model_file = visual->second;
-		else problems.push_back(std::format("The item {} has no model ({})", item.name, prototype->second.visual));
+		item.model_file = prototype->second.model_file;
+		if (item.model_file.empty()) problems.push_back(std::format("The item {} ({}) has no model", item.name, item.prototype));
 		items.push_back(std::move(item));
 	});
 	return items;

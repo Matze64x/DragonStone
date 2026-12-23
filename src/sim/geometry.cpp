@@ -42,7 +42,7 @@ Geometry build_geometry(const world::Level& level)
 	{
 		// the small ones lie around, and nobody should stumble over them
 		const bool is_door = level.items[i].type == "Door";
-		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + formats::to_lower(level.items[i].name));
+		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + level.items[i].id);
 	}
 	for (const world::Character& character : level.characters) geometry.places.push_back(character.position);
 	for (const world::Item& item : level.items) geometry.places.push_back(glm::vec3(item.transform[3]));

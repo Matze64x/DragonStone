@@ -152,7 +152,7 @@ std::vector<Character> load_characters(const formats::GameFiles& files, Episode 
 {
 	const Reader reader(files, episode);
 	std::vector<Character> characters;
-	visit_contents(files, episode, level_directory, "Characters", [&](const formats::XmlElement& source)
+	visit_contents(files, episode, level_directory, "Characters", [&](const formats::XmlElement& source, bool)
 	{
 		if (std::optional<Character> character = reader.read(source, problems)) characters.push_back(std::move(*character));
 	});

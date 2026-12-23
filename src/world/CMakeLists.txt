@@ -5,6 +5,8 @@ add_library(world STATIC
 	dialogs.hpp
 	episode.cpp
 	episode.hpp
+	item_data.cpp
+	item_data.hpp
 	items.cpp
 	items.hpp
 	level.cpp

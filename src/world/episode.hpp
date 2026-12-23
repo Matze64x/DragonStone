@@ -36,6 +36,7 @@ std::string make_level_directory(std::string_view region, std::string_view part)
 void visit_xml_files(const formats::GameFiles& files, std::string_view directory, const std::function<void(const formats::XmlDocument&)>& function);
 // Calls the function with everything of a kind ("Items" or "Characters") in all levels.
 void visit_all_contents(const formats::GameFiles& files, Episode episode, std::string_view kind, const std::function<void(const formats::XmlElement&)>& function);
-// Calls the function with everything of a kind ("Items" or "Characters") that is in a level. It is in two places: what belongs to the story is apart from the rest.
-void visit_contents(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::string_view kind, const std::function<void(const formats::XmlElement&)>& function);
+// Calls the function with everything of a kind ("Items" or "Characters") that is in a level. It is in two places: what belongs to the story, for which the
+// function also gets true, is apart from the rest.
+void visit_contents(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::string_view kind, const std::function<void(const formats::XmlElement&, bool)>& function);
 } // namespace world

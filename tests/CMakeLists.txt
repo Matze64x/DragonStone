@@ -105,3 +105,9 @@ add_executable(game_tests
 target_include_directories(game_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(game_tests PRIVATE game libdeflate_static engine_options Catch2::Catch2WithMain)
 catch_discover_tests(game_tests)
+
+add_executable(rpg_tests
+	rpg/rpg_tests.cpp
+)
+target_link_libraries(rpg_tests PRIVATE rpg engine_options Catch2::Catch2WithMain)
+catch_discover_tests(rpg_tests)

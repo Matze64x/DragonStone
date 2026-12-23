@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace sim
+namespace rpg
 {
 // Random numbers that are the same on every machine for the same seed (PCG32), unlike those of the standard library.
 class Random
@@ -31,4 +31,4 @@ private:
 	static constexpr uint64_t increment = 1442695040888963407u;
 	uint64_t state;
 };
-} // namespace sim
+} // namespace rpg

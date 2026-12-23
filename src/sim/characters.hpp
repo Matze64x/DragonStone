@@ -16,7 +16,7 @@
 
 #include "sim/collision.hpp"
 #include "sim/navigation.hpp"
-#include "sim/random.hpp"
+#include "rpg/random.hpp"
 #include "sim/script_host.hpp"
 #include "world/characters.hpp"
 #include "world/items.hpp"
@@ -230,7 +230,7 @@ private:
 	std::function<std::shared_ptr<const AnimationTimes>(const std::string&)> get_animation_times;
 	std::vector<Variable> variables;
 	std::unordered_map<std::string, std::size_t> variable_indices;
-	Random random;
+	rpg::Random random;
 	uint64_t tick_count = 0;
 	std::vector<glm::vec3> players;
 	// whose script is running

@@ -53,7 +53,6 @@ add_library(sim STATIC
 	geometry.hpp
 	navigation.cpp
 	navigation.hpp
-	random.hpp
 	script_host.cpp
 	script_host.hpp
 	simulation.cpp
@@ -61,4 +60,4 @@ add_library(sim STATIC
 	time.hpp
 )
 target_include_directories(sim PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(sim PUBLIC glm::glm world PRIVATE Jolt Recast Detour lua engine_options)
+target_link_libraries(sim PUBLIC glm::glm rpg world PRIVATE Jolt Recast Detour lua engine_options)

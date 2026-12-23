@@ -70,11 +70,13 @@ TEST_CASE("levels have names in the data of an episode")
 TEST_CASE("items come from both of their directories")
 {
 	const auto make_item = [](const std::string& name, const std::string& prototype, const std::string& region, const std::string& part) { return Attributes{{"PrototypeUUID", prototype}, {"UUID", name}, {"RegionName", region}, {"SubRegionName", part}, {"IsLocked", "1"}, {"TriggerUUID", "Cellar"}, {"ItemName", ""}}; };
-	const TestElement prototypes = make_element("root", {}, {make_element("Items", {}, {make_element("Item", {{"UUID", "Gate"}, {"ItemType", "Door"}, {"VisualUUID", "GateVisual"}, {"Name", "Old gate"}})})});
+	const TestElement prototypes = make_element("root", {}, {make_element("Items", {}, {make_element("Item", {{"UUID", "Gate"}, {"ItemType", "Door"}, {"VisualUUID", "GateVisual"}})})});
+	const TestElement names = make_element("root", {}, {make_element("names", {}, {make_element("name", {{"UUID", "gate"}, {"Name", "Old gate"}})})});
 	const TestElement visuals = make_element("root", {}, {make_element("Visuals", {}, {make_element("Visual", {{"UUID", "GateVisual"}, {"Folder", "Doors"}, {"NifFileName", "Gate"}})})});
 	const TemporaryDirectory directory;
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({
 		{episode_directory + "rpgstats_itemprototypes.xml", to_file(prototypes)},
+		{episode_directory + "rpgstats_itemprototypenames.xml", to_file(names)},
 		{episode_directory + "rpgstats_itemvisualprototypes.xml", to_file(visuals)},
 		{episode_directory + "Items\\a.xml", make_contents("CRpgStats_V2_ItemManager", "Item", {make_item("Story", "Gate", "Valley", "Main"), make_item("Elsewhere", "Gate", "City", "Main")})},
 		{episode_directory + "Regions\\Valley\\Items\\b.xml", make_contents("CRpgStats_V2_ItemManager", "Item", {make_item("Other", "Gate", "Valley", "Main"), make_item("Inside", "Gate", "Valley", "Tavern"), make_item("Broken", "Unknown", "Valley", "Main")})},
@@ -85,6 +87,8 @@ TEST_CASE("items come from both of their directories")
 	REQUIRE(items.size() == 2);
 	CHECK(items[0].name == "Story");
 	CHECK(items[1].name == "Other");
+	CHECK(items[0].id == "story");
+	CHECK(items[1].id == "world/valley/main/other");
 	CHECK(items[0].title == "Old gate");
 	CHECK(items[0].destination == "Cellar");
 	CHECK(items[0].is_locked);

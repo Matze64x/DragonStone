@@ -27,7 +27,7 @@ struct SolidPlacement
 	glm::mat4 transform{1.0f};
 	// doors aren't in the way of characters, who know how to open them
 	bool is_door = false;
-	// "scenery/<name>" or "item/<name>" in lower case, for what can be taken away; empty for everything else
+	// "scenery/<name>" or "item/<id>" in lower case, for what can be taken away; empty for everything else
 	std::string name;
 };
 

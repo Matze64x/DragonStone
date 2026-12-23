@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "world/item_data.hpp"
+
+namespace rpg
+{
+// some items of the same kind
+struct ItemStack
+{
+	// in lower case
+	std::string prototype;
+	// Of a certain item that the story knows, in lower case. Empty for all others.
+	std::string name;
+	int amount = 1;
+};
+
+// what somebody carries and wears
+class Inventory
+{
+public:
+	// puts it to others of its kind, unless it is something to wear or has a name
+	void add(ItemStack stack, const world::ItemData& data);
+	// Takes away so many of a kind, wherever they are. Returns how many there were, at most the amount.
+	int remove(std::string_view prototype, int amount);
+	// returns whether it was there
+	bool remove_named(std::string_view name);
+	int count(std::string_view prototype) const;
+
+	// Puts on what is in the bag. What was there before, or can't be used at the same time, goes back into the bag. Returns whether one can wear it.
+	bool wear(std::size_t index, const world::ItemData& data);
+	void take_off(const std::string& slot, const world::ItemData& data);
+
+	const std::vector<ItemStack>& get_bag() const { return bag; }
+	// by slot, such as "torso"
+	const std::map<std::string, ItemStack>& get_worn() const { return worn; }
+	// takes it out of the bag; the index has to be valid
+	ItemStack take(std::size_t index);
+
+private:
+	std::vector<ItemStack> bag;
+	std::map<std::string, ItemStack> worn;
+};
+} // namespace rpg

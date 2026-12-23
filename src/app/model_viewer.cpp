@@ -8,7 +8,7 @@
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
-#include "app/text.hpp"
+#include "formats/text.hpp"
 
 namespace app
 {
@@ -25,19 +25,19 @@ ModelViewer::ModelViewer(const formats::GameFiles& files, render::Renderer& rend
 {
 	for (const formats::GameFiles::Entry& entry : files.get_entries())
 	{
-		if (is_model(to_lower(entry.name))) names.push_back(entry.name);
+		if (is_model(formats::to_lower(entry.name))) names.push_back(entry.name);
 	}
 	std::ranges::sort(names);
 	if (names.empty()) return;
-	const auto matches = [&](const std::string& name) { return to_lower(name).contains(to_lower(model_name)); };
+	const auto matches = [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(model_name)); };
 	// complete characters rather than their parts
-	auto first = std::ranges::find_if(names, [&](const std::string& name) { return matches(name) && to_lower(name).ends_with(".cat"); });
+	auto first = std::ranges::find_if(names, [&](const std::string& name) { return matches(name) && formats::to_lower(name).ends_with(".cat"); });
 	if (first == names.end()) first = std::ranges::find_if(names, matches);
 	if (first == names.end()) spdlog::warn("The game has no model whose name contains \"{}\"", model_name);
 	load(first == names.end() ? 0 : std::size_t(first - names.begin()));
 	if (!animation_name.empty())
 	{
-		const auto found = std::ranges::find_if(current.animations, [&](const model::Animation& candidate) { return to_lower(candidate.get_name()).contains(to_lower(animation_name)); });
+		const auto found = std::ranges::find_if(current.animations, [&](const model::Animation& candidate) { return formats::to_lower(candidate.get_name()).contains(formats::to_lower(animation_name)); });
 		if (found == current.animations.end()) spdlog::warn("The model has no animation whose name contains \"{}\"", animation_name);
 		else select_animation(std::size_t(found - current.animations.begin()));
 	}
@@ -125,12 +125,12 @@ void ModelViewer::draw_debug_ui()
 	if (ImGui::CollapsingHeader("Models"))
 	{
 		ImGui::InputText("Filter", filter.data(), filter.size());
-		const std::string text = to_lower(filter.data());
+		const std::string text = formats::to_lower(filter.data());
 		if (ImGui::BeginListBox("##models", list_size))
 		{
 			for (std::size_t i = 0; i < names.size(); i++)
 			{
-				if (!text.empty() && !to_lower(names[i]).contains(text)) continue;
+				if (!text.empty() && !formats::to_lower(names[i]).contains(text)) continue;
 				if (ImGui::Selectable(names[i].c_str(), i == current_name)) next_name = i;
 			}
 			ImGui::EndListBox();

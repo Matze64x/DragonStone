@@ -6,7 +6,7 @@
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
-#include "app/text.hpp"
+#include "formats/text.hpp"
 
 namespace app
 {
@@ -32,7 +32,7 @@ glm::vec3 find_middle(const world::Level& level)
 LevelViewer::LevelViewer(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : scene(scene), renderer(renderer), names(world::find_levels(files))
 {
 	if (names.empty()) return;
-	const auto found = std::ranges::find_if(names, [&](const std::string& name) { return to_lower(name).contains(to_lower(start.level_name)); });
+	const auto found = std::ranges::find_if(names, [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(start.level_name)); });
 	if (found == names.end()) spdlog::warn("The game has no level whose name contains \"{}\"", start.level_name);
 	load(found == names.end() ? 0 : std::size_t(found - names.begin()), start.lighting_name);
 	if (start.position) camera.position = {(*start.position)[0], (*start.position)[1], (*start.position)[2]};

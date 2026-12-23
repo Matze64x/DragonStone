@@ -27,6 +27,7 @@
 #include "formats/kfm.hpp"
 #include "formats/nif.hpp"
 #include "formats/spt.hpp"
+#include "formats/text.hpp"
 #include "formats/xml_document.hpp"
 #include "model/animation.hpp"
 #include "model/loader.hpp"
@@ -49,19 +50,9 @@ constexpr std::string_view usage =
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
 	"  verify-levels <game directory>               load every level and tell what is missing in it\n";
 
-std::string to_lower(std::string_view text)
-{
-	std::string lower(text);
-	for (char& c : lower)
-	{
-		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-	}
-	return lower;
-}
-
 bool contains_text(const formats::GameFiles::Entry& entry, std::string_view text)
 {
-	return text.empty() || to_lower(entry.name).contains(to_lower(text));
+	return text.empty() || formats::to_lower(entry.name).contains(formats::to_lower(text));
 }
 
 // names come from the archives, so they must not lead out of the target directory
@@ -196,7 +187,7 @@ std::size_t verify(const formats::GameFiles& files)
 	{
 		const std::vector<std::byte> data = files.read(entry);
 		byte_size += data.size();
-		parse(to_lower(entry.name), data);
+		parse(formats::to_lower(entry.name), data);
 	});
 	std::println("{} files, {} bytes unpacked, {} failures", files.get_entries().size(), byte_size.load(), failure_count);
 	return failure_count;
@@ -222,7 +213,7 @@ std::size_t verify_models(const formats::GameFiles& files)
 	std::atomic<std::size_t> animation_count = 0;
 	const std::size_t failure_count = check_files(files, [&](const formats::GameFiles::Entry& entry)
 	{
-		const std::string name = to_lower(entry.name);
+		const std::string name = formats::to_lower(entry.name);
 		const bool is_model = name.ends_with(".cat") || name.ends_with(".item") || name.ends_with(".kf") || (name.ends_with(".nif") && !name.starts_with("win32/textures/"));
 		if (!is_model) return;
 		model::TextureCache textures(files);
@@ -297,7 +288,7 @@ std::size_t verify_levels(const formats::GameFiles& files)
 			const std::unique_ptr<sim::Collision> collision = sim::build_collision(level);
 			for (const auto& [point_name, point] : points[std::size_t(world::get_episode(name))])
 			{
-				if (to_lower(point.level_directory) != to_lower(name) || !destinations.contains(point_name)) continue;
+				if (formats::to_lower(point.level_directory) != formats::to_lower(name) || !destinations.contains(point_name)) continue;
 				arrival_count++;
 				const std::string result = try_place(*collision, point.position);
 				if (result.empty()) continue;

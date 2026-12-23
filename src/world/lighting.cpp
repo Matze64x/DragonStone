@@ -5,6 +5,7 @@
 #include <format>
 #include <set>
 
+#include "formats/text.hpp"
 #include "formats/xml_document.hpp"
 #include "world/xml_values.hpp"
 
@@ -23,16 +24,6 @@ constexpr float indoor_strength = 5.0f;
 // It also calculates with the values for the display, by which its lights look less colorful than they would with linear ones.
 constexpr float light_gamma = 1.2f;
 constexpr float fog_depth_to_density = 0.005f;
-
-std::string to_lower(std::string_view text)
-{
-	std::string lower(text);
-	for (char& c : lower)
-	{
-		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-	}
-	return lower;
-}
 
 struct Light
 {
@@ -119,12 +110,12 @@ void read_atmosphere(const formats::XmlElement& atmosphere, Lighting& lighting, 
 
 std::vector<std::string> find_lightings(const formats::GameFiles& files, std::string_view level_directory)
 {
-	const std::string start = to_lower(level_directory) + "/lights/";
+	const std::string start = formats::to_lower(level_directory) + "/lights/";
 	constexpr std::string_view ending = "/lights.xml";
 	std::set<std::string> names;
 	for (const formats::GameFiles::Entry& entry : files.get_entries())
 	{
-		const std::string name = to_lower(entry.name);
+		const std::string name = formats::to_lower(entry.name);
 		if (name.size() > start.size() + ending.size() && name.starts_with(start) && name.ends_with(ending)) names.insert(entry.name.substr(start.size(), entry.name.size() - start.size() - ending.size()));
 	}
 	return {names.begin(), names.end()};

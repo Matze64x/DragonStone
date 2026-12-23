@@ -22,8 +22,6 @@ add_executable(engine
 	options.hpp
 	orbit_camera.cpp
 	orbit_camera.hpp
-	text.cpp
-	text.hpp
 	viewer.hpp
 )
 target_link_libraries(engine PRIVATE formats model render sim world engine_options)

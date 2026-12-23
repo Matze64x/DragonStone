@@ -15,6 +15,7 @@
 
 #include "formats/error.hpp"
 #include "formats/kfm.hpp"
+#include "formats/text.hpp"
 
 namespace model
 {
@@ -24,16 +25,6 @@ constexpr std::string_view character_directory = "Win32/Characters/";
 constexpr std::string_view catalog_file = "Win32/Characters/MdlManBinary.nif";
 // deeper than any of the game's files; a node that contains itself would go on forever
 constexpr int max_depth = 200;
-
-std::string to_lower(std::string_view text)
-{
-	std::string lower(text);
-	for (char& c : lower)
-	{
-		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-	}
-	return lower;
-}
 
 Pose to_pose(const formats::NifTransform& transform)
 {
@@ -360,7 +351,7 @@ std::vector<uint32_t> find_carriers(const Model& model, const formats::Character
 	if (!character) return carriers;
 	for (const formats::CharacterCatalog::Template::Part& part : character->parts)
 	{
-		if (to_lower(part.mesh) != to_lower(get_stem(mesh_name))) continue;
+		if (formats::to_lower(part.mesh) != formats::to_lower(get_stem(mesh_name))) continue;
 		for (const formats::CharacterCatalog::Slot& slot : catalog.prototypes[character->prototype].slots)
 		{
 			if (slot.name != part.slot || slot.bone.empty()) continue;
@@ -427,7 +418,7 @@ std::vector<Animation> load_animations(const formats::GameFiles& files, std::str
 	std::vector<std::string> animation_files;
 	for (const formats::KfmFile::Animation& animation : formats::read_kfm(files.read(*entry)).animations)
 	{
-		if (!std::ranges::contains(animation_files, to_lower(animation.file))) animation_files.push_back(to_lower(animation.file));
+		if (!std::ranges::contains(animation_files, formats::to_lower(animation.file))) animation_files.push_back(formats::to_lower(animation.file));
 	}
 	std::vector<Animation> animations;
 	for (const std::string& animation_file : animation_files) append_animations(animations, read_animations(read_file(files, resolve_path(kfm_name, animation_file))));
@@ -459,7 +450,7 @@ Model build_model(const formats::NifFile& file, uint32_t root, std::string_view 
 AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
 {
 	const formats::NifFile file = read_file(files, name);
-	std::string key = to_lower(name);
+	std::string key = formats::to_lower(name);
 	std::ranges::replace(key, '\\', '/');
 	for (const uint32_t root : file.roots)
 	{

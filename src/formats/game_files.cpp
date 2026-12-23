@@ -11,6 +11,7 @@
 
 #include "formats/byte_reader.hpp"
 #include "formats/error.hpp"
+#include "formats/text.hpp"
 
 namespace formats
 {
@@ -30,17 +31,6 @@ std::vector<std::byte> read_file_range(const std::filesystem::path& path, uint64
 	file.read(reinterpret_cast<char*>(data.data()), std::streamsize(byte_size));
 	if (!file) throw std::runtime_error(std::format("Failed to read {} bytes at offset {} of {}", byte_size, offset, path.string()));
 	return data;
-}
-
-std::string normalize_name(std::string_view name)
-{
-	std::string normalized(name);
-	for (char& c : normalized)
-	{
-		if (c == '\\') c = '/';
-		else if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-	}
-	return normalized;
 }
 
 std::vector<std::byte> unpack(std::span<const std::byte> packed, uint32_t byte_size)
@@ -92,14 +82,14 @@ void GameFiles::add_entries(std::size_t archive)
 		entry.unpacked_byte_size = reader.read_u32();
 		if (entry.offset + entry.stored_byte_size > file_byte_size) throw fail(std::format("The entry \"{}\" reaches past the end", entry.name));
 		if (entry.unpacked_byte_size > entry.stored_byte_size * max_pack_ratio) throw fail(std::format("The entry \"{}\" has an invalid size", entry.name));
-		if (indices.emplace(normalize_name(entry.name), entries.size()).second) entries.push_back(std::move(entry));
+		if (indices.emplace(normalize_path(entry.name), entries.size()).second) entries.push_back(std::move(entry));
 	}
 	if (name_reader.get_remaining() > 0) throw fail("The archive has more names than entries");
 }
 
 const GameFiles::Entry* GameFiles::find(std::string_view name) const
 {
-	const auto it = indices.find(normalize_name(name));
+	const auto it = indices.find(normalize_path(name));
 	return it == indices.end() ? nullptr : &entries[it->second];
 }
 
@@ -114,10 +104,10 @@ std::vector<std::filesystem::path> find_archives(const std::filesystem::path& ga
 	std::vector<std::filesystem::path> archives;
 	for (const std::filesystem::directory_entry& file : std::filesystem::recursive_directory_iterator(game_directory / "Data" / "Win32" / "Packed"))
 	{
-		if (file.is_regular_file() && normalize_name(file.path().extension().string()) == ".dv2") archives.push_back(file.path());
+		if (file.is_regular_file() && normalize_path(file.path().extension().string()) == ".dv2") archives.push_back(file.path());
 	}
 	// the others only repeat each other's files, but the order shouldn't depend on the file system
-	const auto get_key = [](const std::filesystem::path& path) { return std::pair(normalize_name(path.filename().string()) != "patch.dv2", path); };
+	const auto get_key = [](const std::filesystem::path& path) { return std::pair(normalize_path(path.filename().string()) != "patch.dv2", path); };
 	std::ranges::sort(archives, {}, get_key);
 	return archives;
 }

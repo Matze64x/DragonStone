@@ -7,7 +7,7 @@
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
-#include "app/text.hpp"
+#include "formats/text.hpp"
 #include "sim/level_collision.hpp"
 
 namespace app
@@ -30,7 +30,7 @@ float to_yaw(glm::vec3 direction)
 GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : files(files), scene(scene), renderer(renderer), character(files, scene, character_file, character_animations), lighting_name(start.lighting_name)
 {
 	const std::vector<std::string> levels = world::find_levels(files);
-	const auto level = std::ranges::find_if(levels, [&](const std::string& name) { return to_lower(name).contains(to_lower(start.level_name)); });
+	const auto level = std::ranges::find_if(levels, [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(start.level_name)); });
 	if (level == levels.end()) throw std::runtime_error("The game has no level whose name contains \"" + start.level_name + "\"");
 	points = world::load_points(files, world::get_episode(*level));
 	episode = world::get_episode(*level);
@@ -38,7 +38,7 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 	const world::Point* place = nullptr;
 	for (const auto& [name, point] : points)
 	{
-		if (to_lower(point.level_directory) != to_lower(*level)) continue;
+		if (formats::to_lower(point.level_directory) != formats::to_lower(*level)) continue;
 		if (!place || name == "BV_Tavern_O") place = &point;
 		if (name == "BV_Tavern_O") break;
 	}
@@ -57,7 +57,7 @@ void GameView::enter(const std::string& level_directory, glm::vec3 position, flo
 	collision.reset();
 	near_door.reset();
 	// some doors lead to another place in the same level
-	if (to_lower(level_directory) != to_lower(scene.get_level().name))
+	if (formats::to_lower(level_directory) != formats::to_lower(scene.get_level().name))
 	{
 		show_message(scene.load(level_directory, lighting_name).value_or(""));
 		character.add_to(renderer);

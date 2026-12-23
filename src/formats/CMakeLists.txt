@@ -24,6 +24,8 @@ add_library(formats STATIC
 	nif.hpp
 	spt.cpp
 	spt.hpp
+	text.cpp
+	text.hpp
 	xml_document.cpp
 	xml_document.hpp
 )

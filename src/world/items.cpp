@@ -4,6 +4,7 @@
 #include <format>
 #include <utility>
 
+#include "formats/text.hpp"
 #include "formats/xml_document.hpp"
 #include "world/xml_values.hpp"
 
@@ -11,17 +12,6 @@ namespace world
 {
 namespace
 {
-std::string to_lower(std::string_view text)
-{
-	std::string lower(text);
-	for (char& c : lower)
-	{
-		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-		else if (c == '\\') c = '/';
-	}
-	return lower;
-}
-
 std::string get_episode_directory(Episode episode)
 {
 	return episode == Episode::EgoDraconis ? "Episodes/Episode_1_Extended" : "Episodes/Episode_2";
@@ -51,10 +41,10 @@ std::string make_level_directory(std::string_view region, std::string_view part)
 template<class Function>
 void visit_files(const formats::GameFiles& files, const std::string& directory, const Function& function)
 {
-	const std::string start = to_lower(directory) + "/";
+	const std::string start = formats::normalize_path(directory) + "/";
 	for (const formats::GameFiles::Entry& entry : files.get_entries())
 	{
-		const std::string name = to_lower(entry.name);
+		const std::string name = formats::normalize_path(entry.name);
 		if (name.starts_with(start) && name.ends_with(".xml") && name.find('/', start.size()) == std::string::npos) function(formats::XmlDocument(files.read(entry)));
 	}
 }
@@ -93,8 +83,8 @@ std::unordered_map<std::string, std::string> read_visuals(const formats::GameFil
 		for (const formats::XmlElement visual : group.get_children())
 		{
 			const std::optional<std::string_view> name = visual.find_attribute("UUID");
-			const std::string folder = to_lower(visual.find_attribute("Folder").value_or(""));
-			const std::string file = to_lower(visual.find_attribute("NifFileName").value_or(""));
+			const std::string folder = formats::normalize_path(visual.find_attribute("Folder").value_or(""));
+			const std::string file = formats::normalize_path(visual.find_attribute("NifFileName").value_or(""));
 			if (!name || file.empty()) continue;
 			// some have a directory of their own
 			for (const std::string& path : {std::format("win32/items/{}/{}.item", folder, file), std::format("win32/items/{}/{}/{}.item", folder, file, file)})

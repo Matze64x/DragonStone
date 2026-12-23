@@ -9,7 +9,7 @@
 
 #include <spdlog/spdlog.h>
 
-#include "app/text.hpp"
+#include "formats/text.hpp"
 #include "model/loader.hpp"
 #include "world/lighting.hpp"
 
@@ -91,7 +91,7 @@ std::optional<std::string> LevelScene::load(const std::string& directory, const 
 	lasting_count = instances.size();
 
 	lighting_names = world::find_lightings(files, directory);
-	const auto find_lighting = [&](std::string_view part) { return std::size_t(std::ranges::find_if(lighting_names, [&](const std::string& candidate) { return to_lower(candidate).contains(to_lower(part)); }) - lighting_names.begin()); };
+	const auto find_lighting = [&](std::string_view part) { return std::size_t(std::ranges::find_if(lighting_names, [&](const std::string& candidate) { return formats::to_lower(candidate).contains(formats::to_lower(part)); }) - lighting_names.begin()); };
 	std::size_t lighting = lighting_name.empty() ? lighting_names.size() : find_lighting(lighting_name);
 	if (lighting == lighting_names.size()) lighting = find_lighting("day");
 	load_lighting(lighting == lighting_names.size() ? 0 : lighting);

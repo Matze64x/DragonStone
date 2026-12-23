@@ -18,6 +18,7 @@
 
 #include "formats/error.hpp"
 #include "formats/nif.hpp"
+#include "formats/text.hpp"
 #include "model/loader.hpp"
 #include "world/vegetation.hpp"
 #include "world/xml_values.hpp"
@@ -29,17 +30,6 @@ namespace
 // the scene with the ground and the buildings is in centimeters
 constexpr float meters_per_unit = 0.01f;
 constexpr int max_depth = 200;
-
-std::string to_lower(std::string_view text)
-{
-	std::string lower(text);
-	for (char& c : lower)
-	{
-		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-		else if (c == '\\') c = '/';
-	}
-	return lower;
-}
 
 glm::mat4 to_matrix(const formats::NifTransform& transform)
 {
@@ -112,11 +102,11 @@ private:
 		{
 			const std::optional<formats::XmlElement> nodes = asset.find_child("SubNodes");
 			if (!nodes) continue;
-			const std::string scene_name = to_lower(get_attribute(asset, "XRef"));
+			const std::string scene_name = formats::normalize_path(get_attribute(asset, "XRef"));
 			for (const formats::XmlElement node : nodes->get_children())
 			{
-				const std::string node_name = to_lower(get_attribute(node, "name"));
-				assets.emplace(std::pair(scene_name, node_name), std::format("win32/compiledassets/{}/{}", to_lower(get_attribute(asset, "filename")), node_name));
+				const std::string node_name = formats::normalize_path(get_attribute(node, "name"));
+				assets.emplace(std::pair(scene_name, node_name), std::format("win32/compiledassets/{}/{}", formats::normalize_path(get_attribute(asset, "filename")), node_name));
 			}
 		}
 	}
@@ -131,7 +121,7 @@ private:
 	// the files are named .dds, whatever the paths tell
 	std::string to_local_file(std::string_view path) const
 	{
-		return to_lower(directory) + "/" + to_lower(path.substr(0, path.rfind('.'))) + ".dds";
+		return formats::normalize_path(directory) + "/" + formats::normalize_path(path.substr(0, path.rfind('.'))) + ".dds";
 	}
 
 	void read_grounds()
@@ -195,7 +185,7 @@ private:
 		{
 			// the walls of rooms, which only tell the original what can't be seen
 			constexpr std::string_view wall_ending = "_ndlwl";
-			const std::string name = to_lower(node->name);
+			const std::string name = formats::normalize_path(node->name);
 			if (node->is_hidden() || name.ends_with(wall_ending)) return;
 			const glm::mat4 transform = parent * to_matrix(node->transform);
 			if (node->kind == formats::NifNode::Kind::Lod) add_finest_level(scene, *node, name, transform, asset, depth);
@@ -206,8 +196,8 @@ private:
 		}
 		else if (scene.find<formats::NifMesh>(index))
 		{
-			model::Model model = model::build_model(scene, index, to_lower(directory) + "/staticmeshes.nif", textures);
-			for (model::Mesh& mesh : model.meshes) mesh.material.is_water = to_lower(mesh.name).contains("waterplane");
+			model::Model model = model::build_model(scene, index, formats::normalize_path(directory) + "/staticmeshes.nif", textures);
+			for (model::Mesh& mesh : model.meshes) mesh.material.is_water = formats::normalize_path(mesh.name).contains("waterplane");
 			if (!model.meshes.empty()) level.placements.push_back({.model = add_model(std::move(model)), .transform = parent});
 		}
 	}
@@ -218,7 +208,7 @@ private:
 		constexpr std::string_view patch_start = "terrain_patch_";
 		const bool is_ground = name.starts_with(patch_start);
 		std::string level_directory;
-		if (is_ground) level_directory = std::format("{}/meshes/terrain/{}", to_lower(directory), name);
+		if (is_ground) level_directory = std::format("{}/meshes/terrain/{}", formats::normalize_path(directory), name);
 		else if (const auto found = assets.find({asset, name}); found != assets.end()) level_directory = found->second;
 		for (std::size_t i = node.children.size(); i-- > 1 && !level_directory.empty();)
 		{
@@ -283,7 +273,7 @@ private:
 				const std::optional<std::string_view> file = prototype.find_attribute("NIFFile");
 				if (!name || !file) continue;
 				constexpr std::string_view source_directory = "assets/";
-				std::string path = to_lower(*file);
+				std::string path = formats::normalize_path(*file);
 				if (path.starts_with(source_directory)) path = "win32/scenery/" + path.substr(source_directory.size());
 				prototypes.emplace(*name, Prototype{.file = path + ".item", .max_distance = parse_float(prototype.find_attribute("CullDistance").value_or("0")), .is_solid = has_children(prototype.find_child("NXBFiles"))});
 			}
@@ -319,7 +309,7 @@ std::vector<std::string> find_levels(const formats::GameFiles& files)
 	std::set<std::string> levels;
 	for (const formats::GameFiles::Entry& entry : files.get_entries())
 	{
-		if (to_lower(entry.name).ends_with(ending)) levels.insert(entry.name.substr(0, entry.name.size() - ending.size()));
+		if (formats::normalize_path(entry.name).ends_with(ending)) levels.insert(entry.name.substr(0, entry.name.size() - ending.size()));
 	}
 	return {levels.begin(), levels.end()};
 }

@@ -20,6 +20,8 @@
 #include "app/console.hpp"
 #include "app/input_script.hpp"
 #include "app/installation.hpp"
+#include "app/game_view.hpp"
+#include "app/level_scene.hpp"
 #include "app/level_viewer.hpp"
 #include "app/model_viewer.hpp"
 #include "app/options.hpp"
@@ -152,6 +154,7 @@ private:
 		ImGui::Text("%u x %u, %.1f fps", resolution.width, resolution.height, double(ImGui::GetIO().Framerate));
 		viewer.draw_debug_ui();
 		ImGui::Text("F1 hides this window");
+		viewer.draw_overlay();
 	}
 };
 
@@ -163,9 +166,13 @@ void run(const app::Options& options)
 	spdlog::info("The game is in {}", game_directory.string());
 	const formats::GameFiles files(formats::find_archives(game_directory));
 	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
+	std::optional<app::LevelScene> scene;
 	std::unique_ptr<app::Viewer> viewer;
+	const std::string level_name = options.level_name.empty() ? "BrokenValley_2/Main" : options.level_name;
+	if (options.model_name.empty()) scene.emplace(files, *renderer);
 	if (!options.model_name.empty()) viewer = std::make_unique<app::ModelViewer>(files, *renderer, options.model_name, options.animation_name, options.animation_time);
-	else viewer = std::make_unique<app::LevelViewer>(files, *renderer, app::LevelViewer::Start{.level_name = options.level_name.empty() ? "BrokenValley_2" : options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
+	else if (options.flies) viewer = std::make_unique<app::LevelViewer>(files, *scene, *renderer, app::LevelViewer::Start{.level_name = level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
+	else viewer = std::make_unique<app::GameView>(files, *scene, *renderer, app::GameView::Start{.level_name = level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
 	Shell shell(options, *renderer, *viewer);
 	while (shell.show()) {}
 }

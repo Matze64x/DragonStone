@@ -1,4 +1,6 @@
 add_library(world STATIC
+	items.cpp
+	items.hpp
 	level.cpp
 	level.hpp
 	lighting.cpp

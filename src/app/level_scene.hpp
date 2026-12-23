@@ -1,0 +1,57 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "formats/character_catalog.hpp"
+#include "formats/game_files.hpp"
+#include "model/texture_cache.hpp"
+#include "render/renderer.hpp"
+#include "world/level.hpp"
+
+namespace app
+{
+// A level as it is drawn and walked through. There is only one at a time, as it uses all models of the renderer.
+class LevelScene
+{
+public:
+	LevelScene(const formats::GameFiles& files, render::Renderer& renderer);
+
+	// Replaces the level. The light is a part of its name; the usual one if it is empty or there is none. Returns what is wrong if the level can't
+	// be used at all.
+	std::optional<std::string> load(const std::string& directory, const std::string& lighting_name);
+	void load_lighting(std::size_t index);
+
+	const world::Level& get_level() const { return level; }
+	const std::vector<std::string>& get_lighting_names() const { return lighting_names; }
+	std::size_t get_current_lighting() const { return current_lighting; }
+	// The eye gets used to the light around a place, within some seconds or at once.
+	void adapt_exposure(glm::vec3 position, std::optional<float> seconds);
+	render::Environment& get_environment() { return environment; }
+	const formats::CharacterCatalog& get_catalog() const { return catalog; }
+	model::TextureCache& get_textures() { return textures; }
+	// everything that is there, with the grass around the camera; valid until the next call or the next level
+	std::vector<render::ModelInstance>& collect_instances(glm::vec3 camera_position);
+
+private:
+	const formats::GameFiles& files;
+	render::Renderer& renderer;
+	formats::CharacterCatalog catalog;
+	model::TextureCache textures;
+	world::Level level;
+	std::vector<std::string> lighting_names;
+	std::size_t current_lighting = 0;
+	render::Environment environment;
+	std::vector<render::Lamp> lamps;
+	// by model of the level
+	std::vector<uint32_t> models;
+	std::vector<std::vector<glm::mat4>> node_places;
+	// those that are always there come first
+	std::vector<render::ModelInstance> instances;
+	std::size_t lasting_count = 0;
+};
+} // namespace app

@@ -17,6 +17,9 @@ constexpr float sun_strength = 3.5f;
 constexpr float sky_strength = 6.0f;
 constexpr float ground_strength = 2.0f;
 constexpr float lamp_strength = 2.5f;
+// Without a sky, there is more light from everywhere: in the original's own pictures of its rooms (the cube maps next to the levels), a wall next to a
+// lamp is only about four times as bright as one in a corner.
+constexpr float indoor_strength = 5.0f;
 // It also calculates with the values for the display, by which its lights look less colorful than they would with linear ones.
 constexpr float light_gamma = 1.2f;
 constexpr float fog_depth_to_density = 0.005f;
@@ -100,7 +103,12 @@ void read_atmosphere(const formats::XmlElement& atmosphere, Lighting& lighting, 
 		lighting.ground_light *= ambient_brightness / usual_ambient_brightness;
 	}
 	const std::optional<formats::XmlElement> sky = atmosphere.find_child("skybox");
-	if (!sky || sky->find_attribute("bEnabled").value_or("0") == "0") return;
+	if (!sky || sky->find_attribute("bEnabled").value_or("0") == "0")
+	{
+		lighting.sky_light *= indoor_strength;
+		lighting.ground_light *= indoor_strength;
+		return;
+	}
 	model::Texture texture{.name = model::TextureCache::to_file_name(sky->find_attribute("sSurfaceTexture").value_or("")), .pixels = nullptr, .repeats_v = false};
 	texture.pixels = textures.load(texture.name);
 	if (!texture.pixels) return;

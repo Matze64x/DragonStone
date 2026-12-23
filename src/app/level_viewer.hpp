@@ -3,15 +3,14 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "app/fly_camera.hpp"
+#include "app/level_scene.hpp"
 #include "app/viewer.hpp"
-#include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
-#include "model/texture_cache.hpp"
-#include "world/level.hpp"
 
 namespace app
 {
@@ -31,7 +30,8 @@ public:
 		std::string lighting_name;
 	};
 
-	LevelViewer(const formats::GameFiles& files, render::Renderer& renderer, const Start& start);
+	// the scene has to outlive it
+	LevelViewer(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start);
 
 	void update(const vkte::EventHandler& event_handler, float seconds) override;
 	render::View get_view(vk::Extent2D resolution) const override;
@@ -39,34 +39,20 @@ public:
 	bool captures_mouse() const override { return is_turning; }
 
 private:
-	const formats::GameFiles& files;
+	LevelScene& scene;
 	render::Renderer& renderer;
-	formats::CharacterCatalog catalog;
 	std::vector<std::string> names;
 	std::size_t current_name = 0;
 	// what the user has clicked on, for the next update
 	std::optional<std::size_t> next_name;
+	std::optional<std::size_t> next_lighting;
 	std::string error;
 	FlyCamera camera;
-	render::Environment environment;
-	std::vector<std::string> lighting_names;
-	std::size_t current_lighting = 0;
-	std::optional<std::size_t> next_lighting;
-	std::vector<render::Lamp> lamps;
-	model::TextureCache textures;
 	// in meters per second
 	float speed = 15.0f;
 	bool is_turning = false;
-	// by model
-	std::vector<std::vector<glm::mat4>> node_places;
-	// those that are always there come first, then the grass around the camera
-	std::vector<render::ModelInstance> instances;
-	std::size_t lasting_count = 0;
-	std::vector<world::GrassCell> grass;
-	std::vector<uint32_t> models;
+	std::span<const render::ModelInstance> instances;
 
 	void load(std::size_t name, const std::string& lighting_name);
-	void load_lighting(std::size_t lighting);
-	void place_grass();
 };
 } // namespace app

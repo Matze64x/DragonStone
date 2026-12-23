@@ -50,6 +50,19 @@ the first row at the lowest y:
 `vegetationtemplates.xml` tells what the plants of a layer are: of 1024 plants on a full square, how many are of which kind; `Empty` is a gap. `vegetationtemplatedata.xml` tells
 for each kind which node of `Vegetation.nif` it is. The materials there don't tell that the textures have holes. A few maps have 3 bytes per pixel and aren't read.
 
+## Items and points
+
+What belongs to the story is not next to the levels but in `Episodes/Episode_1_Extended` and `Episodes/Episode_2` (*Flames of Vengeance*, whose regions begin with `Exp_`).
+
+`Regions/<region>/Items/*.xml` places the items of a region; `SubRegionName` is the part of it, `Main` or the name of a subregion. `PrototypeUUID` is found in
+`rpgstats_itemprototypes.xml`, which tells the `ItemType` (such as `Door`, `Container` or `Consumable`), the name and the `VisualUUID`. That is found in
+`rpgstats_itemvisualprototypes.xml`: `Win32/Items/<Folder>/<NifFileName>.item`, or in a directory of its own below that.
+
+A door with a `TriggerUUID` leads to the point with this name, which may be in another level. The points are in `Triggers/*.xml`, as triggers of type 5. Whoever arrives
+there looks against the second axis of the point's matrix, like all characters look against the second axis of their models.
+
+`NXBFiles` of a scenery prototype are for collisions. Prototypes without them aren't solid.
+
 ## Light
 
 `Lights/<name>/`, where the name is that of a time of the day, or of the level for most interiors:
@@ -58,6 +71,8 @@ for each kind which node of `Vegetation.nif` it is. The materials there don't te
   negative first one is the height
 - `atmosphere.xml`: the settings for the whole level are directly below `atmosphere`, the others are for parts of it. `SkyColor` and `GroundColor` are the light from above and
   below, `CFColor` and `CFDepth` the fog. The texture of the `skybox` is a panorama of the upper half of the sky.
+
+`Cubemaps/<level>_<light>_<side>.dds` are pictures of the level that the original drew itself. They show how bright it was there.
 
 The original calculates with colors for the display, not with linear ones, so its numbers have to be adapted.
 

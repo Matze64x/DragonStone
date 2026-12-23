@@ -8,20 +8,12 @@
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
+#include "app/text.hpp"
+
 namespace app
 {
 namespace
 {
-std::string to_lower(std::string_view text)
-{
-	std::string lower(text);
-	for (char& c : lower)
-	{
-		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-	}
-	return lower;
-}
-
 bool is_model(std::string_view lower_name)
 {
 	if (lower_name.ends_with(".cat") || lower_name.ends_with(".item")) return true;

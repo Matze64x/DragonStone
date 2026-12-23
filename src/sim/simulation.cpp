@@ -1,0 +1,161 @@
+#include "sim/simulation.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <optional>
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include "sim/jolt_types.hpp"
+
+namespace sim
+{
+namespace
+{
+constexpr float character_radius = 0.32f;
+constexpr float character_height = 1.8f;
+constexpr float max_slope_degrees = 50.0f;
+constexpr float max_step_height = 0.45f;
+
+// in meters and seconds; the speed of running is the original's
+constexpr float run_speed = 6.0f;
+constexpr float walk_speed = 1.8f;
+constexpr float ground_acceleration = 45.0f;
+constexpr float air_acceleration = 12.0f;
+// both are more than in reality, as jumps feel sluggish otherwise
+constexpr float gravity = 20.0f;
+constexpr float jump_speed = 7.6f;
+constexpr float max_fall_speed = 45.0f;
+constexpr float turn_speed = 14.0f;
+// whoever falls out of the level comes back
+constexpr float rescue_depth = 30.0f;
+
+glm::vec2 approach(glm::vec2 value, glm::vec2 target, float max_change)
+{
+	const glm::vec2 change = target - value;
+	const float distance = glm::length(change);
+	return distance <= max_change ? target : value + change / distance * max_change;
+}
+
+float turn_towards(float yaw, float target, float max_change)
+{
+	const float change = std::remainder(target - yaw, 2.0f * std::numbers::pi_v<float>);
+	return std::remainder(yaw + std::clamp(change, -max_change, max_change), 2.0f * std::numbers::pi_v<float>);
+}
+} // namespace
+
+struct Simulation::Memory
+{
+	JPH::TempAllocatorImplWithMallocFallback allocator{4 << 20};
+};
+
+struct Simulation::Player
+{
+	PlayerState state;
+	PlayerInput input;
+	JPH::Ref<JPH::CharacterVirtual> character;
+};
+
+Simulation::Simulation(Collision& collision) : collision(collision), memory(std::make_unique<Memory>()) {}
+
+Simulation::~Simulation() = default;
+
+std::size_t Simulation::add_player(glm::vec3 position, float yaw)
+{
+	JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings();
+	settings->mUp = JPH::Vec3::sAxisZ();
+	settings->mMaxSlopeAngle = JPH::DegreesToRadians(max_slope_degrees);
+	// a capsule stands along the second axis, with its middle at the origin
+	const JPH::Quat upright = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), JPH::JPH_PI / 2.0f);
+	settings->mShape = JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, 0.0f, character_height / 2.0f), upright, new JPH::CapsuleShape(character_height / 2.0f - character_radius, character_radius)).Create().Get();
+	// only the lower half can stand on something
+	settings->mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisZ(), -character_radius);
+	settings->mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+	settings->mPredictiveContactDistance = 0.1f;
+	std::unique_ptr<Player> player = std::make_unique<Player>();
+	player->state.position = position;
+	player->state.safe_position = position;
+	player->state.yaw = yaw;
+	player->character = new JPH::CharacterVirtual(settings, to_jolt(position), JPH::Quat::sIdentity(), &collision.get_system());
+	players.push_back(std::move(player));
+	return players.size() - 1;
+}
+
+const PlayerState& Simulation::get_player(std::size_t player) const
+{
+	return players.at(player)->state;
+}
+
+void Simulation::set_input(std::size_t player, const PlayerInput& input)
+{
+	PlayerInput& current = players.at(player)->input;
+	current = input;
+	// it may come from another machine
+	if (!std::isfinite(current.direction.x) || !std::isfinite(current.direction.y)) current.direction = glm::vec2(0.0f);
+	const float length = glm::length(current.direction);
+	if (length > 1.0f) current.direction /= length;
+}
+
+void Simulation::tick()
+{
+	for (const std::unique_ptr<Player>& player : players) move(*player);
+	tick_count++;
+}
+
+void Simulation::move(Player& player)
+{
+	PlayerState& state = player.state;
+	JPH::CharacterVirtual& character = *player.character;
+	const glm::vec2 target = player.input.direction * (player.input.walks ? walk_speed : run_speed);
+	const bool is_supported = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+	const glm::vec2 horizontal = approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick);
+	float vertical = std::max(state.velocity.z - gravity * seconds_per_tick, -max_fall_speed);
+	if (is_supported && state.velocity.z <= 0.1f) vertical = player.input.jumps ? jump_speed : 0.0f;
+	player.input.jumps = false;
+	glm::vec3 velocity(horizontal, vertical);
+	const bool jumps = vertical > 0.1f;
+
+	character.SetLinearVelocity(to_jolt(velocity));
+	JPH::CharacterVirtual::ExtendedUpdateSettings settings;
+	settings.mWalkStairsStepUp = JPH::Vec3(0.0f, 0.0f, max_step_height);
+	// down slopes and stairs, one doesn't jump from step to step
+	settings.mStickToFloorStepDown = jumps ? JPH::Vec3::sZero() : JPH::Vec3(0.0f, 0.0f, -max_step_height);
+	const JPH::PhysicsSystem& system = collision.get_system();
+	character.ExtendedUpdate(seconds_per_tick, JPH::Vec3(0.0f, 0.0f, -gravity), settings, system.GetDefaultBroadPhaseLayerFilter(solid_layer), system.GetDefaultLayerFilter(solid_layer), {}, {}, memory->allocator);
+
+	const glm::vec3 last_position = state.position;
+	state.position = to_glm(character.GetPosition());
+	state.is_on_ground = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+	state.air_seconds = state.is_on_ground ? 0.0f : state.air_seconds + seconds_per_tick;
+	// what was in the way takes the speed; without that, one would run on the spot and shoot off at the end of a wall
+	const glm::vec3 actual = (state.position - last_position) / seconds_per_tick;
+	const float speed = glm::length(horizontal);
+	if (speed > 0.0f)
+	{
+		const float progress = std::clamp(glm::dot(glm::vec2(actual), horizontal) / (speed * speed), 0.0f, 1.0f);
+		velocity = glm::vec3(horizontal * progress, velocity.z);
+	}
+	// the ceiling
+	if (velocity.z > 0.0f && actual.z < velocity.z * 0.5f) velocity.z = 0.0f;
+	if (state.is_on_ground && !jumps) velocity.z = 0.0f;
+	state.velocity = velocity;
+	if (glm::length(player.input.direction) > 0.1f) state.yaw = turn_towards(state.yaw, std::atan2(player.input.direction.x, player.input.direction.y), turn_speed * seconds_per_tick);
+
+	// at an edge, it could slip off again
+	const auto has_firm_ground = [&] { return collision.cast_ray(state.position + glm::vec3(0.0f, 0.0f, max_step_height), glm::vec3(0.0f, 0.0f, -1.0f), max_step_height * 1.2f).has_value(); };
+	if (state.is_on_ground && has_firm_ground()) state.safe_position = state.position;
+	else if (state.position.z < collision.get_lowest_height() - rescue_depth)
+	{
+		state.position = state.safe_position;
+		state.velocity = glm::vec3(0.0f);
+		character.SetPosition(to_jolt(state.position));
+	}
+}
+} // namespace sim

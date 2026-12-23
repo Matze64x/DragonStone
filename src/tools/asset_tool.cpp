@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -9,6 +10,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <print>
 #include <span>
@@ -16,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "formats/character_catalog.hpp"
@@ -29,7 +32,10 @@
 #include "model/loader.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
+#include "sim/level_collision.hpp"
+#include "sim/simulation.hpp"
 #include "tools/xml_names.hpp"
+#include "world/items.hpp"
 #include "world/level.hpp"
 
 namespace
@@ -244,11 +250,41 @@ std::size_t verify_models(const formats::GameFiles& files)
 	return failure_count;
 }
 
+// what happens to a player who is put there; empty if it stays there
+std::string try_place(sim::Collision& collision, glm::vec3 position)
+{
+	constexpr float height_above_ground = 0.1f;
+	constexpr float max_change = 1.5f;
+	sim::Simulation simulation(collision);
+	const std::size_t player = simulation.add_player(position + glm::vec3(0.0f, 0.0f, height_above_ground), 0.0f);
+	for (int i = 0; i < 2 * sim::ticks_per_second; i++) simulation.tick();
+	const sim::PlayerState& state = simulation.get_player(player);
+	const glm::vec3 change = state.position - position;
+	if (state.is_on_ground && glm::length(change) < max_change) return {};
+	return std::format("{} after moving by {:.1f}, {:.1f}, {:.1f} m", state.is_on_ground ? "stands" : "falls", change.x, change.y, change.z);
+}
+
 std::size_t verify_levels(const formats::GameFiles& files)
 {
 	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
+	const std::array points{world::load_points(files, world::Episode::EgoDraconis), world::load_points(files, world::Episode::FlamesOfVengeance)};
+	// where the doors of all levels lead to
+	std::unordered_set<std::string> destinations;
+	const std::vector<std::string> names = world::find_levels(files);
+	for (const std::string& name : names)
+	{
+		std::vector<std::string> problems;
+		for (const world::Item& item : world::load_items(files, name, problems))
+		{
+			if (item.destination.empty()) continue;
+			destinations.insert(item.destination);
+			if (!points[std::size_t(world::get_episode(name))].contains(item.destination)) std::println("{}: the door {} leads to {}, which doesn't exist", name, item.name, item.destination);
+		}
+	}
 	std::size_t failure_count = 0;
-	for (const std::string& name : world::find_levels(files))
+	std::size_t arrival_count = 0;
+	std::size_t bad_arrival_count = 0;
+	for (const std::string& name : names)
 	{
 		try
 		{
@@ -256,8 +292,18 @@ std::size_t verify_levels(const formats::GameFiles& files)
 			const world::Level level = world::load_level(files, catalog, name, textures);
 			std::size_t grass_count = 0;
 			for (const world::GrassCell& cell : level.grass) grass_count += cell.placements.size();
-			std::println("{}: {} models, {} placements, {} plants, {} problems", name, level.models.size(), level.placements.size(), grass_count, level.problems.size());
+			std::println("{}: {} models, {} placements, {} plants, {} items, {} problems", name, level.models.size(), level.placements.size(), grass_count, level.items.size(), level.problems.size());
 			for (const std::string& problem : level.problems) std::println("  {}", problem);
+			const std::unique_ptr<sim::Collision> collision = sim::build_collision(level);
+			for (const auto& [point_name, point] : points[std::size_t(world::get_episode(name))])
+			{
+				if (to_lower(point.level_directory) != to_lower(name) || !destinations.contains(point_name)) continue;
+				arrival_count++;
+				const std::string result = try_place(*collision, point.position);
+				if (result.empty()) continue;
+				bad_arrival_count++;
+				std::println("  Whoever arrives at {} ({:.1f}, {:.1f}, {:.1f}) {}", point_name, point.position.x, point.position.y, point.position.z, result);
+			}
 		}
 		catch (const std::exception& e)
 		{
@@ -265,6 +311,7 @@ std::size_t verify_levels(const formats::GameFiles& files)
 			failure_count++;
 		}
 	}
+	std::println("{} places that doors lead to, {} without firm ground", arrival_count, bad_arrival_count);
 	std::println("{} failures", failure_count);
 	return failure_count;
 }

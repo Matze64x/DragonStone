@@ -63,6 +63,7 @@ public:
 		const formats::NifFile scene = formats::read_nif(files.read(*entry));
 		for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0);
 		add_scenery();
+		add_items();
 		add_trees(files, textures, level);
 		add_grass(files, textures, level);
 		return std::move(level);
@@ -249,6 +250,17 @@ private:
 		for (model::Mesh& mesh : level.models[model].meshes) mesh.material.ground = ground->second;
 	}
 
+	static bool has_children(const std::optional<formats::XmlElement>& element)
+	{
+		return element && element->get_children().begin() != element->get_children().end();
+	}
+
+	void add_items()
+	{
+		level.items = load_items(files, directory, level.problems);
+		for (const Item& item : level.items) level.item_models.push_back(item.model_file.empty() ? std::nullopt : load_model(item.model_file));
+	}
+
 	void add_scenery()
 	{
 		const std::optional<formats::XmlDocument> prototype_document = read_xml(files, "rpgstats_sceneryprototypes.xml");
@@ -259,6 +271,8 @@ private:
 		{
 			std::string file;
 			float max_distance = 0.0f;
+			// only what has a file for collisions
+			bool is_solid = false;
 		};
 		std::unordered_map<std::string_view, Prototype> prototypes;
 		for (const formats::XmlElement group : prototype_document->get_root().get_children())
@@ -271,7 +285,7 @@ private:
 				constexpr std::string_view source_directory = "assets/";
 				std::string path = to_lower(*file);
 				if (path.starts_with(source_directory)) path = "win32/scenery/" + path.substr(source_directory.size());
-				prototypes.emplace(*name, Prototype{.file = path + ".item", .max_distance = parse_float(prototype.find_attribute("CullDistance").value_or("0"))});
+				prototypes.emplace(*name, Prototype{.file = path + ".item", .max_distance = parse_float(prototype.find_attribute("CullDistance").value_or("0")), .is_solid = has_children(prototype.find_child("NXBFiles"))});
 			}
 		}
 		for (const formats::XmlElement scenery : list->get_children())
@@ -288,7 +302,7 @@ private:
 			if (!model) continue;
 			glm::mat4 transform(read_rotation(*rotation) * parse_float(get_attribute(scenery, "Scale")));
 			transform[3] = glm::vec4(read_vector(*place), 1.0f);
-			Placement placement{.model = *model, .transform = transform};
+			Placement placement{.model = *model, .transform = transform, .is_solid = prototype->second.is_solid};
 			// its own distance counts more; 0 is none
 			const float own_distance = parse_float(scenery.find_attribute("CullingDistance").value_or("0"));
 			const float distance = own_distance > 0.0f ? own_distance : prototype->second.max_distance;

@@ -28,6 +28,13 @@ InputScript::InputScript(const std::string& path)
 			if (!(words >> x >> y)) throw fail();
 			add_motion(frame, x, y);
 		}
+		else if (command == "turn")
+		{
+			SDL_Event event{};
+			event.type = SDL_EVENT_MOUSE_MOTION;
+			if (!(words >> event.motion.xrel >> event.motion.yrel)) throw fail();
+			events[frame].push_back(event);
+		}
 		else if (command == "click")
 		{
 			std::string name;

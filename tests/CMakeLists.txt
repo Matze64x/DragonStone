@@ -68,3 +68,9 @@ add_executable(world_tests
 target_include_directories(world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(world_tests PRIVATE world libdeflate_static engine_options Catch2::Catch2WithMain)
 catch_discover_tests(world_tests)
+
+add_executable(sim_tests
+	sim/simulation_tests.cpp
+)
+target_link_libraries(sim_tests PRIVATE sim engine_options Catch2::Catch2WithMain)
+catch_discover_tests(sim_tests)

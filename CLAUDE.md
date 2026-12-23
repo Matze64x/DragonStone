@@ -25,13 +25,15 @@ Claude commits here on its own: one self-contained, working change per commit. T
   looks like is documented in `docs/formats/`. `GameFiles` is everything in the archives as one directory tree.
 - `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
   The third axis points up. Characters are in centimeters, everything else (by the scale of its root) is in meters, like the world.
-- `src/world`: the game's levels, for now what doesn't move in them (`load_level`), and their light (`load_lighting`). `tree_builder` grows trees. Without vkte.
+- `src/world`: the game's levels as they are at the beginning (`load_level`), with their items and doors (`items`), and their light (`load_lighting`). `tree_builder` grows trees. Without vkte.
+- `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. Uses Jolt for collisions, which only its `.cpp` files include. Without
+  vkte.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
   modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. It owns the window and draws the frames. Only this and `src/app` may use vkte.
-- `src/app`: the executable. For now it flies through the game's levels (`level_viewer`: `--level <part of a name>`, `--at <x>,<y>,<z>`, `--look <yaw>,<pitch>`, `--light night`), or
-  shows its models (`model_viewer`: `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`).
+- `src/app`: the executable. It is the game (`game_view`, WASD, Space, E for doors), flies through the levels with `--fly` (`level_viewer`), both with `--level <part of a name>`,
+  `--at <x>,<y>,<z>`, `--look <yaw>,<pitch>` and `--light night`, or shows models (`model_viewer`: `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`).
 - `dependencies/vkTurboEngine`: vkte, the Vulkan layer.
 
 Add a library (own directory, own CMake target) when its first code exists, not before. Code from Epochwright is copied, not shared.
@@ -52,7 +54,7 @@ cmake --preset release && cmake --build --preset release
 ctest --preset debug
 ./build/release/src/tools/asset_tool verify gamedata/Divinity2      # after every change to the parsers; there must be no failures
 ./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
-./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world
+./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim
 ```
 
 To check rendering without watching:

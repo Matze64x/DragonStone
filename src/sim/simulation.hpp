@@ -1,0 +1,71 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "sim/collision.hpp"
+
+namespace sim
+{
+constexpr int ticks_per_second = 60;
+constexpr float seconds_per_tick = 1.0f / float(ticks_per_second);
+
+// What a player wants to do during a tick. It is all that a player's machine has to send to the one that runs the game.
+struct PlayerInput
+{
+	// where to go in the world, at most of length 1
+	glm::vec2 direction{0.0f};
+	bool walks = false;
+	bool jumps = false;
+};
+
+// Everything about a player that changes, so that it can be saved or sent.
+struct PlayerState
+{
+	// of the feet, in meters
+	glm::vec3 position{0.0f};
+	glm::vec3 velocity{0.0f};
+	// that the character looks in; 0 is along the second axis, and it grows to the right
+	float yaw = 0.0f;
+	bool is_on_ground = false;
+	// how long it has been in the air
+	float air_seconds = 0.0f;
+	// the last place where it stood firmly
+	glm::vec3 safe_position{0.0f};
+};
+
+// What happens in a level. It only depends on the inputs, not on what is shown or how fast.
+class Simulation
+{
+public:
+	// the collision has to outlive it
+	explicit Simulation(Collision& collision);
+	~Simulation();
+	Simulation(const Simulation&) = delete;
+	Simulation& operator=(const Simulation&) = delete;
+
+	// returns the number of the player for the other functions
+	std::size_t add_player(glm::vec3 position, float yaw);
+	std::size_t get_player_count() const { return players.size(); }
+	const PlayerState& get_player(std::size_t player) const;
+	// stays until the next one, except that a jump is only for one tick
+	void set_input(std::size_t player, const PlayerInput& input);
+	void tick();
+	uint64_t get_tick_count() const { return tick_count; }
+
+private:
+	struct Player;
+
+	Collision& collision;
+	struct Memory;
+	std::unique_ptr<Memory> memory;
+	std::vector<std::unique_ptr<Player>> players;
+	uint64_t tick_count = 0;
+
+	void move(Player& player);
+};
+} // namespace sim

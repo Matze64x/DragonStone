@@ -14,6 +14,8 @@ public:
 	// valid until the next call of update()
 	virtual render::View get_view(vk::Extent2D resolution) const = 0;
 	virtual void draw_debug_ui() = 0;
+	// on top of everything, with ImGui's draw lists, even while the debug window is hidden
+	virtual void draw_overlay() {}
 	// whether the mouse only turns the view
 	virtual bool captures_mouse() const { return false; }
 };

@@ -10,8 +10,9 @@ namespace app
 const char* const usage =
 	"Options:\n"
 	"  --game <directory>   where the game is installed, instead of the one that the program finds\n"
-	"  --level <name>       fly through the first of the game's levels whose name contains <name>\n"
-	"  --at <x>,<y>,<z>     from there, in meters\n"
+	"  --level <name>       start in the first of the game's levels whose name contains <name>\n"
+	"  --fly                fly through the level instead of walking\n"
+	"  --at <x>,<y>,<z>     at this place, in meters\n"
 	"  --look <yaw>,<pitch> in this direction, in degrees\n"
 	"  --light <name>       with this light of the level, such as night\n"
 	"  --model <name>       show the first of the game's models whose name contains <name> instead\n"
@@ -85,6 +86,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 		const std::string_view name = arguments[i];
 		if (name == "--help") options.show_help = true;
 		else if (name == "--validation") options.validation = true;
+		else if (name == "--fly") options.flies = true;
 		else if (std::ranges::contains(options_with_value, name))
 		{
 			if (++i == arguments.size()) return std::unexpected(std::string(name) + " needs a value");

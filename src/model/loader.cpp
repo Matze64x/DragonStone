@@ -405,12 +405,7 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 		const std::string skeleton_name = resolve_path(actor_name, kfm.skeleton_file);
 		const formats::NifFile skeleton = read_file(files, skeleton_name);
 		for (const uint32_t root : skeleton.roots) builder.add(skeleton, skeleton_name, root);
-		std::vector<std::string> animation_files;
-		for (const formats::KfmFile::Animation& animation : kfm.animations)
-		{
-			if (!std::ranges::contains(animation_files, to_lower(animation.file))) animation_files.push_back(to_lower(animation.file));
-		}
-		for (const std::string& animation_file : animation_files) append_animations(result.animations, read_animations(read_file(files, resolve_path(actor_name, animation_file))));
+		append_animations(result.animations, load_animations(files, actor_name));
 	}
 	for (const uint32_t part : character.parts)
 	{
@@ -424,6 +419,20 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 	return result;
 }
 } // namespace
+
+std::vector<Animation> load_animations(const formats::GameFiles& files, std::string_view kfm_name)
+{
+	const formats::GameFiles::Entry* const entry = files.find(kfm_name);
+	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", kfm_name));
+	std::vector<std::string> animation_files;
+	for (const formats::KfmFile::Animation& animation : formats::read_kfm(files.read(*entry)).animations)
+	{
+		if (!std::ranges::contains(animation_files, to_lower(animation.file))) animation_files.push_back(to_lower(animation.file));
+	}
+	std::vector<Animation> animations;
+	for (const std::string& animation_file : animation_files) append_animations(animations, read_animations(read_file(files, resolve_path(kfm_name, animation_file))));
+	return animations;
+}
 
 formats::CharacterCatalog load_character_catalog(const formats::GameFiles& files)
 {

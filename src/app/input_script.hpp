@@ -14,6 +14,7 @@ namespace app
 // Mouse and keyboard input from a file, for automated checks of everything that a player can do. Every line has the number of a
 // frame and what happens in it; positions are in window coordinates:
 //   10 move 800 450
+//   15 turn 100 -20        (moves the mouse by that much while it is captured)
 //   20 click left 800 450
 //   30 drag 100 100 500 400
 //   40 key Escape

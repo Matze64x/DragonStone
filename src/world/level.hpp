@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "formats/game_files.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
+#include "world/items.hpp"
 
 // The places of the game, see docs/formats/world.md. Lengths are in meters, the third axis points up.
 namespace world
@@ -24,6 +26,8 @@ struct Placement
 	glm::mat4 transform{1.0f};
 	// it can't be seen from further away
 	float max_distance = std::numeric_limits<float>::max();
+	// whether one can't walk through it
+	bool is_solid = true;
 };
 
 // Small plants on a square of the ground. There are so many that they are only worth drawing close to the camera.
@@ -42,6 +46,9 @@ struct Level
 	std::vector<model::Model> models;
 	std::vector<Placement> placements;
 	std::vector<GrassCell> grass;
+	std::vector<Item> items;
+	// the model of each item, if it has one
+	std::vector<std::optional<std::size_t>> item_models;
 	// what couldn't be loaded and is left out, for the log
 	std::vector<std::string> problems;
 };
@@ -49,7 +56,7 @@ struct Level
 // the directories of all levels, such as "World/BrokenValley_2/Main"
 std::vector<std::string> find_levels(const formats::GameFiles& files);
 
-// Loads what doesn't move: the ground, buildings, scenery and plants. Throws a std::runtime_error if there is no such level, a FormatError if its main
+// Loads a level as it is at the beginning: the ground, buildings, scenery, plants and items, but no characters. Throws a std::runtime_error if there is no such level, a FormatError if its main
 // files aren't valid.
 Level load_level(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view directory, model::TextureCache& textures);
 } // namespace world

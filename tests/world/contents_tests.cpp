@@ -8,6 +8,7 @@
 #include "world/characters.hpp"
 #include "world/dialogs.hpp"
 #include "world/episode.hpp"
+#include "world/factions.hpp"
 #include "world/items.hpp"
 #include "world/quests.hpp"
 #include "world/triggers.hpp"
@@ -233,4 +234,33 @@ TEST_CASE("paths are found by their names")
 	REQUIRE(paths.at("patrol").waypoints.size() == 2);
 	CHECK(paths.at("patrol").waypoints[1].name == "Tower");
 	CHECK(paths.at("patrol").waypoints[1].position.x == 2.0f);
+}
+
+TEST_CASE("groups think of others what their parents do")
+{
+	const auto make_rule = [](const std::string& first, const std::string& second, const std::string& value) { return make_element("Rule", {{"First", first}, {"Second", second}, {"Value", value}}); };
+	const auto make_group = [](const std::string& name, const std::vector<std::string>& parents)
+	{
+		std::vector<TestElement> elements;
+		for (const std::string& parent : parents) elements.push_back(make_element("Parent", {{"ParentName", parent}}));
+		return make_element("Group", {{"GroupName", name}}, elements);
+	};
+	const TestElement alignments = make_element("root", {}, {make_element("Alignments", {}, {
+		make_element("Rules", {}, {make_rule("Evil", "Player", "0"), make_rule("Evil", "Good", "0"), make_rule("Tame", "Player", "100"), make_rule("Champion", "Player", "50")}),
+		make_element("Groups", {}, {make_group("Trolls", {"Evil"}), make_group("Tame", {"Trolls"}), make_group("Guards", {"Good"}), make_group("Champion ", {"Evil"}), make_group("Round", {"Round trip"}), make_group("Round trip", {"Round"})})
+	})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "rpgstats_alignments.xml", to_file(alignments)}}))});
+	world::Factions factions = world::load_factions(files, world::Episode::EgoDraconis);
+	CHECK(factions.get_attitude("trolls", "PLAYER") == world::Factions::hostile);
+	CHECK(factions.get_attitude("Trolls", "Guards") == world::Factions::hostile);
+	// nobody said anything about it in this direction
+	CHECK(factions.get_attitude("Guards", "Trolls") == world::Factions::neutral);
+	CHECK(factions.get_attitude("Tame", "Player") == world::Factions::friendly);
+	CHECK(factions.get_attitude("Tame", "Trolls") == world::Factions::friendly);
+	CHECK(factions.get_attitude("Champion ", "Player") == world::Factions::neutral);
+	CHECK(factions.get_attitude("Round", "Player") == world::Factions::neutral);
+	CHECK(factions.get_attitude("Round", "Round") == world::Factions::friendly);
+	factions.set_attitude("Trolls", "Player", 100);
+	CHECK(factions.get_attitude("Trolls", "Player") == world::Factions::friendly);
 }

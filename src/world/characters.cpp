@@ -31,6 +31,7 @@ struct Prototype
 	float running_speed = 6.0f;
 	float sight = 30.0f;
 	bool flies = false;
+	CombatValues combat;
 };
 
 struct Size
@@ -38,6 +39,31 @@ struct Size
 	float radius = 0.0f;
 	float height = 0.0f;
 };
+
+int get_integer(const formats::XmlElement& parent, std::string_view name)
+{
+	const std::string_view text = get_text(parent, name);
+	return text.empty() ? 0 : int(parse_float(text));
+}
+
+CombatValues read_combat_values(const formats::XmlElement& source)
+{
+	CombatValues values{.level = get_integer(source, "DefaultLevel")};
+	values.min_melee_damage = get_integer(source, "MinimumMeleeDamage");
+	values.max_melee_damage = get_integer(source, "MaximumMeleeDamage");
+	values.min_ranged_damage = get_integer(source, "MinimumRangedDamage");
+	values.max_ranged_damage = get_integer(source, "MaximumRangedDamage");
+	values.min_magic_damage = get_integer(source, "MinimumMagicalDamage");
+	values.max_magic_damage = get_integer(source, "MaximumMagicalDamage");
+	values.melee_armor = get_integer(source, "MeleeArmorRating");
+	values.ranged_armor = get_integer(source, "RangedArmorRating");
+	values.magic_armor = get_integer(source, "MagicArmorRating");
+	values.range = float(get_integer(source, "Range"));
+	values.strikes_standing = get_integer(source, "CanStillMelee") != 0;
+	values.strikes_running = get_integer(source, "CanRunMelee") != 0;
+	values.treasure = get_text(source, "TreasureID");
+	return values;
+}
 
 std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFiles& files, Episode episode)
 {
@@ -49,13 +75,17 @@ std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFi
 	{
 		Prototype prototype{.visual = std::string(get_text(source, "VisualUUID")), .script = std::string(get_text(source, "DefaultScript")), .faction = std::string(get_text(source, "FactionName")), .physics = std::string(get_text(source, "PhysicsPrototypeName")), .inventory = formats::to_lower(get_text(source, "InventoryPrototype"))};
 		prototype.flies = get_text(source, "IsFlying") == "1";
+		prototype.combat = read_combat_values(source);
+		CombatValues& combat = prototype.combat;
+		const std::unordered_map<std::string_view, float*> stat_values{{"WalkingSpeed", &prototype.walking_speed}, {"RunningSpeed", &prototype.running_speed}, {"Sight", &prototype.sight}, {"Vitality", &combat.vitality}, {"Strength", &combat.strength}, {"Dexterity", &combat.dexterity}, {"Intelligence", &combat.intelligence}, {"HPFlatMods", &combat.extra_health}, {"HPPercentileMods", &combat.extra_health_percent}, {"HPRegeneration", &combat.regeneration}, {"CritChance", &combat.critical_chance}};
 		if (const std::optional<formats::XmlElement> stats = source.find_child("BaseStats"))
 		{
 			for (const formats::XmlElement stat : stats->get_children())
 			{
 				const std::string_view type = stat.find_attribute("Type").value_or("");
-				float* const value = type == "WalkingSpeed" ? &prototype.walking_speed : type == "RunningSpeed" ? &prototype.running_speed : type == "Sight" ? &prototype.sight : nullptr;
-				if (value) *value = parse_float(get_attribute(stat, "Value"));
+				const auto value = stat_values.find(type);
+				if (value != stat_values.end()) *value->second = parse_float(get_attribute(stat, "Value"));
+				else if (type == "Experience") combat.experience = int(parse_float(get_attribute(stat, "Value")));
 			}
 		}
 		prototypes.try_emplace(std::string(get_attribute(source, "UUID")), std::move(prototype));
@@ -116,6 +146,7 @@ public:
 		character.script = get_own("Script").empty() ? prototype->second.script : std::string(get_own("Script"));
 		character.dialog = get_own("Dialog");
 		character.faction = prototype->second.faction;
+		character.combat = prototype->second.combat;
 		character.inventory = get_own("InventoryPrototype").empty() ? prototype->second.inventory : formats::to_lower(get_own("InventoryPrototype"));
 		character.position = read_vector(*position);
 		// they look against the second axis of their models

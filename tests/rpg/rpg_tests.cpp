@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "rpg/combat.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/inventory.hpp"
 #include "rpg/treasure.hpp"
@@ -128,4 +129,48 @@ TEST_CASE("treasures fit the level")
 	CHECK(purse[0].amount <= 22);
 	data.treasures["hoard"] = {.min_amount = 0, .max_amount = 0, .entries = {{.group = "money", .frequency = -125}}};
 	CHECK(rpg::roll_treasure(data, "hoard", 9, random).at(0).amount == 125);
+}
+
+TEST_CASE("the health of characters comes from their level and vitality")
+{
+	// as that of the original's armored boar
+	const rpg::Fighter boar = rpg::make_fighter(world::CombatValues{.level = 26, .vitality = 26.0f, .strength = 26.0f, .extra_health = 366.0f, .min_melee_damage = 18, .max_melee_damage = 30});
+	CHECK(boar.max_health == 578.0f);
+	CHECK(boar.melee_damage.min == 31);
+	CHECK(boar.melee_damage.max == 43);
+	// dummies for training have nothing at all
+	CHECK(rpg::make_fighter(world::CombatValues{.level = 0, .extra_health = -100.0f}).max_health == 1.0f);
+}
+
+TEST_CASE("armor holds off a part of the damage of its kind")
+{
+	rpg::Fighter defender{.level = 5, .armor = {.melee = 35}};
+	CHECK(rpg::get_protection(defender, rpg::DamageKind::Melee, 5) == 0.5f);
+	CHECK(rpg::get_protection(defender, rpg::DamageKind::Ranged, 5) == 0.0f);
+	// it helps less against stronger ones, and never against everything
+	CHECK(rpg::get_protection(defender, rpg::DamageKind::Melee, 20) < 0.5f);
+	defender.armor.melee = 100000;
+	CHECK(rpg::get_protection(defender, rpg::DamageKind::Melee, 5) < 0.7f);
+}
+
+TEST_CASE("blows do the damage of the weapon")
+{
+	rpg::Random random(3);
+	const rpg::Fighter attacker{.level = 5, .melee_damage = {.min = 10, .max = 20}};
+	const rpg::Fighter bare;
+	const rpg::Fighter armored{.armor = {.melee = 35}};
+	for (int i = 0; i < 200; i++)
+	{
+		const rpg::Blow blow = rpg::roll_blow(attacker, bare, rpg::DamageKind::Melee, 1.0f, random);
+		CHECK(blow.damage >= 10.0f);
+		CHECK(blow.damage <= 20.0f);
+		CHECK_FALSE(blow.is_critical);
+		CHECK(rpg::roll_blow(attacker, armored, rpg::DamageKind::Melee, 1.0f, random).damage <= 10.0f);
+	}
+	// it has no bow, but whatever hits hurts
+	CHECK(rpg::roll_blow(attacker, bare, rpg::DamageKind::Ranged, 1.0f, random).damage == 1.0f);
+	const rpg::Fighter lucky{.melee_damage = {.min = 10, .max = 10}, .critical_chance = 100.0f};
+	const rpg::Blow critical = rpg::roll_blow(lucky, bare, rpg::DamageKind::Melee, 1.5f, random);
+	CHECK(critical.is_critical);
+	CHECK(critical.damage == 30.0f);
 }

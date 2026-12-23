@@ -12,6 +12,40 @@
 
 namespace world
 {
+// What a kind of character can do in a fight. src/rpg has the rules.
+struct CombatValues
+{
+	int level = 1;
+	float vitality = 0.0f;
+	float strength = 0.0f;
+	float dexterity = 0.0f;
+	float intelligence = 0.0f;
+	// on top of what the level and the vitality give
+	float extra_health = 0.0f;
+	float extra_health_percent = 0.0f;
+	// per second
+	float regeneration = 0.0f;
+	float critical_chance = 0.0f;
+	int min_melee_damage = 0;
+	int max_melee_damage = 0;
+	int min_ranged_damage = 0;
+	int max_ranged_damage = 0;
+	int min_magic_damage = 0;
+	int max_magic_damage = 0;
+	int melee_armor = 0;
+	int ranged_armor = 0;
+	int magic_armor = 0;
+	// how far it can shoot, in meters
+	float range = 25.0f;
+	// it can strike while it stands, or while it runs
+	bool strikes_standing = false;
+	bool strikes_running = false;
+	// what whoever kills it gets
+	int experience = 0;
+	// among the treasures of the items' data; may be empty
+	std::string treasure;
+};
+
 // Somebody in a level: people, animals and monsters.
 struct Character
 {
@@ -31,6 +65,7 @@ struct Character
 	std::string inventory;
 	// that decides who are its friends
 	std::string faction;
+	CombatValues combat;
 	// of the feet, in meters
 	glm::vec3 position{0.0f};
 	// that it looks in, of length 1

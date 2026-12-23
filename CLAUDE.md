@@ -23,10 +23,12 @@ Claude commits here on its own: one self-contained, working change per commit. T
 
 - `src/formats`: parsers for the game's files, without other engine dependencies. Bad data throws `FormatError`, nothing else. What a file format
   looks like is documented in `docs/formats/`. `GameFiles` is everything in the archives as one directory tree.
+- `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
+  Lengths are in centimeters, the third axis points up.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: owns the window and draws the frames. Only this and `src/app` may use vkte.
-- `src/app`: the executable.
+- `src/app`: the executable. For now it shows the game's models (`model_viewer`): `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`.
 - `dependencies/vkTurboEngine`: vkte, the Vulkan layer.
 
 Add a library (own directory, own CMake target) when its first code exists, not before. Code from Epochwright is copied, not shared.
@@ -46,6 +48,7 @@ cmake --preset debug && cmake --build --preset debug
 cmake --preset release && cmake --build --preset release
 ctest --preset debug
 ./build/release/src/tools/asset_tool verify gamedata/Divinity2      # after every change to the parsers; there must be no failures
+./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
 ```
 
 To check rendering without watching:

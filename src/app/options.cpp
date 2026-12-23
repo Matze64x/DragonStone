@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <string_view>
 
 namespace app
@@ -9,6 +10,9 @@ namespace app
 const char* const usage =
 	"Options:\n"
 	"  --game <directory>   where the game is installed, instead of the one that the program finds\n"
+	"  --model <name>       show the first of the game's models whose name contains <name>\n"
+	"  --animation <name>   and its first animation whose name contains <name>\n"
+	"  --time <seconds>     at this time instead of moving\n"
 	"  --gpu <name>         use the GPU whose name contains <name>\n"
 	"  --window <w>,<h>     the size of the window\n"
 	"  --user-data <directory>  where saved games, settings and the log are\n"
@@ -20,7 +24,7 @@ const char* const usage =
 
 namespace
 {
-constexpr std::array<std::string_view, 7> options_with_value{"--game", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 10> options_with_value{"--game", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -30,6 +34,14 @@ std::optional<uint32_t> parse_number(std::string_view text, uint32_t min, uint32
 	uint32_t value = 0;
 	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
 	if (error != std::errc() || end != text.data() + text.size() || value < min || value > max) return std::nullopt;
+	return value;
+}
+
+std::optional<float> parse_time(std::string_view text)
+{
+	float value = 0.0f;
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+	if (error != std::errc() || end != text.data() + text.size() || !std::isfinite(value) || value < 0.0f) return std::nullopt;
 	return value;
 }
 
@@ -57,10 +69,17 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			if (++i == arguments.size()) return std::unexpected(std::string(name) + " needs a value");
 			const std::string_view value = arguments[i];
 			if (name == "--game") options.game_directory = value;
+			else if (name == "--model") options.model_name = value;
+			else if (name == "--animation") options.animation_name = value;
 			else if (name == "--gpu") options.gpu_name = value;
 			else if (name == "--user-data") options.user_directory = value;
 			else if (name == "--input") options.input_path = value;
 			else if (name == "--screenshot") options.screenshot_path = value;
+			else if (name == "--time")
+			{
+				options.animation_time = parse_time(value);
+				if (!options.animation_time) return std::unexpected("--time needs a number of seconds, not \"" + std::string(value) + "\"");
+			}
 			else if (name == "--window")
 			{
 				options.window_size = parse_window_size(value);

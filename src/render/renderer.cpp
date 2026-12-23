@@ -13,7 +13,7 @@ namespace render
 {
 namespace
 {
-constexpr std::array<float, 4> background_color{0.0f, 0.0f, 0.0f, 1.0f};
+constexpr std::array<float, 4> background_color{0.21f, 0.23f, 0.26f, 1.0f};
 
 // FIFO would block for as long as the window isn't visible on Wayland, and the whole game with it
 constexpr vkte::PresentSettings usual_present_settings{.mode = vk::PresentModeKHR::eMailbox, .limit_to_refresh_rate = true};
@@ -21,6 +21,7 @@ constexpr vkte::PresentSettings usual_present_settings{.mode = vk::PresentModeKH
 vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 {
 	vkte::EngineSettings engine_settings;
+	engine_settings.shader_root_dir = ENGINE_SHADER_DIR;
 	engine_settings.window_title = settings.window_title;
 	engine_settings.window_width = settings.window_width;
 	engine_settings.window_height = settings.window_height;
@@ -42,18 +43,26 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 		frame.command_buffer = engine.get_command().add_command_buffer(QueueFamilyFlags::Graphics);
 	}
 	ensure_render_finished_semaphores();
+
+	engine.register_component(model_renderer);
+	vkte::FrameSettings frame_settings;
+	frame_settings.color_format = engine.get_swapchain().get_color_format();
+	frame_settings.depth_format = engine.get_swapchain().get_depth_format();
+	engine.construct_components(frame_settings);
 }
 
 Renderer::~Renderer()
 {
 	engine.wait_idle();
+	engine.destruct_components();
 }
 
-bool Renderer::draw_frame(const std::function<void()>& draw_ui, bool show_debug_window)
+bool Renderer::draw_frame(const ModelView& view, const std::function<void()>& draw_ui, bool show_debug_window)
 {
 	if (resize_requested && !resize()) return false;
 
 	const FrameResources& frame = frames[engine.get_current_frame()];
+	model_renderer.prepare(engine, view);
 	engine.begin_frame();
 	const std::optional<uint32_t> image_idx = acquire_image(frame);
 	if (!image_idx)
@@ -165,6 +174,11 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const std::funct
 	rendering_info.pDepthAttachment = &depth_attachment;
 	rendering_info.pStencilAttachment = vkte::has_stencil(swapchain.get_depth_format()) ? &depth_attachment : nullptr;
 	cb.beginRendering(rendering_info);
+	const vk::Extent2D resolution = swapchain.get_extent();
+	// flipped, so that the second clip space coordinate points up
+	cb.setViewportWithCount(vk::Viewport(0.0f, float(resolution.height), float(resolution.width), -float(resolution.height), 0.0f, 1.0f));
+	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
+	model_renderer.draw(engine, cb);
 	// ImGui skips windows that are fully transparent, along with their input
 	ImGui::GetStyle().Alpha = show_debug_window ? 1.0f : 0.0f;
 	engine.get_ui().new_frame("Debug");

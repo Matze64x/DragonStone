@@ -24,6 +24,15 @@ set(ENABLE_VKTE_LOGGING ON CACHE BOOL "Enable vkte logging")
 set(VKTE_SLANG OFF CACHE BOOL "Compile shaders with Slang at runtime instead of loading their SPIR-V" FORCE)
 add_subdirectory(dependencies/vkTurboEngine)
 
+include(FetchContent)
+FetchContent_Declare(glm
+	GIT_REPOSITORY https://github.com/g-truc/glm.git
+	GIT_TAG 8d1fd52e5ab5590e2c81768ace50c72bae28f2ed # 1.0.3
+	SYSTEM
+)
+FetchContent_MakeAvailable(glm)
+include(cmake/shaders.cmake)
+
 # warnings and sanitizers for the engine's own targets, not for the dependencies
 add_library(engine_options INTERFACE)
 if (MSVC)
@@ -41,6 +50,7 @@ else()
 endif()
 
 add_subdirectory(src/formats)
+add_subdirectory(src/model)
 add_subdirectory(src/render)
 add_subdirectory(src/app)
 add_subdirectory(src/tools)

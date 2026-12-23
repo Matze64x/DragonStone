@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -17,9 +18,16 @@
 #include <thread>
 #include <vector>
 
+#include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
 #include "formats/gamebryo_file.hpp"
+#include "formats/kfm.hpp"
+#include "formats/nif.hpp"
 #include "formats/xml_document.hpp"
+#include "model/animation.hpp"
+#include "model/loader.hpp"
+#include "model/model.hpp"
+#include "model/texture_cache.hpp"
 #include "tools/xml_names.hpp"
 
 namespace
@@ -29,7 +37,8 @@ constexpr std::string_view usage =
 	"  list <game directory> [text]                 list the files whose names contain <text>, with their unpacked sizes\n"
 	"  extract <game directory> <directory> [text]  unpack the files whose names contain <text>\n"
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
-	"  verify <game directory>                      unpack every file and parse the known formats\n";
+	"  verify <game directory>                      unpack every file and parse the known formats\n"
+	"  verify-models <game directory>               build the model and the animations of every file that has some\n";
 
 std::string to_lower(std::string_view text)
 {
@@ -134,16 +143,17 @@ void parse(std::string_view name, std::span<const std::byte> data)
 {
 	// a few XML files, which only the original's navigation needs, are plain text
 	if (name.ends_with(".xml") && !name.contains("/ai/")) formats::XmlDocument{data};
-	else if (formats::is_gamebryo_file(data)) formats::read_gamebryo_file(data);
+	else if (name.ends_with(".kfm")) formats::read_kfm(data);
+	else if (formats::is_gamebryo_file(data)) formats::read_nif(data);
 }
 
-// returns the number of files that can't be read
-std::size_t verify(const formats::GameFiles& files)
+// Calls the function for all files, which may throw if there is something wrong with one; returns the number of those.
+template<class Check>
+std::size_t check_files(const formats::GameFiles& files, const Check& check)
 {
 	const std::span<const formats::GameFiles::Entry> entries = files.get_entries();
 	std::atomic<std::size_t> next = 0;
 	std::atomic<std::size_t> failure_count = 0;
-	std::atomic<uint64_t> byte_size = 0;
 	std::mutex output;
 	const auto work = [&]
 	{
@@ -151,9 +161,7 @@ std::size_t verify(const formats::GameFiles& files)
 		{
 			try
 			{
-				const std::vector<std::byte> data = files.read(entries[i]);
-				byte_size += data.size();
-				parse(to_lower(entries[i].name), data);
+				check(entries[i]);
 			}
 			catch (const std::exception& e)
 			{
@@ -168,7 +176,47 @@ std::size_t verify(const formats::GameFiles& files)
 		std::vector<std::jthread> threads;
 		for (unsigned int i = 0; i < std::max(std::thread::hardware_concurrency() / 2, 1u); i++) threads.emplace_back(work);
 	}
-	std::println("{} files, {} bytes unpacked, {} failures", entries.size(), byte_size.load(), failure_count.load());
+	return failure_count;
+}
+
+std::size_t verify(const formats::GameFiles& files)
+{
+	std::atomic<uint64_t> byte_size = 0;
+	const std::size_t failure_count = check_files(files, [&](const formats::GameFiles::Entry& entry)
+	{
+		const std::vector<std::byte> data = files.read(entry);
+		byte_size += data.size();
+		parse(to_lower(entry.name), data);
+	});
+	std::println("{} files, {} bytes unpacked, {} failures", files.get_entries().size(), byte_size.load(), failure_count);
+	return failure_count;
+}
+
+std::size_t verify_models(const formats::GameFiles& files)
+{
+	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
+	std::atomic<std::size_t> model_count = 0;
+	std::atomic<std::size_t> mesh_count = 0;
+	std::atomic<std::size_t> untextured_count = 0;
+	std::atomic<std::size_t> animation_count = 0;
+	const std::size_t failure_count = check_files(files, [&](const formats::GameFiles::Entry& entry)
+	{
+		const std::string name = to_lower(entry.name);
+		const bool is_model = name.ends_with(".cat") || name.ends_with(".item") || name.ends_with(".kf") || (name.ends_with(".nif") && !name.starts_with("win32/textures/"));
+		if (!is_model) return;
+		model::TextureCache textures(files);
+		const model::AnimatedModel loaded = model::load_model(files, catalog, entry.name, textures);
+		model_count++;
+		mesh_count += loaded.model.meshes.size();
+		untextured_count += std::size_t(std::ranges::count_if(loaded.model.meshes, [](const model::Mesh& mesh) { return !mesh.material.color; }));
+		animation_count += loaded.animations.size();
+		std::vector<model::Pose> poses = loaded.model.get_poses();
+		for (const model::Animation& animation : loaded.animations) animation.apply(animation.get_duration() / 2.0f, animation.find_nodes(loaded.model), poses);
+		const model::Bounds bounds = model::find_bounds(loaded.model, loaded.model.place_nodes(poses));
+		const glm::vec3 size = bounds.is_empty() ? glm::vec3(0.0f) : bounds.max - bounds.min;
+		if (!std::isfinite(size.x + size.y + size.z)) throw std::runtime_error("The animated model has no valid size");
+	});
+	std::println("{} models, {} meshes ({} without a texture), {} animations, {} failures", model_count.load(), mesh_count.load(), untextured_count.load(), animation_count.load(), failure_count);
 	return failure_count;
 }
 
@@ -176,7 +224,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || (command == "verify" && count == 2);
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models") && count == 2);
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -187,7 +235,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if (verify(files) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : verify_models(files)) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

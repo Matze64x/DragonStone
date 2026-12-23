@@ -1,0 +1,178 @@
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <vector>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "formats/byte_writer.hpp"
+#include "formats/error.hpp"
+#include "formats/game_files.hpp"
+#include "formats/nif_writer.hpp"
+#include "model/animation.hpp"
+#include "model/loader.hpp"
+#include "model/model.hpp"
+#include "model/texture_cache.hpp"
+
+namespace
+{
+using Catch::Approx;
+
+const formats::GameFiles no_files({});
+
+model::Model build(const NifWriter& writer)
+{
+	model::TextureCache textures(no_files);
+	return model::build_model(formats::read_nif(writer.finish()), "test", textures);
+}
+
+// The mesh is moved by "Upper", which is 20 above "Lower". Each vertex belongs to both by a half.
+NifWriter make_skinned_model()
+{
+	NifWriter writer;
+	writer.add_node("Scene Root", {1, 3});
+	writer.add_node("Lower", {2});
+	writer.add_node("Upper", {}, {0.0f, 0.0f, 20.0f});
+	const uint32_t data = 4;
+	writer.add_mesh("Skin", data, 5, {});
+	writer.add_square_data();
+	std::vector<std::byte> skin;
+	append_u32(skin, 6);
+	append_u32(skin, nothing);
+	append_u32(skin, 0);
+	append_u32(skin, 2);
+	append_u32(skin, 1);
+	append_u32(skin, 2);
+	writer.add("NiSkinInstance", skin);
+	std::vector<std::byte> skin_data;
+	append_identity(skin_data);
+	append_u32(skin_data, 2);
+	append_u8(skin_data, 1);
+	for (const float height : {0.0f, -20.0f})
+	{
+		append_floats(skin_data, {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, height, 1.0f});
+		append_floats(skin_data, {0.0f, 0.0f, 0.0f, 0.0f});
+		append_u16(skin_data, 0);
+		append_floats(skin_data, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+		append_u16(skin_data, 4);
+		for (std::size_t i = 0; i < 4; i++)
+		{
+			append_u16(skin_data, i);
+			// they don't have to add up to 1 in the file
+			append_floats(skin_data, {0.25f});
+		}
+	}
+	writer.add("NiSkinData", skin_data);
+	return writer;
+}
+} // namespace
+
+TEST_CASE("nodes are placed relative to their parents")
+{
+	model::Model model;
+	model.nodes = {{.name = "a", .parent = std::nullopt, .pose = {.translation = {1.0f, 2.0f, 3.0f}, .rotation = glm::angleAxis(std::numbers::pi_v<float> / 2.0f, glm::vec3(0.0f, 0.0f, 1.0f)), .scale = 2.0f}}, {.name = "b", .parent = 0, .pose = {.translation = {5.0f, 0.0f, 0.0f}}}};
+	const std::vector<glm::mat4> places = model.place_nodes(model.get_poses());
+	// a quarter turn takes the first axis to the second one
+	CHECK(places[1][3].x == Approx(1.0f).margin(1e-4));
+	CHECK(places[1][3].y == Approx(12.0f));
+	CHECK(places[1][3].z == Approx(3.0f));
+	CHECK(model.find_node("b") == 1);
+	CHECK_FALSE(model.find_node("c"));
+}
+
+TEST_CASE("a model is built from a file without what is hidden")
+{
+	NifWriter writer;
+	writer.add_node("Scene Root", {1, 2});
+	writer.add_node("Place", {3}, {0.0f, 0.0f, 100.0f});
+	writer.add_node("Hidden", {5}, {0.0f, 0.0f, 0.0f}, 1);
+	writer.add_mesh("Square", 4, nothing, {});
+	writer.add_square_data();
+	writer.add_mesh("Unseen", 4, nothing, {});
+	const model::Model model = build(writer);
+	REQUIRE(model.meshes.size() == 1);
+	const model::Mesh& mesh = model.meshes[0];
+	CHECK(mesh.name == "Square");
+	CHECK(mesh.indices == std::vector<uint32_t>{0, 1, 2, 0, 2, 3});
+	// the bitangent is the other way round than the cross product of normal and tangent
+	CHECK(mesh.vertices[0].tangent == glm::vec4(1.0f, 0.0f, 0.0f, -1.0f));
+	const model::Bounds bounds = model::find_bounds(model, model.place_nodes(model.get_poses()));
+	CHECK(bounds.min == glm::vec3(0.0f, 0.0f, 100.0f));
+	CHECK(bounds.max == glm::vec3(10.0f, 10.0f, 100.0f));
+}
+
+TEST_CASE("bones move the vertices of a mesh together")
+{
+	const model::Model model = build(make_skinned_model());
+	REQUIRE(model.meshes.size() == 1);
+	REQUIRE(model.meshes[0].skinning.size() == 4);
+	CHECK(model.meshes[0].skinning[0].weights[0] == Approx(0.5f));
+	std::vector<model::Pose> poses = model.get_poses();
+	// as it was made
+	CHECK(model::find_bounds(model, model.place_nodes(poses)).max.z == Approx(0.0f).margin(1e-4));
+	poses[*model.find_node("Upper")].translation.z = 30.0f;
+	CHECK(model::find_bounds(model, model.place_nodes(poses)).max.z == Approx(5.0f));
+	poses[*model.find_node("Lower")].translation.z = 10.0f;
+	CHECK(model::find_bounds(model, model.place_nodes(poses)).max.z == Approx(15.0f));
+}
+
+TEST_CASE("a node within itself is rejected or left out")
+{
+	NifWriter writer;
+	writer.add_node("Scene Root", {1});
+	writer.add_node("Loop", {0});
+	CHECK(build(writer).nodes.size() == 2);
+}
+
+TEST_CASE("an animation follows its curve from the first to the last point")
+{
+	NifWriter writer;
+	const uint32_t spline = writer.add_spline({-32767, -32767, 0, 32767, 32767}, 2.0f);
+	writer.add_sequence("Walk", {{"Node", spline}, {"Missing", spline}}, 2.0f);
+	const std::vector<model::Animation> animations = model::read_animations(formats::read_nif(writer.finish()));
+	REQUIRE(animations.size() == 1);
+	const model::Animation& animation = animations[0];
+	CHECK(animation.get_name() == "Walk");
+	CHECK(animation.get_duration() == 2.0f);
+	CHECK_FALSE(animation.is_repeated());
+
+	model::Model model;
+	model.nodes = {{.name = "Other", .parent = std::nullopt, .pose = {}}, {.name = "Node", .parent = 0, .pose = {}}};
+	const std::vector<std::optional<uint32_t>> nodes = animation.find_nodes(model);
+	CHECK(nodes == std::vector<std::optional<uint32_t>>{1, std::nullopt});
+	const auto get_place = [&](float seconds)
+	{
+		std::vector<model::Pose> poses = model.get_poses();
+		animation.apply(seconds, nodes, poses);
+		CHECK(poses[0].translation == glm::vec3(0.0f));
+		return poses[1].translation.x;
+	};
+	CHECK(get_place(0.0f) == Approx(0.0f).margin(1e-3));
+	CHECK(get_place(1.0f) == Approx(50.0f));
+	CHECK(get_place(2.0f) == Approx(100.0f));
+	// it stays at its end
+	CHECK(get_place(5.0f) == Approx(100.0f));
+	float last = -1.0f;
+	for (int i = 0; i <= 20; i++)
+	{
+		const float place = get_place(float(i) * 0.1f);
+		CHECK(place > last);
+		last = place;
+	}
+}
+
+TEST_CASE("an animation whose curve has too few points is rejected")
+{
+	NifWriter writer;
+	const uint32_t spline = writer.add_spline({0, 0, 0}, 1.0f);
+	writer.add_sequence("Walk", {{"Node", spline}}, 1.0f);
+	const formats::NifFile file = formats::read_nif(writer.finish());
+	CHECK_THROWS_AS(model::read_animations(file), formats::FormatError);
+}
+
+TEST_CASE("textures have the name of the game's file")
+{
+	CHECK(model::TextureCache::to_file_name("C:\\Art\\Prp_Anvil_A_DM.tga") == "win32/textures/prp_anvil_a_dm.nif");
+	CHECK(model::TextureCache::to_file_name("plain") == "win32/textures/plain.nif");
+}

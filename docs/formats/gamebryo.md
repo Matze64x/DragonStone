@@ -7,7 +7,7 @@ characters.
 | Part | Contents |
 |---|---|
 | Start | the text `Gamebryo File Format, Version 20.3.0.9` and a line feed |
-| Header | version 0x14030009, a byte 1 (little-endian), user version (0 to 0x30000, without influence), count of the blocks |
+| Header | version 0x14030009, a byte 1 (little-endian), user version (0 to 0x30000; from 0x20000 on, some blocks have more fields), count of the blocks |
 | Types | 16 bit count, then the names of the block types that occur as strings |
 | | for each block the 16 bit index of its type (the highest bit is a mark), then for each block its byte size |
 | Strings | count, length of the longest one, the strings; blocks refer to them by index |

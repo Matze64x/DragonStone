@@ -1,6 +1,7 @@
 #include "formats/byte_reader.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <format>
 
 #include "formats/error.hpp"
@@ -29,6 +30,11 @@ uint16_t ByteReader::read_u16()
 uint32_t ByteReader::read_u32()
 {
 	return read_integer<uint32_t>();
+}
+
+float ByteReader::read_f32()
+{
+	return std::bit_cast<float>(read_u32());
 }
 
 std::span<const std::byte> ByteReader::read_bytes(std::size_t count)

@@ -1,0 +1,34 @@
+# Models, textures and animations
+
+Files with the endings `.nif`, `.kf`, `.item`, `.cat` and `.dialog` are Gamebryo files (see gamebryo.md). NifTools' `nif.xml` describes the fields of
+the block types, Larian's changes included; the parser is `src/formats/nif.cpp`. This is what else one has to know.
+
+- Lengths are in centimeters, the third axis points up. Matrices are stored row by row and multiplied with a column. Quaternions start with w.
+- `.item` files have a `CStreamableAssetData` as their root, which refers to the actual one.
+- Some directions of vertices (normals and the like) aren't numbers.
+- An object is hidden if the lowest bit of its flags is set.
+
+## Textures
+
+`Win32/Textures/<name>.nif` are files with a single block of pixels, compressed as BC1, BC2 or BC3, with either one level or all of them. Models
+name them with other directories and the ending `.tga` or `.dds`.
+
+`..._DM` is the color, `..._NM` the normals, `..._SM` what is reflected, `..._GM` the glow. A normal's first number is in alpha and its second one in
+green. The models within `.cat` files only refer to the color and the glow; the others have to be found by their names.
+
+## Characters
+
+`Win32/Characters/Templates/*.cat` are complete characters. The root's parts are:
+
+- the meshes, each with nodes that only stand for the bones of the skeleton with the same names
+- the name of a KFM file, which tells the skeleton and the animations (kfm.md)
+- the skeleton and the animations themselves, but only of kinds that aren't used by many characters
+
+Parts such as weapons have no bones. What carries them is in the catalog (character_catalog.md). Meshes exist in several levels of detail; a text of
+the artists' tool tells which one a mesh is for: `NiBoneLOD#Skin#1#1#` is for the levels 1 to 1, and 0 is the finest.
+
+## Animations
+
+A `NiControllerSequence` has a track for each node, found by its name. Most tracks are B-splines of the third degree through packed control
+points: a number of 16 bits, divided by 32767, times half the range, plus the offset. The knots are evenly spaced, and the curve begins at the first
+point and ends at the last one. A curve that starts at the point 65535 doesn't exist, and neither do values of -3.4e38; then the node keeps its own.

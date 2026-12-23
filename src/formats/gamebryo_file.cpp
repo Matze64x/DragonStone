@@ -27,14 +27,13 @@ GamebryoFile read_gamebryo_file(std::span<const std::byte> data)
 	reader.read_characters(file_start.size());
 	if (reader.read_u32() != file_version) throw FormatError("The file contradicts itself about its version");
 	if (reader.read_u8() != 1) throw FormatError("The file is not little-endian");
-	// the version of the program that wrote it, which has no influence on the format
-	reader.read_u32();
+	GamebryoFile file;
+	file.user_version = reader.read_u32();
 	// each has a type and a size
 	const uint32_t block_count = reader.read_count(sizeof(uint16_t) + sizeof(uint32_t));
 
 	std::vector<std::string_view> types(reader.read_u16());
 	for (std::string_view& type : types) type = reader.read_string();
-	GamebryoFile file;
 	file.blocks.resize(block_count);
 	for (GamebryoFile::Block& block : file.blocks)
 	{

@@ -18,6 +18,8 @@ struct GamebryoFile
 		std::span<const std::byte> data;
 	};
 
+	// some of the blocks depend on it
+	uint32_t user_version = 0;
 	std::vector<Block> blocks;
 	// blocks refer to these by index
 	std::vector<std::string_view> strings;

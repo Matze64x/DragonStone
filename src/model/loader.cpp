@@ -1,0 +1,392 @@
+#include "model/loader.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <format>
+#include <iterator>
+#include <optional>
+#include <stdexcept>
+#include <unordered_map>
+#include <utility>
+
+#include <glm/gtc/type_ptr.hpp>
+
+#include "formats/error.hpp"
+#include "formats/kfm.hpp"
+
+namespace model
+{
+namespace
+{
+constexpr std::string_view character_directory = "Win32/Characters/";
+constexpr std::string_view catalog_file = "Win32/Characters/MdlManBinary.nif";
+// deeper than any of the game's files; a node that contains itself would go on forever
+constexpr int max_depth = 200;
+
+std::string to_lower(std::string_view text)
+{
+	std::string lower(text);
+	for (char& c : lower)
+	{
+		if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+	}
+	return lower;
+}
+
+Pose to_pose(const formats::NifTransform& transform)
+{
+	// glm has the columns of a matrix one after another
+	const glm::mat3 rotation = glm::transpose(glm::make_mat3(transform.rotation.data()));
+	return {.translation = glm::make_vec3(transform.translation.data()), .rotation = glm::normalize(glm::quat_cast(rotation)), .scale = transform.scale};
+}
+
+// Which level of detail a part of a character belongs to, 0 is the finest. The artists' tool has left it in a text: "NiBoneLOD#Skin#1#1#" is for
+// the levels 1 to 1.
+int find_detail_level(const formats::NifFile& file, const formats::NifMesh& mesh)
+{
+	constexpr std::string_view mark = "NiBoneLOD#Skin#";
+	for (const uint32_t index : mesh.extra_data)
+	{
+		const formats::NifExtraData* const data = file.find<formats::NifExtraData>(index);
+		const std::string* const text = data ? std::get_if<std::string>(&data->value) : nullptr;
+		if (!text) continue;
+		const std::size_t start = text->find(mark);
+		if (start == std::string::npos) continue;
+		int level = 0;
+		std::from_chars(text->data() + start + mark.size(), text->data() + text->size(), level);
+		return level;
+	}
+	return 0;
+}
+
+// Adds what is in files to a model, one file after another. Nodes with the name of one that is there already are the same one, unless what is
+// added is carried by a node.
+class Builder
+{
+public:
+	Builder(Model& model, TextureCache& textures) : model(model), textures(textures) {}
+
+	void add(const formats::NifFile& new_file, std::string_view new_file_name, uint32_t root, std::optional<uint32_t> new_carrier = std::nullopt)
+	{
+		carrier = new_carrier;
+		file = &new_file;
+		file_name = new_file_name;
+		nodes.clear();
+		pending_skins.clear();
+		add_object(root, carrier, {}, 0);
+		// bones may come after the mesh
+		for (const auto& [mesh, skin] : pending_skins) connect(model.meshes[mesh], *skin);
+	}
+
+private:
+	// the properties that count for an object: its own, then those of what it is in
+	using Properties = std::vector<uint32_t>;
+
+	Model& model;
+	TextureCache& textures;
+	const formats::NifFile* file = nullptr;
+	std::string_view file_name;
+	std::optional<uint32_t> carrier;
+	// from the file's blocks to the model's nodes
+	std::unordered_map<uint32_t, uint32_t> nodes;
+	std::vector<std::pair<std::size_t, const formats::NifSkin*>> pending_skins;
+
+	void add_object(uint32_t index, std::optional<uint32_t> parent, const Properties& inherited, int depth)
+	{
+		if (depth > max_depth) throw formats::FormatError("The model has a node within itself");
+		const auto collect_properties = [&](const formats::NifPlaced& object)
+		{
+			Properties properties = object.properties;
+			properties.insert(properties.end(), inherited.begin(), inherited.end());
+			return properties;
+		};
+		if (const formats::NifNode* const node = file->find<formats::NifNode>(index))
+		{
+			if (node->is_hidden() || nodes.contains(index)) return;
+			const uint32_t added = add_node(*node, parent);
+			nodes.emplace(index, added);
+			const Properties properties = collect_properties(*node);
+			for (const uint32_t child : node->children)
+			{
+				if (child == formats::no_block) continue;
+				add_object(child, added, properties, depth + 1);
+				// the first one is the finest
+				if (node->kind == formats::NifNode::Kind::Lod) break;
+			}
+		}
+		else if (const formats::NifMesh* const mesh = file->find<formats::NifMesh>(index))
+		{
+			if (!mesh->is_hidden() && find_detail_level(*file, *mesh) == 0) add_mesh(*mesh, parent, collect_properties(*mesh));
+		}
+	}
+
+	uint32_t add_node(const formats::NifPlaced& object, std::optional<uint32_t> parent)
+	{
+		if (!object.name.empty() && !carrier)
+		{
+			// only what earlier files have added
+			const std::optional<uint32_t> existing = model.find_node(object.name);
+			const bool is_from_this_file = existing && std::ranges::any_of(nodes, [&](const auto& node) { return node.second == *existing; });
+			if (existing && !is_from_this_file) return *existing;
+		}
+		model.nodes.push_back({.name = object.name, .parent = parent, .pose = to_pose(object.transform)});
+		return uint32_t(model.nodes.size() - 1);
+	}
+
+	void add_mesh(const formats::NifMesh& source, std::optional<uint32_t> parent, const Properties& properties)
+	{
+		const formats::NifMeshData* const data = file->find<formats::NifMeshData>(source.data);
+		if (!data || data->positions.empty() || data->triangles.empty()) return;
+		Mesh mesh{.name = source.name, .node = 0, .vertices = std::vector<Vertex>(data->positions.size()), .skinning = {}, .bones = {}, .indices = {}, .material = read_material(properties)};
+		for (std::size_t i = 0; i < mesh.vertices.size(); i++)
+		{
+			Vertex& vertex = mesh.vertices[i];
+			vertex.position = glm::make_vec3(data->positions[i].data());
+			vertex.normal = data->normals.empty() ? glm::vec3(0.0f) : glm::make_vec3(data->normals[i].data());
+			vertex.uv = data->uv_sets.empty() ? glm::vec2(0.0f) : glm::make_vec2(data->uv_sets[0][i].data());
+			vertex.color = data->colors.empty() ? glm::vec4(1.0f) : glm::make_vec4(data->colors[i].data());
+			vertex.tangent = glm::vec4(0.0f);
+			if (!data->tangents.empty())
+			{
+				const glm::vec3 tangent = glm::make_vec3(data->tangents[i].data());
+				const glm::vec3 bitangent = glm::make_vec3(data->bitangents[i].data());
+				vertex.tangent = glm::vec4(tangent, glm::dot(glm::cross(vertex.normal, tangent), bitangent) < 0.0f ? -1.0f : 1.0f);
+			}
+		}
+		mesh.indices.reserve(data->triangles.size() * 3);
+		for (const std::array<uint16_t, 3>& triangle : data->triangles) mesh.indices.insert(mesh.indices.end(), triangle.begin(), triangle.end());
+		const formats::NifSkin* const skin = file->find<formats::NifSkin>(source.skin);
+		if (skin) pending_skins.emplace_back(model.meshes.size(), skin);
+		// its own place is like that of a node
+		else mesh.node = add_node(source, parent);
+		model.meshes.push_back(std::move(mesh));
+	}
+
+	void connect(Mesh& mesh, const formats::NifSkin& skin) const
+	{
+		const formats::NifSkinData* const data = file->find<formats::NifSkinData>(skin.data);
+		if (!data || data->bones.size() != skin.bones.size() || data->bones.empty()) throw formats::FormatError(std::format("The mesh \"{}\" has no valid bones", mesh.name));
+		std::vector<std::vector<std::pair<float, uint16_t>>> influences(mesh.vertices.size());
+		for (std::size_t i = 0; i < data->bones.size(); i++)
+		{
+			const auto node = nodes.find(skin.bones[i]);
+			if (node == nodes.end()) throw formats::FormatError(std::format("A bone of the mesh \"{}\" isn't a part of the model", mesh.name));
+			mesh.bones.push_back({.node = node->second, .from_mesh = to_matrix(to_pose(data->bones[i].transform))});
+			for (const formats::NifSkinData::Weight& weight : data->bones[i].weights)
+			{
+				if (weight.vertex >= influences.size()) throw formats::FormatError(std::format("A bone of the mesh \"{}\" moves a vertex that doesn't exist", mesh.name));
+				if (weight.weight > 0.0f) influences[weight.vertex].emplace_back(weight.weight, uint16_t(i));
+			}
+		}
+		mesh.skinning.resize(mesh.vertices.size());
+		for (std::size_t i = 0; i < influences.size(); i++)
+		{
+			// the strongest ones
+			std::vector<std::pair<float, uint16_t>>& vertex = influences[i];
+			std::ranges::sort(vertex, std::greater());
+			vertex.resize(std::min(vertex.size(), weights_per_vertex));
+			float sum = 0.0f;
+			for (const auto& [weight, bone] : vertex) sum += weight;
+			Skinning& skinning = mesh.skinning[i];
+			if (sum <= 0.0f || !std::isfinite(sum)) skinning.weights[0] = 1.0f;
+			else
+			{
+				for (std::size_t j = 0; j < vertex.size(); j++)
+				{
+					skinning.weights[j] = vertex[j].first / sum;
+					skinning.bones[j] = vertex[j].second;
+				}
+			}
+		}
+	}
+
+	std::optional<Texture> load_texture(const std::optional<formats::NifTexturing::Map>& map)
+	{
+		if (!map) return std::nullopt;
+		const formats::NifTexture* const source = file->find<formats::NifTexture>(map->texture);
+		if (!source) return std::nullopt;
+		Texture texture{.name = {}, .pixels = nullptr, .repeats_u = !map->clamps_u(), .repeats_v = !map->clamps_v()};
+		if (source->file_name.empty())
+		{
+			const formats::NifPixels* const pixels = file->find<formats::NifPixels>(source->pixels);
+			if (!pixels) return std::nullopt;
+			texture.name = std::format("{}#{}", file_name, source->pixels);
+			texture.pixels = std::make_shared<const formats::NifPixels>(*pixels);
+			return texture;
+		}
+		texture.name = TextureCache::to_file_name(source->file_name);
+		texture.pixels = textures.load(texture.name);
+		return texture.pixels ? std::optional(std::move(texture)) : std::nullopt;
+	}
+
+	// The files of characters only have the name of the color texture (..._DM). The others are named alike.
+	std::optional<Texture> load_related_texture(const std::optional<Texture>& color, std::string_view ending)
+	{
+		constexpr std::string_view color_ending = "_dm.nif";
+		if (!color || !color->name.ends_with(color_ending)) return std::nullopt;
+		Texture texture = *color;
+		texture.name.replace(texture.name.size() - color_ending.size(), color_ending.size(), std::format("_{}.nif", ending));
+		texture.pixels = textures.load(texture.name);
+		return texture.pixels ? std::optional(std::move(texture)) : std::nullopt;
+	}
+
+	Material read_material(const Properties& properties)
+	{
+		Material material;
+		const auto find_property = [&]<class T>() -> const T*
+		{
+			for (const uint32_t index : properties)
+			{
+				if (const T* const property = file->find<T>(index)) return property;
+			}
+			return nullptr;
+		};
+		if (const auto* const texturing = find_property.template operator()<formats::NifTexturing>())
+		{
+			material.color = load_texture(texturing->base);
+			material.normal = load_texture(texturing->normal);
+			material.specular = load_texture(texturing->gloss);
+			material.glow = load_texture(texturing->glow);
+			if (texturing->normal && !material.normal) material.normal = load_related_texture(material.color, "nm");
+			if (texturing->gloss && !material.specular) material.specular = load_related_texture(material.color, "sm");
+		}
+		if (const auto* const colors = find_property.template operator()<formats::NifMaterial>())
+		{
+			material.specular_color = glm::make_vec3(colors->specular.data());
+			material.emission = glm::make_vec3(colors->emissive.data());
+			material.glossiness = colors->glossiness;
+			material.opacity = colors->alpha;
+		}
+		const auto* const specular = find_property.template operator()<formats::NifSpecular>();
+		if (!specular || !specular->is_enabled) material.specular_color = glm::vec3(0.0f);
+		if (const auto* const alpha = find_property.template operator()<formats::NifAlpha>())
+		{
+			if (alpha->is_blended()) material.blend = alpha->is_additive() ? Material::Blend::Additive : Material::Blend::Alpha;
+			if (alpha->is_tested()) material.alpha_threshold = float(alpha->threshold) / 255.0f;
+		}
+		if (const auto* const stencil = find_property.template operator()<formats::NifStencil>()) material.is_two_sided = stencil->is_two_sided();
+		if (const auto* const depth = find_property.template operator()<formats::NifDepth>()) material.writes_depth = depth->is_written();
+		return material;
+	}
+};
+
+// a path relative to another file, like those in KFM files
+std::string resolve_path(std::string_view file_name, std::string_view relative)
+{
+	std::string path(file_name.substr(0, file_name.find_last_of("/\\") + 1));
+	while (relative.starts_with(".\\") || relative.starts_with("./")) relative.remove_prefix(2);
+	return path + std::string(relative);
+}
+
+formats::NifFile read_file(const formats::GameFiles& files, std::string_view name)
+{
+	const formats::GameFiles::Entry* const entry = files.find(name);
+	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
+	return formats::read_nif(files.read(*entry));
+}
+
+void append_animations(std::vector<Animation>& animations, std::vector<Animation> more)
+{
+	animations.insert(animations.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+}
+
+// the name of a file without directories and ending
+std::string_view get_stem(std::string_view name)
+{
+	name.remove_prefix(name.find_last_of("/\\") + 1);
+	return name.substr(0, name.rfind('.'));
+}
+
+// the nodes that carry a part of a character; none if it moves with its own bones
+std::vector<uint32_t> find_carriers(const Model& model, const formats::CharacterCatalog& catalog, std::string_view character_name, std::string_view mesh_name)
+{
+	std::vector<uint32_t> carriers;
+	const formats::CharacterCatalog::Template* const character = catalog.find_template(get_stem(character_name));
+	if (!character) return carriers;
+	for (const formats::CharacterCatalog::Template::Part& part : character->parts)
+	{
+		if (to_lower(part.mesh) != to_lower(get_stem(mesh_name))) continue;
+		for (const formats::CharacterCatalog::Slot& slot : catalog.prototypes[character->prototype].slots)
+		{
+			if (slot.name != part.slot || slot.bone.empty()) continue;
+			if (const std::optional<uint32_t> bone = model.find_node(slot.bone)) carriers.push_back(*bone);
+		}
+	}
+	return carriers;
+}
+
+AnimatedModel load_character(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, const formats::NifFile& file, const formats::NifTemplate& character, std::string_view name, TextureCache& textures)
+{
+	AnimatedModel result;
+	Builder builder(result.model, textures);
+	bool has_skeleton = false;
+	for (const uint32_t part : character.parts)
+	{
+		const formats::NifTemplateSkeleton* const skeleton = file.find<formats::NifTemplateSkeleton>(part);
+		if (!skeleton) continue;
+		builder.add(file, name, skeleton->root);
+		has_skeleton = true;
+	}
+	// kinds of characters that many have in common keep their skeleton and animations in files of their own
+	for (const uint32_t part : character.parts)
+	{
+		const formats::NifTemplateActor* const actor = file.find<formats::NifTemplateActor>(part);
+		if (!actor || has_skeleton) continue;
+		const std::string actor_name = std::string(character_directory) + actor->name;
+		const formats::GameFiles::Entry* const entry = files.find(actor_name);
+		if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", actor_name));
+		const formats::KfmFile kfm = formats::read_kfm(files.read(*entry));
+		const std::string skeleton_name = resolve_path(actor_name, kfm.skeleton_file);
+		const formats::NifFile skeleton = read_file(files, skeleton_name);
+		for (const uint32_t root : skeleton.roots) builder.add(skeleton, skeleton_name, root);
+		std::vector<std::string> animation_files;
+		for (const formats::KfmFile::Animation& animation : kfm.animations)
+		{
+			if (!std::ranges::contains(animation_files, to_lower(animation.file))) animation_files.push_back(to_lower(animation.file));
+		}
+		for (const std::string& animation_file : animation_files) append_animations(result.animations, read_animations(read_file(files, resolve_path(actor_name, animation_file))));
+	}
+	for (const uint32_t part : character.parts)
+	{
+		const formats::NifTemplateMesh* const mesh = file.find<formats::NifTemplateMesh>(part);
+		if (!mesh) continue;
+		const std::vector<uint32_t> carriers = find_carriers(result.model, catalog, name, mesh->name);
+		if (carriers.empty()) builder.add(file, name, mesh->root);
+		for (const uint32_t carrier : carriers) builder.add(file, name, mesh->root, carrier);
+	}
+	append_animations(result.animations, read_animations(file));
+	return result;
+}
+} // namespace
+
+formats::CharacterCatalog load_character_catalog(const formats::GameFiles& files)
+{
+	const formats::GameFiles::Entry* const entry = files.find(catalog_file);
+	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", catalog_file));
+	return formats::read_character_catalog(files.read(*entry));
+}
+
+Model build_model(const formats::NifFile& file, std::string_view name, TextureCache& textures)
+{
+	Model model;
+	Builder builder(model, textures);
+	for (const uint32_t root : file.roots)
+	{
+		const formats::NifAsset* const asset = file.find<formats::NifAsset>(root);
+		builder.add(file, name, asset ? asset->root : root);
+	}
+	return model;
+}
+
+AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
+{
+	const formats::NifFile file = read_file(files, name);
+	const std::string key = to_lower(name);
+	for (const uint32_t root : file.roots)
+	{
+		if (const formats::NifTemplate* const character = file.find<formats::NifTemplate>(root)) return load_character(files, catalog, file, *character, key, textures);
+	}
+	return {.model = build_model(file, key, textures), .animations = read_animations(file)};
+}
+} // namespace model

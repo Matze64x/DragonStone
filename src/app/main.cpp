@@ -20,8 +20,10 @@
 #include "app/console.hpp"
 #include "app/input_script.hpp"
 #include "app/installation.hpp"
+#include "app/model_viewer.hpp"
 #include "app/options.hpp"
 #include "app/product.hpp"
+#include "formats/game_files.hpp"
 #include "render/renderer.hpp"
 #include "vkte_window/event_handler.hpp"
 
@@ -94,7 +96,7 @@ std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
 class Shell
 {
 public:
-	Shell(const app::Options& options, render::Renderer& renderer, const std::filesystem::path& game_directory) : options(options), renderer(renderer), gpu_name(renderer.get_gpu_name()), game_directory(game_directory.string())
+	Shell(const app::Options& options, render::Renderer& renderer, app::ModelViewer& viewer) : options(options), renderer(renderer), viewer(viewer), gpu_name(renderer.get_gpu_name())
 	{
 		if (options.input_path) input_script.emplace(*options.input_path);
 	}
@@ -114,10 +116,13 @@ public:
 			event_handler.dispatch_event(event);
 		}
 		if (event_handler.was_key_pressed(vkte::Key::F1)) show_debug_ui = !show_debug_ui;
+		const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
+		viewer.update(event_handler, std::chrono::duration<float>(time - last_time).count());
+		last_time = time;
 
 		if (options.screenshot_path && drawn_frames + 1 == *options.frame_limit) renderer.request_screenshot(*options.screenshot_path);
 		// a minimized window has no size to draw into
-		if (!is_minimized && renderer.draw_frame([&] { draw_debug_ui(); }, show_debug_ui)) drawn_frames++;
+		if (!is_minimized && renderer.draw_frame(viewer.get_view(renderer.get_resolution()), [&] { draw_debug_ui(); }, show_debug_ui)) drawn_frames++;
 		// nothing paces the loop while nothing is drawn
 		else std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		return !options.frame_limit || drawn_frames < *options.frame_limit;
@@ -126,14 +131,15 @@ public:
 private:
 	const app::Options& options;
 	render::Renderer& renderer;
+	app::ModelViewer& viewer;
 	std::string gpu_name;
-	std::string game_directory;
 	// needs the renderer's UI, which gets the events first
 	vkte::EventHandler event_handler;
 	std::optional<app::InputScript> input_script;
 	bool show_debug_ui = true;
 	bool is_minimized = false;
 	uint32_t drawn_frames = 0;
+	std::chrono::steady_clock::time_point last_time = std::chrono::steady_clock::now();
 
 	void draw_debug_ui()
 	{
@@ -141,7 +147,7 @@ private:
 		ImGui::SetWindowSize(ImVec2(0.0f, 0.0f)); // fits the contents
 		ImGui::Text("%s", gpu_name.c_str());
 		ImGui::Text("%u x %u, %.1f fps", resolution.width, resolution.height, double(ImGui::GetIO().Framerate));
-		ImGui::Text("%s", game_directory.c_str());
+		viewer.draw_debug_ui();
 		ImGui::Text("F1 hides this window");
 	}
 };
@@ -152,8 +158,10 @@ void run(const app::Options& options)
 	if (options.input_path) app::InputScript::prepare();
 	const std::filesystem::path game_directory = get_game_directory(options);
 	spdlog::info("The game is in {}", game_directory.string());
+	const formats::GameFiles files(formats::find_archives(game_directory));
 	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
-	Shell shell(options, *renderer, game_directory);
+	app::ModelViewer viewer(files, *renderer, options.model_name, options.animation_name, options.animation_time);
+	Shell shell(options, *renderer, viewer);
 	while (shell.show()) {}
 }
 } // namespace

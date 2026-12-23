@@ -6,10 +6,14 @@ add_executable(engine
 	installation.cpp
 	installation.hpp
 	main.cpp
+	model_viewer.cpp
+	model_viewer.hpp
 	options.cpp
 	options.hpp
+	orbit_camera.cpp
+	orbit_camera.hpp
 )
-target_link_libraries(engine PRIVATE render engine_options)
+target_link_libraries(engine PRIVATE formats model render engine_options)
 set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")
 configure_file(product.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/app/product.hpp" @ONLY)
 target_include_directories(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")

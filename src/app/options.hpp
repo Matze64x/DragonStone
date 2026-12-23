@@ -16,6 +16,11 @@ struct Options
 	std::string gpu_name;
 	// where the game is installed
 	std::optional<std::string> game_directory;
+	// what the model viewer starts with: a part of the name of a model and of one of its animations
+	std::string model_name;
+	std::string animation_name;
+	// the animation stays at this time, in seconds
+	std::optional<float> animation_time;
 	// for saved games, settings and the log, instead of the usual one
 	std::optional<std::string> user_directory;
 	// input that is given automatically, see InputScript

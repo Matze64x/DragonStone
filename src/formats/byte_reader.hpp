@@ -16,6 +16,7 @@ public:
 	uint8_t read_u8();
 	uint16_t read_u16();
 	uint32_t read_u32();
+	float read_f32();
 	std::span<const std::byte> read_bytes(std::size_t count);
 	// of the reader's data, like the following
 	std::string_view read_characters(std::size_t count);

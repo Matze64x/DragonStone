@@ -1,0 +1,15 @@
+# The catalog of characters
+
+`Win32/Characters/MdlManBinary.nif` is a Gamebryo file with block types of Larian's own. All fields are numbers of 32 bits, unless told otherwise.
+"String" is an index among the file's strings, or -1.
+
+- `CModelPrototype`, a kind of character: name (string), skeleton (string), 0, a block with properties; count of levels of detail, for each its number
+  and two distances; count of slots and their hashes; count of slots, for each its hash and its name (string); count of animation files and their
+  blocks; count of slots, for each its hash and its `CSlot`.
+- `CSlot`, a place for a mesh: name (string), the bone that carries the mesh (string, -1 if the mesh has its own bones), hash of the name, count of kinds
+  of meshes and their hashes, count of meshes and their `CMesh`.
+- `CModelTemplate`, a certain character: name (string), 0, its `CModelPrototype`, a block with properties; count of parts, for each the name of the slot
+  and of the mesh; then properties by name. These names are stored in place: a length that includes a zero at the end, then the characters.
+
+The names of meshes are those of their files without directory and ending. The other types aren't read yet. The hashes are of another kind than those of xml.md;
+they aren't needed.

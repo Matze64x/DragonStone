@@ -13,6 +13,7 @@ const char* const usage =
 	"  --level <name>       fly through the first of the game's levels whose name contains <name>\n"
 	"  --at <x>,<y>,<z>     from there, in meters\n"
 	"  --look <yaw>,<pitch> in this direction, in degrees\n"
+	"  --light <name>       with this light of the level, such as night\n"
 	"  --model <name>       show the first of the game's models whose name contains <name> instead\n"
 	"  --animation <name>   and its first animation whose name contains <name>\n"
 	"  --time <seconds>     at this time instead of moving\n"
@@ -27,7 +28,7 @@ const char* const usage =
 
 namespace
 {
-constexpr std::array<std::string_view, 13> options_with_value{"--game", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 14> options_with_value{"--game", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -96,6 +97,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			else if (name == "--input") options.input_path = value;
 			else if (name == "--screenshot") options.screenshot_path = value;
 			else if (name == "--level") options.level_name = value;
+			else if (name == "--light") options.lighting_name = value;
 			else if (name == "--at")
 			{
 				options.position = parse_floats<3>(value);

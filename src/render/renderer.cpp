@@ -48,12 +48,14 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 	frame_settings.color_format = engine.get_swapchain().get_color_format();
 	frame_settings.depth_format = engine.get_swapchain().get_depth_format();
 	engine.construct_components(frame_settings);
+	shadow_map.construct(engine.get_memory_manager());
 	screen_renderer.resize(engine.get_memory_manager(), engine.get_swapchain().get_extent());
 }
 
 Renderer::~Renderer()
 {
 	engine.wait_idle();
+	shadow_map.destruct(engine.get_memory_manager());
 	engine.destruct_components();
 }
 
@@ -62,7 +64,8 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 	if (resize_requested && !resize()) return false;
 
 	const FrameResources& frame = frames[engine.get_current_frame()];
-	model_renderer.prepare(engine, view);
+	shadow_map.update(view);
+	model_renderer.prepare(engine, view, shadow_map.get_cascades());
 	engine.begin_frame();
 	const std::optional<uint32_t> image_idx = acquire_image(frame);
 	if (!image_idx)
@@ -146,6 +149,16 @@ std::optional<uint32_t> Renderer::acquire_image(const FrameResources& frame)
 	}
 }
 
+void Renderer::draw_shadows(vk::CommandBuffer cb)
+{
+	for (std::size_t i = 0; i < cascade_count; i++)
+	{
+		shadow_map.begin(engine.get_memory_manager(), cb, i);
+		model_renderer.draw_shadows(engine, cb, i);
+		shadow_map.end(engine.get_memory_manager(), cb, i);
+	}
+}
+
 void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 {
 	const vkte::Swapchain& swapchain = engine.get_swapchain();
@@ -201,6 +214,8 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 {
 	const vkte::Swapchain& swapchain = engine.get_swapchain();
 	const vk::Image color_image = swapchain.get_image(image_idx);
+	// always, as the images have to be ready to be read
+	draw_shadows(cb);
 	draw_scene(cb, view);
 
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
@@ -235,7 +250,7 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	const vk::Extent2D resolution = swapchain.get_extent();
 	cb.setViewportWithCount(vk::Viewport(0.0f, 0.0f, float(resolution.width), float(resolution.height), 0.0f, 1.0f));
 	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
-	screen_renderer.draw_picture(engine, cb);
+	screen_renderer.draw_picture(engine, cb, view.environment.exposure);
 	// ImGui skips windows that are fully transparent, along with their input
 	ImGui::GetStyle().Alpha = show_debug_window ? 1.0f : 0.0f;
 	engine.get_ui().new_frame("Debug");

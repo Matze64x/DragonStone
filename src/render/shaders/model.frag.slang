@@ -14,10 +14,14 @@ float4 main(model.Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 	if (material.color.valid()) color = vkte.get_texture(material.color).Sample(input.uv);
 	color *= input.color;
 	if (color.a < material.alpha_threshold) discard;
-	const float3 normal = model.to_world(input, material.normal.valid() ? model.read_normal(material.normal, input.uv) : float3(0.0, 0.0, 1.0), is_front);
-	const float3 to_camera = normalize(environment.camera_position - input.world_position);
-	const float3 specular = material.specular.valid() ? vkte.get_texture(material.specular).Sample(input.uv).rgb * material.specular_color : float3(0.0);
-	float3 light = environment.get_light(color.rgb, specular, material.glossiness, normal, to_camera);
+	const float3 normal = model.to_world(input, material.normal.valid() ? model.read_normal(material.normal, input.uv) : float3(0.0, 0.0, 1.0), is_front || material.has_soft_normals != 0);
+	scene.Surface surface;
+	surface.position = input.world_position;
+	surface.normal = normal;
+	surface.color = color.rgb;
+	surface.specular = material.specular.valid() ? vkte.get_texture(material.specular).Sample(input.uv).rgb * material.specular_color : float3(0.0);
+	surface.glossiness = material.glossiness;
+	float3 light = environment.get_light(surface);
 	light += material.emission * color.rgb;
 	if (material.glow.valid()) light += vkte.get_texture(material.glow).Sample(input.uv).rgb;
 	return float4(environment.add_fog(light, input.world_position), color.a * material.opacity);

@@ -10,7 +10,6 @@
 
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
-#include "formats/xml_document.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
 
@@ -27,12 +26,22 @@ struct Placement
 	float max_distance = std::numeric_limits<float>::max();
 };
 
+// Small plants on a square of the ground. There are so many that they are only worth drawing close to the camera.
+struct GrassCell
+{
+	glm::vec3 center{0.0f};
+	std::vector<Placement> placements;
+};
+// from its center to a side
+constexpr float grass_cell_radius = 16.0f;
+
 // one of the game's regions, or a part of it such as a cellar
 struct Level
 {
 	std::string name;
 	std::vector<model::Model> models;
 	std::vector<Placement> placements;
+	std::vector<GrassCell> grass;
 	// what couldn't be loaded and is left out, for the log
 	std::vector<std::string> problems;
 };
@@ -40,11 +49,7 @@ struct Level
 // the directories of all levels, such as "World/BrokenValley_2/Main"
 std::vector<std::string> find_levels(const formats::GameFiles& files);
 
-// Loads what doesn't move: the ground, buildings and scenery. Throws a std::runtime_error if there is no such level, a FormatError if its main
+// Loads what doesn't move: the ground, buildings, scenery and plants. Throws a std::runtime_error if there is no such level, a FormatError if its main
 // files aren't valid.
 Level load_level(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view directory, model::TextureCache& textures);
-
-// the three rows are stored from the last to the first one
-glm::mat3 read_rotation(const formats::XmlElement& element);
-glm::vec3 read_vector(const formats::XmlElement& element);
 } // namespace world

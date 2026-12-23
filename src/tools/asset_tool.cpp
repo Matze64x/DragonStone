@@ -23,6 +23,7 @@
 #include "formats/gamebryo_file.hpp"
 #include "formats/kfm.hpp"
 #include "formats/nif.hpp"
+#include "formats/spt.hpp"
 #include "formats/xml_document.hpp"
 #include "model/animation.hpp"
 #include "model/loader.hpp"
@@ -146,6 +147,7 @@ void parse(std::string_view name, std::span<const std::byte> data)
 	// a few XML files, which only the original's navigation needs, are plain text
 	if (name.ends_with(".xml") && !name.contains("/ai/")) formats::XmlDocument{data};
 	else if (name.ends_with(".kfm")) formats::read_kfm(data);
+	else if (name.ends_with(".spt")) formats::read_spt(data);
 	else if (formats::is_gamebryo_file(data)) formats::read_nif(data);
 }
 
@@ -252,7 +254,9 @@ std::size_t verify_levels(const formats::GameFiles& files)
 		{
 			model::TextureCache textures(files);
 			const world::Level level = world::load_level(files, catalog, name, textures);
-			std::println("{}: {} models, {} placements, {} problems", name, level.models.size(), level.placements.size(), level.problems.size());
+			std::size_t grass_count = 0;
+			for (const world::GrassCell& cell : level.grass) grass_count += cell.placements.size();
+			std::println("{}: {} models, {} placements, {} plants, {} problems", name, level.models.size(), level.placements.size(), grass_count, level.problems.size());
 			for (const std::string& problem : level.problems) std::println("  {}", problem);
 		}
 		catch (const std::exception& e)

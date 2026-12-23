@@ -35,6 +35,6 @@ float4 main(model.Varyings input) : SV_Target0
 	const float reflection = 0.02 + 0.98 * pow(1.0 - saturate(dot(normal, to_camera)), 5.0);
 	float3 direction = reflect(-to_camera, normal);
 	direction.z = abs(direction.z);
-	const float3 color = lerp(deep_color * environment.sky_light * 2.0, environment.get_sky(direction), reflection);
+	const float3 color = lerp(deep_color * (environment.sky_light + environment.sun_color * 0.3), environment.get_sky(direction), reflection);
 	return float4(environment.add_fog(color, input.world_position), 1.0);
 }

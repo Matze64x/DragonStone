@@ -18,12 +18,22 @@ struct ModelInstance
 	std::span<const glm::mat4> nodes;
 	// it isn't drawn from further away
 	float max_distance = std::numeric_limits<float>::max();
+	bool casts_shadow = true;
 };
 
 struct Camera
 {
 	glm::mat4 view_projection{1.0f};
 	glm::vec3 position{0.0f};
+};
+
+struct Lamp
+{
+	glm::vec3 position{0.0f};
+	glm::vec3 color{0.0f};
+	// full light up to the first one, none from the second one on
+	float inner_radius = 0.0f;
+	float outer_radius = 0.0f;
 };
 
 // Light and air. Colors are linear and may be brighter than 1.
@@ -39,7 +49,15 @@ struct Environment
 	glm::vec3 zenith_color{0.13f, 0.24f, 0.46f};
 	// how much of the light is lost per unit of length; 0 for no fog
 	float fog_density = 0.0f;
+	// of the sky's picture, in turns; the colors above are used if there is none
+	float sky_rotation = 0.0f;
+	// up to that far from the camera, things have shadows; 0 for none
+	float shadow_distance = 0.0f;
+	// what the brightness of the picture is multiplied with
+	float exposure = 0.75f;
 	float seconds = 0.0f;
+	// have to exist until the frame is recorded
+	std::span<const Lamp> lamps;
 };
 
 struct View

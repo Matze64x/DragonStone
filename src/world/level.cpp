@@ -19,6 +19,8 @@
 #include "formats/error.hpp"
 #include "formats/nif.hpp"
 #include "model/loader.hpp"
+#include "world/vegetation.hpp"
+#include "world/xml_values.hpp"
 
 namespace world
 {
@@ -37,37 +39,6 @@ std::string to_lower(std::string_view text)
 		else if (c == '\\') c = '/';
 	}
 	return lower;
-}
-
-float parse_float(std::string_view text)
-{
-	float value = 0.0f;
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (error != std::errc() || !std::isfinite(value)) throw formats::FormatError(std::format("\"{}\" is not a number", text));
-	return value;
-}
-
-std::string_view get_attribute(const formats::XmlElement& element, std::string_view name)
-{
-	const std::optional<std::string_view> value = element.find_attribute(name);
-	if (!value) throw formats::FormatError(std::format("An element has no \"{}\"", name));
-	return *value;
-}
-
-uint32_t parse_index(const formats::XmlElement& element, std::string_view name)
-{
-	const std::string_view text = get_attribute(element, name);
-	uint32_t value = 0;
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (error != std::errc() || end != text.data() + text.size()) throw formats::FormatError(std::format("\"{}\" is not an index", text));
-	return value;
-}
-
-std::optional<formats::XmlDocument> read_xml(const formats::GameFiles& files, std::string_view name)
-{
-	const formats::GameFiles::Entry* const entry = files.find(name);
-	if (!entry) return std::nullopt;
-	return formats::XmlDocument(files.read(*entry));
 }
 
 glm::mat4 to_matrix(const formats::NifTransform& transform)
@@ -92,6 +63,8 @@ public:
 		const formats::NifFile scene = formats::read_nif(files.read(*entry));
 		for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0);
 		add_scenery();
+		add_trees(files, textures, level);
+		add_grass(files, textures, level);
 		return std::move(level);
 	}
 
@@ -196,10 +169,10 @@ private:
 				if (!ids) continue;
 				for (const formats::XmlElement id : ids->get_children())
 				{
-					const uint32_t mask_index = parse_index(id, "AlphaMapIndex");
-					const uint32_t channel = parse_index(id, "MaskIndex");
+					const uint32_t mask_index = read_index(id, "AlphaMapIndex");
+					const uint32_t channel = read_index(id, "MaskIndex");
 					if (mask_index >= ground.masks.size() || channel >= 4) throw formats::FormatError("The ground has a layer in a mask that can't exist");
-					channels[parse_index(id, "layerID")] = mask_index * 4 + channel;
+					channels[read_index(id, "layerID")] = mask_index * 4 + channel;
 					if (!ground.masks[mask_index]) ground.masks[mask_index] = load_texture(to_local_file(get_attribute(mask, "path")));
 				}
 			}
@@ -210,7 +183,7 @@ private:
 				ground.layers.push_back(*layers[layer]);
 				ground.layers.back().mask_channel = channel;
 			}
-			grounds.emplace(parse_index(patch, "index"), std::make_shared<const model::Ground>(std::move(ground)));
+			grounds.emplace(read_index(patch, "index"), std::make_shared<const model::Ground>(std::move(ground)));
 		}
 	}
 
@@ -342,16 +315,4 @@ Level load_level(const formats::GameFiles& files, const formats::CharacterCatalo
 	return Loader(files, catalog, directory, textures).load();
 }
 
-glm::vec3 read_vector(const formats::XmlElement& element)
-{
-	return {parse_float(get_attribute(element, "x")), parse_float(get_attribute(element, "y")), parse_float(get_attribute(element, "z"))};
-}
-
-glm::mat3 read_rotation(const formats::XmlElement& element)
-{
-	std::vector<glm::vec3> rows;
-	for (const formats::XmlElement row : element.get_children()) rows.push_back(read_vector(row));
-	if (rows.size() != 3) throw formats::FormatError("A rotation doesn't have three rows");
-	return glm::transpose(glm::mat3(rows[2], rows[1], rows[0]));
-}
 } // namespace world

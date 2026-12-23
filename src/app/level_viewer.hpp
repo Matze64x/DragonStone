@@ -10,6 +10,7 @@
 #include "app/viewer.hpp"
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
+#include "model/texture_cache.hpp"
 #include "world/level.hpp"
 
 namespace app
@@ -26,6 +27,8 @@ public:
 		std::optional<std::array<float, 3>> position;
 		// yaw and pitch in degrees
 		std::optional<std::array<float, 2>> direction;
+		// a part of the name of the light, such as "night"; daylight if there is none
+		std::string lighting_name;
 	};
 
 	LevelViewer(const formats::GameFiles& files, render::Renderer& renderer, const Start& start);
@@ -46,13 +49,24 @@ private:
 	std::string error;
 	FlyCamera camera;
 	render::Environment environment;
+	std::vector<std::string> lighting_names;
+	std::size_t current_lighting = 0;
+	std::optional<std::size_t> next_lighting;
+	std::vector<render::Lamp> lamps;
+	model::TextureCache textures;
 	// in meters per second
 	float speed = 15.0f;
 	bool is_turning = false;
 	// by model
 	std::vector<std::vector<glm::mat4>> node_places;
+	// those that are always there come first, then the grass around the camera
 	std::vector<render::ModelInstance> instances;
+	std::size_t lasting_count = 0;
+	std::vector<world::GrassCell> grass;
+	std::vector<uint32_t> models;
 
-	void load(std::size_t name);
+	void load(std::size_t name, const std::string& lighting_name);
+	void load_lighting(std::size_t lighting);
+	void place_grass();
 };
 } // namespace app

@@ -6,6 +6,8 @@ add_library(render STATIC
 	renderer.hpp
 	screen_renderer.cpp
 	screen_renderer.hpp
+	shadow_map.cpp
+	shadow_map.hpp
 	textures.cpp
 	textures.hpp
 	view.hpp

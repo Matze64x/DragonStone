@@ -29,7 +29,11 @@ float4 main(model.Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 		slope = lerp(slope, layer.normal.valid() ? model.read_normal(layer.normal, uv).xy : float2(0.0), strength);
 	}
 	const float3 large_normal = ground.normal.valid() ? model.read_normal(ground.normal, input.uv) : float3(0.0, 0.0, 1.0);
-	const float3 normal = model.to_world(input, normalize(float3(large_normal.xy + slope, large_normal.z)), is_front);
-	const float3 to_camera = normalize(environment.camera_position - input.world_position);
-	return float4(environment.add_fog(environment.get_light(color, float3(0.0), 1.0, normal, to_camera), input.world_position), 1.0);
+	scene.Surface surface;
+	surface.position = input.world_position;
+	surface.normal = model.to_world(input, normalize(float3(large_normal.xy + slope, large_normal.z)), is_front);
+	surface.color = color;
+	surface.specular = float3(0.0);
+	surface.glossiness = 1.0;
+	return float4(environment.add_fog(environment.get_light(surface), input.world_position), 1.0);
 }

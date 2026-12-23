@@ -11,6 +11,7 @@
 #include "model/model.hpp"
 #include "render/model_renderer.hpp"
 #include "render/screen_renderer.hpp"
+#include "render/shadow_map.hpp"
 #include "render/view.hpp"
 #include "vkte/engine.hpp"
 
@@ -41,6 +42,8 @@ public:
 	// returns what ModelInstance::model refers to
 	uint32_t add_model(const model::Model& model) { return model_renderer.add_model(engine, model); }
 	void clear_models() { model_renderer.clear_models(engine.get_memory_manager()); }
+	// The picture of the sky, a panorama of what is above the horizon. The models' textures and this one are cleared together.
+	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, texture); }
 	std::size_t get_draw_count() const { return model_renderer.get_draw_count(); }
 	// the next frame first adapts to the window's new size
 	void request_resize() { resize_requested = true; }
@@ -61,6 +64,7 @@ private:
 	// before the engine, which they have to outlive
 	ModelRenderer model_renderer;
 	ScreenRenderer screen_renderer;
+	ShadowMap shadow_map;
 	vkte::Engine engine;
 	std::array<FrameResources, vkte::frames_in_flight> frames;
 	// per swapchain image, since presenting uses them until the image is acquired again
@@ -71,6 +75,7 @@ private:
 	bool resize();
 	void ensure_render_finished_semaphores();
 	std::optional<uint32_t> acquire_image(const FrameResources& frame);
+	void draw_shadows(vk::CommandBuffer cb);
 	void draw_scene(vk::CommandBuffer cb, const View& view);
 	void record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer);
 	void present(uint32_t image_idx);

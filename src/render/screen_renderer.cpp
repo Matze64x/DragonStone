@@ -13,6 +13,14 @@ struct SkyConstants
 	vkte::BufferHandle scene;
 };
 static_assert(sizeof(SkyConstants) == 72);
+
+// laid out like in picture.frag.slang
+struct PictureConstants
+{
+	vkte::ImageHandle image;
+	float exposure;
+};
+static_assert(sizeof(PictureConstants) == 12);
 } // namespace
 
 void ScreenRenderer::declare_resources(vkte::ResourceDeclarations& declarations, vkte::MemoryManager&, const vkte::FrameSettings& frame_settings)
@@ -29,7 +37,7 @@ void ScreenRenderer::declare_resources(vkte::ResourceDeclarations& declarations,
 	settings.shaders.emplace_back("picture.frag.slang", vk::ShaderStageFlagBits::eFragment);
 	settings.color_formats = {frame_settings.color_format};
 	settings.pcrs.clear();
-	settings.pcrs.emplace_back(push_constant_stages, 0, uint32_t(sizeof(vkte::ImageHandle)));
+	settings.pcrs.emplace_back(push_constant_stages, 0, uint32_t(sizeof(PictureConstants)));
 	picture_pipeline = declarations.add_pipeline(settings);
 }
 
@@ -63,13 +71,14 @@ void ScreenRenderer::draw_sky(const vkte::Engine& engine, vk::CommandBuffer cb, 
 	cb.draw(3, 1, 0, 0);
 }
 
-void ScreenRenderer::draw_picture(const vkte::Engine& engine, vk::CommandBuffer cb) const
+void ScreenRenderer::draw_picture(const vkte::Engine& engine, vk::CommandBuffer cb, float exposure) const
 {
 	engine.bind(cb, picture_pipeline);
 	cb.setCullMode(vk::CullModeFlagBits::eNone);
 	cb.setDepthTestEnable(VK_FALSE);
 	cb.setDepthWriteEnable(VK_FALSE);
-	cb.pushConstants(engine.get_pipeline_layout(picture_pipeline), push_constant_stages, 0, sizeof(scene_image), &scene_image);
+	const PictureConstants constants{.image = scene_image, .exposure = exposure};
+	cb.pushConstants(engine.get_pipeline_layout(picture_pipeline), push_constant_stages, 0, sizeof(constants), &constants);
 	cb.draw(3, 1, 0, 0);
 }
 } // namespace render

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -12,6 +13,8 @@
 #include <glm/glm.hpp>
 
 #include "model/model.hpp"
+#include "render/frustum.hpp"
+#include "render/shadow_map.hpp"
 #include "render/textures.hpp"
 #include "render/view.hpp"
 #include "vkte/component.hpp"
@@ -32,7 +35,10 @@ public:
 	// their resources live on until no frame uses them
 	void clear_models(vkte::MemoryManager& memory_manager);
 	// Collects what is to be drawn. Has to come before the engine begins the frame.
-	void prepare(vkte::Engine& engine, const View& view);
+	void prepare(vkte::Engine& engine, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades);
+	void draw_shadows(vkte::Engine& engine, vk::CommandBuffer cb, std::size_t cascade) const;
+	// none for a sky without a picture
+	void set_sky(vkte::Engine& engine, const std::optional<model::Texture>& texture);
 	// What prepare() was called with: what covers things, and after the sky what can be seen through. The scene's image has to be bound.
 	void draw_solid(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, false); }
 	void draw_transparent(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, true); }
@@ -42,6 +48,15 @@ public:
 	std::size_t get_draw_count() const { return draws.size(); }
 
 private:
+	// a matrix without its fourth row, which is always the same
+	using GpuTransform = std::array<glm::vec4, 3>;
+	// laid out like in model_common.slang
+	struct GpuInstance
+	{
+		GpuTransform transform;
+		uint32_t first_bone;
+	};
+
 	// in the order in which they are drawn
 	enum class Pass : uint8_t
 	{
@@ -90,6 +105,7 @@ private:
 	struct Frame
 	{
 		FrameBuffer scene;
+		FrameBuffer lamps;
 		FrameBuffer instances;
 		FrameBuffer bones;
 	};
@@ -113,6 +129,21 @@ private:
 	std::map<const model::Ground*, uint32_t> ground_indices;
 	std::array<Frame, vkte::frames_in_flight> frames;
 	std::vector<Draw> draws;
+	vkte::PipelineHandle shadow_pipeline;
+	std::array<std::vector<Draw>, cascade_count> shadow_draws;
+	vkte::ImageHandle sky;
+
+	// what is collected for a frame
+	struct Collection
+	{
+		// by model
+		std::vector<std::vector<const ModelInstance*>> instances_by_model;
+		std::vector<GpuInstance> instances;
+		std::vector<GpuTransform> bones;
+	};
+	std::vector<Draw> collect_draws(Collection& collection, const Frustum& frustum, float min_radius, bool only_solid) const;
+	// into a part of the shadows, if there is one
+	void draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const Draw& draw, vkte::PipelineHandle pipeline, std::optional<std::size_t> cascade) const;
 
 	vkte::ImageHandle find_texture(vkte::Engine& engine, const std::optional<model::Texture>& texture, ColorSpace color_space);
 	uint32_t add_material(vkte::Engine& engine, const model::Material& material);

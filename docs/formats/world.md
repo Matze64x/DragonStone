@@ -33,6 +33,34 @@ other mega textures are empty.
 `Win32/Scenery/Scenery/....item`. The rows of a `NiMatrix3` are stored from the last to the first one. An object isn't visible from further away than the
 `CullingDistance` of its own, or else the `CullDistance` of the prototype; 0 is none.
 
+## Trees
+
+`trees.xml` has a `CGameLogic_Tree` for each: the name of its kind, a random vector (for size and direction), and its place. The kinds are in `forest-settings.xml`: a
+`ForestData` for each region with its directory, and a `CTreeModel` for each kind with its file (spt.md) and size.
+
+## Grass
+
+`Vegetation/VM_<x>_<y>.tga` is the map of a square of 32 x 32 meters, with its center at 32 times these numbers. It is a TGA file with 32 x 32 pixels of 4 bytes, one per meter,
+the first row at the lowest y:
+
+- blue and alpha are the upper and the lower byte of the ground's height, as a signed number of 1000 / 32768 meters
+- green is how much grows there
+- red is the layer: 20 minus the value divided by 12.75
+
+`vegetationtemplates.xml` tells what the plants of a layer are: of 1024 plants on a full square, how many are of which kind; `Empty` is a gap. `vegetationtemplatedata.xml` tells
+for each kind which node of `Vegetation.nif` it is. The materials there don't tell that the textures have holes. A few maps have 3 bytes per pixel and aren't read.
+
+## Light
+
+`Lights/<name>/`, where the name is that of a time of the day, or of the level for most interiors:
+
+- `lights.xml`: `point_light` with position, color and the distances where its light begins to get weaker and ends; `Sun` with two angles in radians, of which the
+  negative first one is the height
+- `atmosphere.xml`: the settings for the whole level are directly below `atmosphere`, the others are for parts of it. `SkyColor` and `GroundColor` are the light from above and
+  below, `CFColor` and `CFDepth` the fog. The texture of the `skybox` is a panorama of the upper half of the sky.
+
+The original calculates with colors for the display, not with linear ones, so its numbers have to be adapted.
+
 ## Not read yet
 
-`trees.xml` (SpeedTree), `vegetation*.xml` and `Vegetation/*` (grass), `Lights/<time of the day>/*.xml` (lamps, sky, fog, water), `customanimations`.
+The other settings in `Lights`, `customanimations`, and the portals between rooms.

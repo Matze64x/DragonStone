@@ -1,6 +1,7 @@
 module model_common;
 
 import vkte;
+import scene_common;
 
 namespace model
 {
@@ -50,6 +51,8 @@ namespace model
 		public float3 emission;
 		public float opacity;
 		public float alpha_threshold;
+		// they are the same for both sides
+		public uint has_soft_normals;
 	};
 
 	public struct PushConstants
@@ -63,6 +66,8 @@ namespace model
 		public vkte.BufferHandle materials;
 		// in the buffer of materials, or in that of grounds
 		public uint material;
+		// which part of the shadows is drawn, only for those
+		public uint cascade;
 	};
 
 	public struct Varyings
@@ -112,5 +117,49 @@ namespace model
 			normal = normalize(tangent * local_normal.x + bitangent * local_normal.y + normal * local_normal.z);
 		}
 		return is_front ? normal : -normal;
+	}
+
+	// how the bones move a vertex together
+	Transform get_skin_transform(PushConstants pc, uint vertex_index, uint first_bone)
+	{
+		const Skinning skinning = vkte.get_ro_buffer<Skinning>(pc.skinning)[vertex_index];
+		const vkte.ROBuffer<Transform> bones = vkte.get_ro_buffer<Transform>(pc.bones);
+		Transform result;
+		for (uint row = 0; row < 3; row++) result.rows[row] = float4(0.0);
+		for (uint i = 0; i < 4; i++)
+		{
+			const uint shift = (i % 2) * 16;
+			const float weight = float((skinning.weights[i / 2] >> shift) & 0xffff) / 65535.0;
+			if (weight == 0.0) continue;
+			const Transform bone = bones[first_bone + ((skinning.bones[i / 2] >> shift) & 0xffff)];
+			for (uint row = 0; row < 3; row++) result.rows[row] += weight * bone.rows[row];
+		}
+		return result;
+	}
+
+	// everything but the position on the screen
+	public Varyings place_vertex(PushConstants pc, uint vertex_index, uint instance_index)
+	{
+		const Instance instance = vkte.get_ro_buffer<Instance>(pc.instances)[instance_index];
+		const Vertex vertex = vkte.get_ro_buffer<Vertex>(pc.vertices)[vertex_index];
+		float3 position = vertex.position;
+		float3 normal = vertex.normal;
+		float3 tangent = vertex.tangent.xyz;
+		if (pc.skinning.valid())
+		{
+			const Transform skin = get_skin_transform(pc, vertex_index, instance.first_bone);
+			position = skin.apply(position);
+			normal = skin.rotate(normal);
+			tangent = skin.rotate(tangent);
+		}
+		Varyings output;
+		output.position = float4(0.0);
+		output.world_position = instance.transform.apply(position);
+		output.uv = vertex.uv;
+		output.second_uv = vertex.second_uv;
+		output.normal = instance.transform.rotate(normal);
+		output.tangent = float4(instance.transform.rotate(tangent), vertex.tangent.w);
+		output.color = float4((uint4(vertex.color) >> uint4(0, 8, 16, 24)) & 0xff) / 255.0;
+		return output;
 	}
 }

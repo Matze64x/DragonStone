@@ -20,6 +20,7 @@ struct Options
 	std::string level_name;
 	std::optional<std::array<float, 3>> position;
 	std::optional<std::array<float, 2>> direction;
+	std::string lighting_name;
 	// what the model viewer starts with instead: a part of the name of a model and of one of its animations
 	std::string model_name;
 	std::string animation_name;

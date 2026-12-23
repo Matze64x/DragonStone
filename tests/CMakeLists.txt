@@ -23,6 +23,9 @@ add_executable(formats_tests
 	formats/nif_tests.cpp
 	formats/nif_writer.cpp
 	formats/nif_writer.hpp
+	formats/spt_tests.cpp
+	formats/spt_writer.cpp
+	formats/spt_writer.hpp
 	formats/xml_document_tests.cpp
 	formats/xml_writer.cpp
 	formats/xml_writer.hpp
@@ -56,8 +59,11 @@ add_executable(world_tests
 	formats/nif_writer.cpp
 	formats/nif_writer.hpp
 	formats/xml_writer.cpp
+	formats/spt_writer.cpp
+	formats/spt_writer.hpp
 	formats/xml_writer.hpp
 	world/level_tests.cpp
+	world/vegetation_tests.cpp
 )
 target_include_directories(world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(world_tests PRIVATE world libdeflate_static engine_options Catch2::Catch2WithMain)

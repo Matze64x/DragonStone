@@ -90,6 +90,8 @@ struct Material
 	// what is less opaque isn't drawn; 0 draws everything
 	float alpha_threshold = 0.0f;
 	bool is_two_sided = false;
+	// The normals are the same for both sides, as they aren't those of the triangles: leaves and grass.
+	bool has_soft_normals = false;
 	bool writes_depth = true;
 	glm::vec3 specular_color{0.0f};
 	glm::vec3 emission{0.0f};

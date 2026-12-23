@@ -1,9 +1,13 @@
 import vkte;
 
-[[vk::push_constant]]
-ConstantBuffer<vkte.ImageHandle, ScalarDataLayout> image;
+struct Constants
+{
+	vkte.ImageHandle image;
+	float exposure;
+};
 
-static const float exposure = 0.75;
+[[vk::push_constant]]
+ConstantBuffer<Constants, ScalarDataLayout> pc;
 
 // Narkowicz' approximation of the ACES film curve: bright colors get closer to white instead of being cut off
 float3 to_display_range(float3 color)
@@ -20,6 +24,6 @@ float3 to_srgb(float3 color)
 [shader("fragment")]
 float4 main(float4 position : SV_Position) : SV_Target0
 {
-	const float3 color = vkte.get_texture(image).Load(int3(int2(position.xy), 0)).rgb;
-	return float4(to_srgb(to_display_range(color * exposure)), 1.0);
+	const float3 color = vkte.get_texture(pc.image).Load(int3(int2(position.xy), 0)).rgb;
+	return float4(to_srgb(to_display_range(color * pc.exposure)), 1.0);
 }

@@ -41,7 +41,7 @@ glm::mat4 to_matrix(const formats::NifTransform& transform)
 class Loader
 {
 public:
-	Loader(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view directory, model::TextureCache& textures) : files(files), catalog(catalog), directory(directory), textures(textures) {}
+	Loader(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, Episode episode, std::string_view directory, model::TextureCache& textures) : files(files), catalog(catalog), episode(episode), directory(directory), textures(textures) {}
 
 	Level load()
 	{
@@ -54,6 +54,7 @@ public:
 		for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0);
 		add_scenery();
 		add_items();
+		level.characters = load_characters(files, episode, directory, level.problems);
 		add_trees(files, textures, level);
 		add_grass(files, textures, level);
 		return std::move(level);
@@ -62,6 +63,7 @@ public:
 private:
 	const formats::GameFiles& files;
 	const formats::CharacterCatalog& catalog;
+	Episode episode;
 	std::string directory;
 	model::TextureCache& textures;
 	Level level;
@@ -247,7 +249,7 @@ private:
 
 	void add_items()
 	{
-		level.items = load_items(files, directory, level.problems);
+		level.items = load_items(files, episode, directory, level.problems);
 		for (const Item& item : level.items) level.item_models.push_back(item.model_file.empty() ? std::nullopt : load_model(item.model_file));
 	}
 
@@ -314,9 +316,9 @@ std::vector<std::string> find_levels(const formats::GameFiles& files)
 	return {levels.begin(), levels.end()};
 }
 
-Level load_level(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view directory, model::TextureCache& textures)
+Level load_level(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, Episode episode, std::string_view directory, model::TextureCache& textures)
 {
-	return Loader(files, catalog, directory, textures).load();
+	return Loader(files, catalog, episode, directory, textures).load();
 }
 
 } // namespace world

@@ -50,13 +50,22 @@ the first row at the lowest y:
 `vegetationtemplates.xml` tells what the plants of a layer are: of 1024 plants on a full square, how many are of which kind; `Empty` is a gap. `vegetationtemplatedata.xml` tells
 for each kind which node of `Vegetation.nif` it is. The materials there don't tell that the textures have holes. A few maps have 3 bytes per pixel and aren't read.
 
-## Items and points
+## Items, characters and points
 
 What belongs to the story is not next to the levels but in `Episodes/Episode_1_Extended` and `Episodes/Episode_2` (*Flames of Vengeance*, whose regions begin with `Exp_`).
 
-`Regions/<region>/Items/*.xml` places the items of a region; `SubRegionName` is the part of it, `Main` or the name of a subregion. `PrototypeUUID` is found in
+Both episodes use the levels of the Battle Tower, each with its own contents.
+
+`Items/*.xml` (what belongs to the story) and `Regions/<region>/Items/*.xml` (the rest) place the items; `RegionName` is the region, `SubRegionName` the part of it, `Main` or the name of a subregion. `PrototypeUUID` is found in
 `rpgstats_itemprototypes.xml`, which tells the `ItemType` (such as `Door`, `Container` or `Consumable`), the name and the `VisualUUID`. That is found in
 `rpgstats_itemvisualprototypes.xml`: `Win32/Items/<Folder>/<NifFileName>.item`, or in a directory of its own below that.
+
+`Characters/*.xml` and `Regions/<region>/Characters/*.xml` place the characters in the same way. `rpgstats_characterprototypes.xml` tells what a `PrototypeUUID` is: values
+(`BaseStats`), the faction, the default script, and the name of its size in `rpgstats_characterphysicsprototypes.xml`, whose height is that of the capsule without its round ends.
+`rpgstats_characterprototypes_visual.xml` gives a visual its `TemplateName`: `Win32/Characters/Templates/<TemplateName>.cat`. The visual is the first one that exists of
+`VisualPrototypeUUIDOverride`, `VisualPrototypeUUID` and the `VisualUUID` of the prototype.
+
+`Paths/paths_v2.xml` has the paths that characters walk along, with names for their waypoints.
 
 A door with a `TriggerUUID` leads to the point with this name, which may be in another level. The points are in `Triggers/*.xml`, as triggers of type 5. Whoever arrives
 there looks against the second axis of the point's matrix, like all characters look against the second axis of their models.

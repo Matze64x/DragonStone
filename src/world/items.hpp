@@ -1,6 +1,5 @@
 #pragma once
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -9,19 +8,10 @@
 #include <glm/glm.hpp>
 
 #include "formats/game_files.hpp"
+#include "world/episode.hpp"
 
 namespace world
 {
-// The two games, whose data are apart from each other.
-enum class Episode
-{
-	EgoDraconis,
-	FlamesOfVengeance
-};
-
-// the one that a level belongs to
-Episode get_episode(std::string_view level_directory);
-
 // A place that has a name, where characters are put.
 struct Point
 {
@@ -33,6 +23,22 @@ struct Point
 
 // all of an episode, by name
 std::unordered_map<std::string, Point> load_points(const formats::GameFiles& files, Episode episode);
+
+// Places that characters visit one after the other.
+struct Path
+{
+	struct Waypoint
+	{
+		std::string name;
+		glm::vec3 position{0.0f};
+	};
+
+	std::string level_directory;
+	std::vector<Waypoint> waypoints;
+};
+
+// all of an episode, by name
+std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files, Episode episode);
 
 // A thing in a level that one can do something with.
 struct Item
@@ -53,5 +59,5 @@ struct Item
 };
 
 // Those that are in a level at the beginning; the problems get what is missing.
-std::vector<Item> load_items(const formats::GameFiles& files, std::string_view level_directory, std::vector<std::string>& problems);
+std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
 } // namespace world

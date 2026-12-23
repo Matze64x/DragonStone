@@ -51,7 +51,7 @@ TEST_CASE("a level has its scene in meters and scenery at its places")
 	CHECK(world::find_levels(files) == std::vector<std::string>{"World/Test/Main"});
 
 	model::TextureCache textures(files);
-	const world::Level level = world::load_level(files, {}, "World/Test/Main", textures);
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Test/Main", textures);
 	REQUIRE(level.placements.size() == 2);
 	// the scene is in centimeters
 	const glm::vec4 corner(10.0f, 0.0f, 0.0f, 1.0f);
@@ -64,5 +64,5 @@ TEST_CASE("a level has its scene in meters and scenery at its places")
 	CHECK(place.z == Approx(7.0f));
 	// one has no file, one has no prototype
 	CHECK(level.problems.size() == 2);
-	CHECK_THROWS_AS(world::load_level(files, {}, "World/Nowhere/Main", textures), std::runtime_error);
+	CHECK_THROWS_AS(world::load_level(files, {}, world::Episode::EgoDraconis, "World/Nowhere/Main", textures), std::runtime_error);
 }

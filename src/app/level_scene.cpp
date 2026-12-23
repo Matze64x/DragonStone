@@ -53,7 +53,7 @@ float find_exposure(float light, float min_light)
 
 LevelScene::LevelScene(const formats::GameFiles& files, render::Renderer& renderer) : files(files), renderer(renderer), catalog(model::load_character_catalog(files)), textures(files) {}
 
-std::optional<std::string> LevelScene::load(const std::string& directory, const std::string& lighting_name)
+std::optional<std::string> LevelScene::load(world::Episode episode, const std::string& directory, const std::string& lighting_name)
 {
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	std::optional<std::string> error;
@@ -65,7 +65,7 @@ std::optional<std::string> LevelScene::load(const std::string& directory, const 
 	renderer.clear_models();
 	try
 	{
-		level = world::load_level(files, catalog, directory, textures);
+		level = world::load_level(files, catalog, episode, directory, textures);
 	}
 	catch (const std::exception& e)
 	{

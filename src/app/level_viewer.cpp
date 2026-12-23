@@ -47,7 +47,7 @@ void LevelViewer::load(std::size_t name, const std::string& lighting_name)
 {
 	constexpr float height_above_middle = 12.0f;
 	current_name = name;
-	error = scene.load(names[name], lighting_name).value_or("");
+	error = scene.load(world::get_episode(names[name]), names[name], lighting_name).value_or("");
 	camera.position = find_middle(scene.get_level()) + glm::vec3(0.0f, 0.0f, height_above_middle);
 }
 

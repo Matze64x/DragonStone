@@ -62,6 +62,7 @@ add_executable(world_tests
 	formats/spt_writer.cpp
 	formats/spt_writer.hpp
 	formats/xml_writer.hpp
+	world/contents_tests.cpp
 	world/level_tests.cpp
 	world/vegetation_tests.cpp
 )

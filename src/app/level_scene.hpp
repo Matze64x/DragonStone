@@ -23,7 +23,7 @@ public:
 
 	// Replaces the level. The light is a part of its name; the usual one if it is empty or there is none. Returns what is wrong if the level can't
 	// be used at all.
-	std::optional<std::string> load(const std::string& directory, const std::string& lighting_name);
+	std::optional<std::string> load(world::Episode episode, const std::string& directory, const std::string& lighting_name);
 	void load_lighting(std::size_t index);
 
 	const world::Level& get_level() const { return level; }

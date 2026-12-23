@@ -59,7 +59,7 @@ void GameView::enter(const std::string& level_directory, glm::vec3 position, flo
 	// some doors lead to another place in the same level
 	if (formats::to_lower(level_directory) != formats::to_lower(scene.get_level().name))
 	{
-		show_message(scene.load(level_directory, lighting_name).value_or(""));
+		show_message(scene.load(episode, level_directory, lighting_name).value_or(""));
 		character.add_to(renderer);
 	}
 	collision = sim::build_collision(scene.get_level());

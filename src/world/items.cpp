@@ -1,6 +1,5 @@
 #include "world/items.hpp"
 
-#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -12,43 +11,6 @@ namespace world
 {
 namespace
 {
-std::string get_episode_directory(Episode episode)
-{
-	return episode == Episode::EgoDraconis ? "Episodes/Episode_1_Extended" : "Episodes/Episode_2";
-}
-
-// the region and the part of it, such as "BrokenValley_2" and "Tavern"
-struct LevelName
-{
-	std::string region;
-	std::string part;
-};
-
-LevelName split_level(std::string_view directory)
-{
-	constexpr std::string_view start = "World/";
-	directory.remove_prefix(std::min(start.size(), directory.size()));
-	const std::size_t region_end = std::min(directory.find('/'), directory.size());
-	return {.region = std::string(directory.substr(0, region_end)), .part = std::string(directory.substr(directory.rfind('/') + 1))};
-}
-
-std::string make_level_directory(std::string_view region, std::string_view part)
-{
-	return part == "Main" || part.empty() ? std::format("World/{}/Main", region) : std::format("World/{}/Subregions/{}", region, part);
-}
-
-// calls the function with every XML file of a directory, but not of those within it
-template<class Function>
-void visit_files(const formats::GameFiles& files, const std::string& directory, const Function& function)
-{
-	const std::string start = formats::normalize_path(directory) + "/";
-	for (const formats::GameFiles::Entry& entry : files.get_entries())
-	{
-		const std::string name = formats::normalize_path(entry.name);
-		if (name.starts_with(start) && name.ends_with(".xml") && name.find('/', start.size()) == std::string::npos) function(formats::XmlDocument(files.read(entry)));
-	}
-}
-
 struct Prototype
 {
 	std::string type;
@@ -97,17 +59,11 @@ std::unordered_map<std::string, std::string> read_visuals(const formats::GameFil
 }
 } // namespace
 
-Episode get_episode(std::string_view level_directory)
-{
-	const std::string region = split_level(level_directory).region;
-	return region.starts_with("Exp_") ? Episode::FlamesOfVengeance : Episode::EgoDraconis;
-}
-
 std::unordered_map<std::string, Point> load_points(const formats::GameFiles& files, Episode episode)
 {
 	constexpr std::string_view point_type = "5";
 	std::unordered_map<std::string, Point> points;
-	visit_files(files, get_episode_directory(episode) + "/Triggers", [&](const formats::XmlDocument& document)
+	visit_xml_files(files, get_episode_directory(episode) + "/Triggers", [&](const formats::XmlDocument& document)
 	{
 		const std::optional<formats::XmlElement> list = document.get_root().find_child("CRpgStats_V2_TriggerManager");
 		if (!list) return;
@@ -128,43 +84,54 @@ std::unordered_map<std::string, Point> load_points(const formats::GameFiles& fil
 	return points;
 }
 
-std::vector<Item> load_items(const formats::GameFiles& files, std::string_view level_directory, std::vector<std::string>& problems)
+std::unordered_map<std::string, Path> load_paths(const formats::GameFiles& files, Episode episode)
 {
-	const Episode episode = get_episode(level_directory);
-	const LevelName level = split_level(level_directory);
+	std::unordered_map<std::string, Path> paths;
+	const std::optional<formats::XmlDocument> document = read_xml(files, get_episode_directory(episode) + "/Paths/paths_v2.xml");
+	const std::optional<formats::XmlElement> list = document ? document->get_root().find_child("CPathManager") : std::nullopt;
+	if (!list) return paths;
+	for (const formats::XmlElement source : list->get_children())
+	{
+		Path path{.level_directory = make_level_directory(get_attribute(source, "Region"), source.find_attribute("SubRegion").value_or("Main"))};
+		for (const formats::XmlElement waypoint : source.get_children())
+		{
+			const std::optional<formats::XmlElement> position = waypoint.find_child("NiPoint3");
+			if (position) path.waypoints.push_back({.name = std::string(waypoint.find_attribute("Name").value_or("")), .position = read_vector(*position)});
+		}
+		paths.try_emplace(std::string(get_attribute(source, "Name")), std::move(path));
+	}
+	return paths;
+}
+
+std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems)
+{
 	const std::unordered_map<std::string, Prototype> prototypes = read_prototypes(files, episode);
 	const std::unordered_map<std::string, std::string> visuals = read_visuals(files, episode);
 	std::vector<Item> items;
-	visit_files(files, std::format("{}/Regions/{}/Items", get_episode_directory(episode), level.region), [&](const formats::XmlDocument& document)
+	visit_contents(files, episode, level_directory, "Items", [&](const formats::XmlElement& source)
 	{
-		const std::optional<formats::XmlElement> list = document.get_root().find_child("CRpgStats_V2_ItemManager");
-		if (!list) return;
-		for (const formats::XmlElement source : list->get_children())
+		const std::optional<formats::XmlElement> rotation = source.find_child("NiMatrix3");
+		const std::optional<formats::XmlElement> position = source.find_child("NiPoint3");
+		Item item;
+		item.name = get_attribute(source, "UUID");
+		item.prototype = get_attribute(source, "PrototypeUUID");
+		const auto prototype = prototypes.find(item.prototype);
+		if (prototype == prototypes.end() || !rotation || !position)
 		{
-			if (source.find_attribute("SubRegionName").value_or("") != level.part) continue;
-			const std::optional<formats::XmlElement> rotation = source.find_child("NiMatrix3");
-			const std::optional<formats::XmlElement> position = source.find_child("NiPoint3");
-			Item item;
-			item.name = get_attribute(source, "UUID");
-			item.prototype = get_attribute(source, "PrototypeUUID");
-			const auto prototype = prototypes.find(item.prototype);
-			if (prototype == prototypes.end() || !rotation || !position)
-			{
-				problems.push_back(std::format("The item {} has no prototype or place", item.name));
-				continue;
-			}
-			item.type = prototype->second.type;
-			item.title = source.find_attribute("ItemName").value_or("");
-			if (item.title.empty()) item.title = prototype->second.title;
-			item.transform = glm::mat4(read_rotation(*rotation));
-			item.transform[3] = glm::vec4(read_vector(*position), 1.0f);
-			item.is_locked = source.find_attribute("IsLocked").value_or("0") != "0";
-			if (item.type == "Door") item.destination = source.find_attribute("TriggerUUID").value_or("");
-			const auto visual = visuals.find(prototype->second.visual);
-			if (visual != visuals.end()) item.model_file = visual->second;
-			else problems.push_back(std::format("The item {} has no model ({})", item.name, prototype->second.visual));
-			items.push_back(std::move(item));
+			problems.push_back(std::format("The item {} has no prototype or place", item.name));
+			return;
 		}
+		item.type = prototype->second.type;
+		item.title = source.find_attribute("ItemName").value_or("");
+		if (item.title.empty()) item.title = prototype->second.title;
+		item.transform = glm::mat4(read_rotation(*rotation));
+		item.transform[3] = glm::vec4(read_vector(*position), 1.0f);
+		item.is_locked = source.find_attribute("IsLocked").value_or("0") != "0";
+		if (item.type == "Door") item.destination = source.find_attribute("TriggerUUID").value_or("");
+		const auto visual = visuals.find(prototype->second.visual);
+		if (visual != visuals.end()) item.model_file = visual->second;
+		else problems.push_back(std::format("The item {} has no model ({})", item.name, prototype->second.visual));
+		items.push_back(std::move(item));
 	});
 	return items;
 }

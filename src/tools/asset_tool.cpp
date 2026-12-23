@@ -19,6 +19,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "formats/character_catalog.hpp"
@@ -261,32 +262,38 @@ std::size_t verify_levels(const formats::GameFiles& files)
 	const std::array points{world::load_points(files, world::Episode::EgoDraconis), world::load_points(files, world::Episode::FlamesOfVengeance)};
 	// where the doors of all levels lead to
 	std::unordered_set<std::string> destinations;
-	const std::vector<std::string> names = world::find_levels(files);
-	for (const std::string& name : names)
+	std::vector<std::pair<world::Episode, std::string>> levels;
+	for (const std::string& name : world::find_levels(files))
 	{
-		std::vector<std::string> problems;
-		for (const world::Item& item : world::load_items(files, name, problems))
+		for (const world::Episode episode : {world::Episode::EgoDraconis, world::Episode::FlamesOfVengeance})
 		{
-			if (item.destination.empty()) continue;
-			destinations.insert(item.destination);
-			if (!points[std::size_t(world::get_episode(name))].contains(item.destination)) std::println("{}: the door {} leads to {}, which doesn't exist", name, item.name, item.destination);
+			std::vector<std::string> problems;
+			const std::vector<world::Item> items = world::load_items(files, episode, name, problems);
+			// some levels are in both of them
+			if (episode == world::get_episode(name) || !items.empty()) levels.emplace_back(episode, name);
+			for (const world::Item& item : items)
+			{
+				if (item.destination.empty()) continue;
+				destinations.insert(item.destination);
+				if (!points[std::size_t(episode)].contains(item.destination)) std::println("{}: the door {} leads to {}, which doesn't exist", name, item.name, item.destination);
+			}
 		}
 	}
 	std::size_t failure_count = 0;
 	std::size_t arrival_count = 0;
 	std::size_t bad_arrival_count = 0;
-	for (const std::string& name : names)
+	for (const auto& [episode, name] : levels)
 	{
 		try
 		{
 			model::TextureCache textures(files);
-			const world::Level level = world::load_level(files, catalog, name, textures);
+			const world::Level level = world::load_level(files, catalog, episode, name, textures);
 			std::size_t grass_count = 0;
 			for (const world::GrassCell& cell : level.grass) grass_count += cell.placements.size();
-			std::println("{}: {} models, {} placements, {} plants, {} items, {} problems", name, level.models.size(), level.placements.size(), grass_count, level.items.size(), level.problems.size());
+			std::println("{}: {} models, {} placements, {} plants, {} items, {} characters, {} problems", name, level.models.size(), level.placements.size(), grass_count, level.items.size(), level.characters.size(), level.problems.size());
 			for (const std::string& problem : level.problems) std::println("  {}", problem);
 			const std::unique_ptr<sim::Collision> collision = sim::build_collision(level);
-			for (const auto& [point_name, point] : points[std::size_t(world::get_episode(name))])
+			for (const auto& [point_name, point] : points[std::size_t(episode)])
 			{
 				if (formats::to_lower(point.level_directory) != formats::to_lower(name) || !destinations.contains(point_name)) continue;
 				arrival_count++;

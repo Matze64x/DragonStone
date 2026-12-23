@@ -1,0 +1,51 @@
+#pragma once
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "formats/game_files.hpp"
+#include "world/episode.hpp"
+
+namespace world
+{
+// Somebody in a level: people, animals and monsters.
+struct Character
+{
+	std::string name;
+	// what kind of character it is
+	std::string prototype;
+	// for the player; may be empty
+	std::string title;
+	// empty if it can't be seen
+	std::string model_file;
+	// that tells what it does, among the game's scripts
+	std::string script;
+	// that begins when a player talks to it; may be empty
+	std::string dialog;
+	// that decides who are its friends
+	std::string faction;
+	// of the feet, in meters
+	glm::vec3 position{0.0f};
+	// that it looks in, of length 1
+	glm::vec3 direction{0.0f, 1.0f, 0.0f};
+	// in meters per second
+	float walking_speed = 1.0f;
+	float running_speed = 6.0f;
+	// how far it sees, in meters
+	float sight = 30.0f;
+	// of the capsule that it needs room for
+	float radius = 0.4f;
+	float height = 1.8f;
+	bool flies = false;
+	// it stays where it is, even in the air
+	bool is_fixed = false;
+	// it can't be seen from further away
+	float max_distance = 70.0f;
+};
+
+// Those that are in a level at the beginning; the problems get what is missing.
+std::vector<Character> load_characters(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
+} // namespace world

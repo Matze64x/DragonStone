@@ -1,4 +1,8 @@
 add_library(world STATIC
+	characters.cpp
+	characters.hpp
+	episode.cpp
+	episode.hpp
 	items.cpp
 	items.hpp
 	level.cpp

@@ -1,0 +1,144 @@
+#include "world/characters.hpp"
+
+#include <format>
+#include <optional>
+#include <unordered_map>
+#include <utility>
+
+#include "formats/xml_document.hpp"
+#include "world/xml_values.hpp"
+
+namespace world
+{
+namespace
+{
+// a child element that only has text
+std::string_view get_text(const formats::XmlElement& parent, std::string_view name)
+{
+	const std::optional<formats::XmlElement> child = parent.find_child(name);
+	return child ? child->get_text() : std::string_view();
+}
+
+struct Prototype
+{
+	std::string visual;
+	std::string script;
+	std::string faction;
+	std::string physics;
+	float walking_speed = 1.0f;
+	float running_speed = 6.0f;
+	float sight = 30.0f;
+	bool flies = false;
+};
+
+struct Size
+{
+	float radius = 0.0f;
+	float height = 0.0f;
+};
+
+std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFiles& files, Episode episode)
+{
+	std::unordered_map<std::string, Prototype> prototypes;
+	const std::optional<formats::XmlDocument> document = read_xml(files, get_episode_directory(episode) + "/rpgstats_characterprototypes.xml");
+	const std::optional<formats::XmlElement> list = document ? document->get_root().find_child("Characters") : std::nullopt;
+	if (!list) return prototypes;
+	for (const formats::XmlElement source : list->get_children())
+	{
+		Prototype prototype{.visual = std::string(get_text(source, "VisualUUID")), .script = std::string(get_text(source, "DefaultScript")), .faction = std::string(get_text(source, "FactionName")), .physics = std::string(get_text(source, "PhysicsPrototypeName"))};
+		prototype.flies = get_text(source, "IsFlying") == "1";
+		if (const std::optional<formats::XmlElement> stats = source.find_child("BaseStats"))
+		{
+			for (const formats::XmlElement stat : stats->get_children())
+			{
+				const std::string_view type = stat.find_attribute("Type").value_or("");
+				float* const value = type == "WalkingSpeed" ? &prototype.walking_speed : type == "RunningSpeed" ? &prototype.running_speed : type == "Sight" ? &prototype.sight : nullptr;
+				if (value) *value = parse_float(get_attribute(stat, "Value"));
+			}
+		}
+		prototypes.try_emplace(std::string(get_attribute(source, "UUID")), std::move(prototype));
+	}
+	return prototypes;
+}
+
+// the files of the models, by the name of the visual
+std::unordered_map<std::string, std::string> read_visuals(const formats::GameFiles& files, Episode episode)
+{
+	std::unordered_map<std::string, std::string> visuals;
+	const std::optional<formats::XmlDocument> document = read_xml(files, get_episode_directory(episode) + "/rpgstats_characterprototypes_visual.xml");
+	const std::optional<formats::XmlElement> list = document ? document->get_root().find_child("Visuals") : std::nullopt;
+	if (!list) return visuals;
+	for (const formats::XmlElement visual : list->get_children())
+	{
+		std::string file = std::format("Win32/Characters/Templates/{}.cat", get_text(visual, "TemplateName"));
+		if (files.find(file)) visuals.try_emplace(std::string(get_attribute(visual, "UUID")), std::move(file));
+	}
+	return visuals;
+}
+
+std::unordered_map<std::string, Size> read_sizes(const formats::GameFiles& files, Episode episode)
+{
+	std::unordered_map<std::string, Size> sizes;
+	const std::optional<formats::XmlDocument> document = read_xml(files, get_episode_directory(episode) + "/rpgstats_characterphysicsprototypes.xml");
+	const std::optional<formats::XmlElement> list = document ? document->get_root().find_child("CharacterPhysics") : std::nullopt;
+	if (!list) return sizes;
+	for (const formats::XmlElement physics : list->get_children())
+	{
+		const float radius = parse_float(get_text(physics, "Radius"));
+		// theirs is only that of the part between the round ends
+		sizes.try_emplace(std::string(get_attribute(physics, "Name")), Size{.radius = radius, .height = parse_float(get_text(physics, "Height")) + 2.0f * radius});
+	}
+	return sizes;
+}
+} // namespace
+
+std::vector<Character> load_characters(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems)
+{
+	const std::unordered_map<std::string, Prototype> prototypes = read_prototypes(files, episode);
+	const std::unordered_map<std::string, std::string> visuals = read_visuals(files, episode);
+	const std::unordered_map<std::string, Size> sizes = read_sizes(files, episode);
+	std::vector<Character> characters;
+	visit_contents(files, episode, level_directory, "Characters", [&](const formats::XmlElement& source)
+	{
+		const std::optional<formats::XmlElement> rotation = source.find_child("NiMatrix3");
+		const std::optional<formats::XmlElement> position = source.find_child("NiPoint3");
+		Character character{.name = std::string(get_attribute(source, "UUID")), .prototype = std::string(get_attribute(source, "PrototypeUUID"))};
+		const auto prototype = prototypes.find(character.prototype);
+		if (prototype == prototypes.end() || !rotation || !position)
+		{
+			problems.push_back(std::format("The character {} has no prototype or place", character.name));
+			return;
+		}
+		const auto get_own = [&](std::string_view name) { return source.find_attribute(name).value_or(""); };
+		character.title = get_own("Name");
+		character.script = get_own("Script").empty() ? prototype->second.script : std::string(get_own("Script"));
+		character.dialog = get_own("Dialog");
+		character.faction = prototype->second.faction;
+		character.position = read_vector(*position);
+		// they look against the second axis of their models
+		character.direction = read_rotation(*rotation) * glm::vec3(0.0f, -1.0f, 0.0f);
+		character.walking_speed = prototype->second.walking_speed;
+		character.running_speed = prototype->second.running_speed;
+		character.sight = prototype->second.sight;
+		character.flies = prototype->second.flies;
+		character.is_fixed = get_own("FreezePhysics") == "1";
+		if (const std::optional<std::string_view> range = source.find_attribute("CullingRange")) character.max_distance = parse_float(*range);
+		if (const auto size = sizes.find(prototype->second.physics); size != sizes.end())
+		{
+			character.radius = size->second.radius;
+			character.height = size->second.height;
+		}
+		// the first one that there is counts
+		for (const std::string_view name : {get_own("VisualPrototypeUUIDOverride"), get_own("VisualPrototypeUUID"), std::string_view(prototype->second.visual)})
+		{
+			const auto visual = visuals.find(std::string(name));
+			if (visual == visuals.end()) continue;
+			character.model_file = visual->second;
+			break;
+		}
+		if (character.model_file.empty()) problems.push_back(std::format("The character {} has no model ({})", character.name, get_own("VisualPrototypeUUID")));
+		characters.push_back(std::move(character));
+	});
+	return characters;
+}
+} // namespace world

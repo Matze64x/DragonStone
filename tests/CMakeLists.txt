@@ -23,6 +23,7 @@ add_executable(formats_tests
 	formats/nif_tests.cpp
 	formats/nif_writer.cpp
 	formats/nif_writer.hpp
+	formats/osiris_tests.cpp
 	formats/spt_tests.cpp
 	formats/spt_writer.cpp
 	formats/spt_writer.hpp
@@ -80,3 +81,9 @@ add_executable(sim_tests
 target_include_directories(sim_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sim_tests PRIVATE sim engine_options Catch2::Catch2WithMain)
 catch_discover_tests(sim_tests)
+
+add_executable(story_tests
+	story/story_machine_tests.cpp
+)
+target_link_libraries(story_tests PRIVATE story engine_options Catch2::Catch2WithMain)
+catch_discover_tests(story_tests)

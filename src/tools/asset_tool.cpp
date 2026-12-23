@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -29,6 +30,7 @@
 #include "formats/gamebryo_file.hpp"
 #include "formats/kfm.hpp"
 #include "formats/nif.hpp"
+#include "formats/osiris.hpp"
 #include "formats/spt.hpp"
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
@@ -42,6 +44,7 @@
 #include "sim/navigation.hpp"
 #include "sim/script_host.hpp"
 #include "sim/simulation.hpp"
+#include "story/story_machine.hpp"
 #include "tools/xml_names.hpp"
 #include "world/items.hpp"
 #include "world/level.hpp"
@@ -56,6 +59,7 @@ constexpr std::string_view usage =
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
 	"  verify-scripts <game directory>              load every script\n"
+	"  verify-story <game directory>                play the stories without a game\n"
 	"  verify-levels <game directory> [text]        load every level whose name contains <text> and tell what is missing in it\n";
 
 bool contains_text(const formats::GameFiles::Entry& entry, std::string_view text)
@@ -152,6 +156,7 @@ void parse(std::string_view name, std::span<const std::byte> data)
 	// a few XML files, which only the original's navigation needs, are plain text
 	if (name.ends_with(".xml") && !name.contains("/ai/")) formats::XmlDocument{data};
 	else if (name.ends_with(".kfm")) formats::read_kfm(data);
+	else if (name.ends_with(".osi")) formats::read_osiris(data);
 	else if (name.ends_with(".spt")) formats::read_spt(data);
 	else if (formats::is_gamebryo_file(data)) formats::read_nif(data);
 }
@@ -246,6 +251,81 @@ std::size_t verify_models(const formats::GameFiles& files)
 		if (!std::isfinite(size.x + size.y + size.z)) throw std::runtime_error("The animated model has no valid size");
 	});
 	std::println("{} models, {} meshes ({} without a texture), {} animations, {} failures", model_count.load(), mesh_count.load(), untextured_count.load(), animation_count.load(), failure_count);
+	return failure_count;
+}
+
+// a game in which nothing exists, but that does what the story waits for
+class EmptyGame : public story::StoryHost
+{
+public:
+	// raised one after the other
+	std::vector<std::pair<std::string, story::Tuple>> events;
+	std::map<std::string, std::size_t> call_counts;
+
+	void call(const std::string& name, std::span<const story::Value> parameters) override
+	{
+		call_counts[name]++;
+		const story::Tuple values(parameters.begin(), parameters.end());
+		if (name == "SetGlobalEvent") events.emplace_back("EventGlobalEventSet", values);
+		else if (name == "ClearGlobalEvent") events.emplace_back("EventGlobalEventCleared", values);
+		else if (name == "LaunchTimer") events.emplace_back("EngineTimerFinished", story::Tuple{values[0], values[2]});
+		else if (name == "StartDialog") events.emplace_back("EngineDialogEnds", story::Tuple{values[0], values[1], int32_t(1)});
+	}
+	bool query(const std::string&, std::span<story::Value> parameters) override
+	{
+		for (story::Value& parameter : parameters)
+		{
+			if (parameter.index() == 0) parameter = int32_t(1);
+		}
+		return true;
+	}
+};
+
+std::size_t verify_story(const formats::GameFiles& files)
+{
+	std::size_t failure_count = 0;
+	for (const world::Episode episode : {world::Episode::EgoDraconis, world::Episode::FlamesOfVengeance})
+	{
+		const std::string name = world::get_episode_directory(episode) + "/story/story.div.osi";
+		const formats::GameFiles::Entry* const entry = files.find(name);
+		if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
+		const formats::OsirisStory source = formats::read_osiris(files.read(*entry));
+		EmptyGame game;
+		story::StoryMachine machine(source, game);
+		machine.start();
+		const auto count_goals = [&](story::StoryMachine::GoalState wanted) { return std::ranges::count(machine.get_state().goals, wanted); };
+		std::println("{}: {} goals, {} active at the beginning", name, source.goals.size() - 1, count_goals(story::StoryMachine::GoalState::Active));
+		// timers can start each other without an end
+		constexpr std::size_t max_events = 20000;
+		// everything that a rule waits for, several times, as one thing leads to another
+		constexpr int round_count = 3;
+		std::size_t event_count = 0;
+		for (int round = 0; round < round_count; round++)
+		{
+			for (const auto& [event, parameters] : story::find_expected_events(source))
+			{
+				machine.raise_event(event, parameters);
+				event_count++;
+				for (std::size_t i = 0; i < 100 && !game.events.empty() && event_count < max_events; i++)
+				{
+					const auto [next, next_parameters] = game.events.front();
+					game.events.erase(game.events.begin());
+					machine.raise_event(next, next_parameters);
+					event_count++;
+				}
+				game.events.clear();
+			}
+		}
+		std::size_t fact_count = 0;
+		for (const auto& [database, facts] : machine.get_state().facts) fact_count += facts.size();
+		std::size_t call_count = 0;
+		for (const auto& [call, count] : game.call_counts) call_count += count;
+		std::println("  after {} events: {} goals active, {} completed, {} facts, {} calls of {} functions", event_count, count_goals(story::StoryMachine::GoalState::Active), count_goals(story::StoryMachine::GoalState::Completed), fact_count, call_count, game.call_counts.size());
+		const std::vector<std::string> problems = machine.take_problems();
+		for (const std::string& problem : problems) std::println("  {}", problem);
+		failure_count += problems.size();
+	}
+	std::println("{} failures", failure_count);
 	return failure_count;
 }
 
@@ -388,7 +468,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts") && count == 2) || (command == "verify-levels" && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story") && count == 2) || (command == "verify-levels" && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -399,7 +479,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

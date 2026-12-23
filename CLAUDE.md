@@ -29,6 +29,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. The game's own Lua scripts tell the characters what to do
   (`ScriptHost` runs them, `Characters` has the functions that they call; docs/formats/scripts.md). Uses Jolt for collisions and
   Recast to find ways (`Navigation`), which only its `.cpp` files include. Without vkte.
+- `src/story`: `StoryMachine` runs the rules of the original's compiled story (docs/formats/osiris.md). It knows nothing about the game but what `StoryHost` tells.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
@@ -56,6 +57,7 @@ ctest --preset debug
 ./build/release/src/tools/asset_tool verify gamedata/Divinity2      # after every change to the parsers; there must be no failures
 ./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
 ./build/release/src/tools/asset_tool verify-scripts gamedata/Divinity2   # the two that nothing uses fail
+./build/release/src/tools/asset_tool verify-story gamedata/Divinity2     # for src/story
 ./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim; takes a minute, or with a part of a name only some levels
 ```
 

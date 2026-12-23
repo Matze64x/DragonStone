@@ -22,6 +22,8 @@ add_library(formats STATIC
 	kfm.hpp
 	nif.cpp
 	nif.hpp
+	osiris.cpp
+	osiris.hpp
 	spt.cpp
 	spt.hpp
 	text.cpp

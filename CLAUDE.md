@@ -25,10 +25,12 @@ Claude commits here on its own: one self-contained, working change per commit. T
   looks like is documented in `docs/formats/`. `GameFiles` is everything in the archives as one directory tree.
 - `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
   The third axis points up. Characters are in centimeters, everything else (by the scale of its root) is in meters, like the world.
+- `src/world`: the game's levels, for now what doesn't move in them (`load_level`). Without vkte.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: owns the window and draws the frames. Only this and `src/app` may use vkte.
-- `src/app`: the executable. For now it shows the game's models (`model_viewer`): `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`.
+- `src/app`: the executable. For now it flies through the game's levels (`level_viewer`: `--level <part of a name>`, `--at <x>,<y>,<z>`, `--look <yaw>,<pitch>`), or
+  shows its models (`model_viewer`: `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`).
 - `dependencies/vkTurboEngine`: vkte, the Vulkan layer.
 
 Add a library (own directory, own CMake target) when its first code exists, not before. Code from Epochwright is copied, not shared.
@@ -49,6 +51,7 @@ cmake --preset release && cmake --build --preset release
 ctest --preset debug
 ./build/release/src/tools/asset_tool verify gamedata/Divinity2      # after every change to the parsers; there must be no failures
 ./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
+./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world
 ```
 
 To check rendering without watching:
@@ -58,6 +61,6 @@ To check rendering without watching:
 ```
 
 The game is found in `gamedata/Divinity2`; `--game <directory>` names another one. Validation messages appear on the console as `Vulkan: ...`;
-there must be none. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
+there must be none. That something loads doesn't mean that it is right: look at a screenshot of what a change affects. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
 Windows PC: `--gpu NVIDIA` and `--gpu AMD`. Always run the app with a timeout. `--input <file>` plays mouse and keyboard events and takes
 screenshots at given frames (see `input_script.hpp`); add `--user-data <directory>` to stay out of the user's data.

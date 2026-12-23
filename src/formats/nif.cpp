@@ -164,6 +164,24 @@ NifNode read_billboard_node(BlockReader& reader)
 	return node;
 }
 
+NifNode read_room(BlockReader& reader)
+{
+	NifNode node = read_node(reader);
+	// its walls, the portals that lead in and out, and what is in it, which are among the children as well
+	reader.read_bytes(std::size_t(reader.read_count(4 * sizeof(float))) * 4 * sizeof(float));
+	for (int i = 0; i < 3; i++) reader.read_references();
+	return node;
+}
+
+NifNode read_room_group(BlockReader& reader)
+{
+	NifNode node = read_node(reader);
+	// what is outside of all rooms, and the rooms
+	reader.read_reference();
+	reader.read_references();
+	return node;
+}
+
 NifNode read_sort_adjust_node(BlockReader& reader)
 {
 	NifNode node = read_node(reader);
@@ -676,6 +694,8 @@ const std::unordered_map<std::string_view, ReadBlock> block_readers{
 	{"NiNode", [](BlockReader& reader) -> NifBlock { return read_node(reader); }},
 	{"NiBillboardNode", [](BlockReader& reader) -> NifBlock { return read_billboard_node(reader); }},
 	{"NiSortAdjustNode", [](BlockReader& reader) -> NifBlock { return read_sort_adjust_node(reader); }},
+	{"NiRoom", [](BlockReader& reader) -> NifBlock { return read_room(reader); }},
+	{"NiRoomGroup", [](BlockReader& reader) -> NifBlock { return read_room_group(reader); }},
 	{"NiLODNode", [](BlockReader& reader) -> NifBlock { return read_lod_node(reader); }},
 	{"NiRangeLODData", [](BlockReader& reader) -> NifBlock { return read_lod_ranges(reader); }},
 	{"NiTriShape", [](BlockReader& reader) -> NifBlock { return read_mesh(reader); }},

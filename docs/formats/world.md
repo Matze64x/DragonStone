@@ -1,0 +1,38 @@
+# Levels
+
+A level is a directory such as `World/BrokenValley_2/Main`; its cellars and caves are levels of their own in `World/BrokenValley_2/Subregions`. The
+third axis points up. The scene is in centimeters, everything else in meters.
+
+## The scene
+
+`StaticMeshes.nif` has everything that is built into the level, within rooms (`NiRoom`) that the original uses to find out what can't be seen. Nodes
+whose names end with `_NDLWL` are the walls of rooms and not visible.
+
+What has several levels of detail is a `NiLODNode`. Its first child is the coarsest level and the only one with contents; the others are empty nodes
+that tell the place of a file `<number of the child>.nif`:
+
+- the ground: nodes `Terrain_Patch_<n>`, files in `Meshes/Terrain/<name of the node>/`
+- buildings: nodes such as `LODGroup01` below a node `ASSET_...`. `StaticAssets.xml` has an `AssetDescriptor` for each, whose `XRef` is that name; the
+  files are in `Win32/CompiledAssets/<filename>/<name of the node>/`. A name can have several descriptors with different nodes.
+
+In other files, the finest level may be any child. The one with the smallest distance in the `NiRangeLODData` is right.
+
+## The ground
+
+`Terrain.xml` lists the textures of the layers, for all of the ground. Layer 0 is the *last* one of the list. For each patch it tells which layers there are
+and where their masks are: `AlphaMapIndex` is the texture, `MaskIndex` the channel (red, green, blue, alpha). Layer 0 is everywhere, whatever its mask is;
+each further one covers those below it as far as its mask tells.
+
+The paths end with `.tga`, but the files are named `.dds`, and in fact they are Gamebryo files like all textures. The masks and `MegaTexture_NM` (the normals of
+the patch) use the first texture coordinates, in which the patch is cut into pieces. The layers use the second ones, multiplied by `TextureTiling`. The
+other mega textures are empty.
+
+## Scenery
+
+`scenery.xml` places objects: `PrototypeUUID` is a `sceneryitem` in `rpgstats_sceneryprototypes.xml`, whose `NIFFile` `Assets\Scenery\...` is the file
+`Win32/Scenery/Scenery/....item`. The rows of a `NiMatrix3` are stored from the last to the first one. An object isn't visible from further away than the
+`CullingDistance` of its own, or else the `CullDistance` of the prototype; 0 is none.
+
+## Not read yet
+
+`trees.xml` (SpeedTree), `vegetation*.xml` and `Vegetation/*` (grass), `Lights/<time of the day>/*.xml` (lamps, sky, fog, water), `customanimations`.

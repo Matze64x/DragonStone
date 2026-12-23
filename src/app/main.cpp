@@ -20,9 +20,11 @@
 #include "app/console.hpp"
 #include "app/input_script.hpp"
 #include "app/installation.hpp"
+#include "app/level_viewer.hpp"
 #include "app/model_viewer.hpp"
 #include "app/options.hpp"
 #include "app/product.hpp"
+#include "app/viewer.hpp"
 #include "formats/game_files.hpp"
 #include "render/renderer.hpp"
 #include "vkte_window/event_handler.hpp"
@@ -96,7 +98,7 @@ std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
 class Shell
 {
 public:
-	Shell(const app::Options& options, render::Renderer& renderer, app::ModelViewer& viewer) : options(options), renderer(renderer), viewer(viewer), gpu_name(renderer.get_gpu_name())
+	Shell(const app::Options& options, render::Renderer& renderer, app::Viewer& viewer) : options(options), renderer(renderer), viewer(viewer), gpu_name(renderer.get_gpu_name())
 	{
 		if (options.input_path) input_script.emplace(*options.input_path);
 	}
@@ -119,6 +121,7 @@ public:
 		const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 		viewer.update(event_handler, std::chrono::duration<float>(time - last_time).count());
 		last_time = time;
+		renderer.set_mouse_captured(viewer.captures_mouse());
 
 		if (options.screenshot_path && drawn_frames + 1 == *options.frame_limit) renderer.request_screenshot(*options.screenshot_path);
 		// a minimized window has no size to draw into
@@ -131,7 +134,7 @@ public:
 private:
 	const app::Options& options;
 	render::Renderer& renderer;
-	app::ModelViewer& viewer;
+	app::Viewer& viewer;
 	std::string gpu_name;
 	// needs the renderer's UI, which gets the events first
 	vkte::EventHandler event_handler;
@@ -160,8 +163,10 @@ void run(const app::Options& options)
 	spdlog::info("The game is in {}", game_directory.string());
 	const formats::GameFiles files(formats::find_archives(game_directory));
 	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
-	app::ModelViewer viewer(files, *renderer, options.model_name, options.animation_name, options.animation_time);
-	Shell shell(options, *renderer, viewer);
+	std::unique_ptr<app::Viewer> viewer;
+	if (!options.model_name.empty()) viewer = std::make_unique<app::ModelViewer>(files, *renderer, options.model_name, options.animation_name, options.animation_time);
+	else viewer = std::make_unique<app::LevelViewer>(files, *renderer, app::LevelViewer::Start{.level_name = options.level_name.empty() ? "BrokenValley_2" : options.level_name, .position = options.position, .direction = options.direction});
+	Shell shell(options, *renderer, *viewer);
 	while (shell.show()) {}
 }
 } // namespace

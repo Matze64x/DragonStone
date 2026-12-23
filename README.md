@@ -5,7 +5,7 @@ A modern engine for playing Divinity II: Developer's Cut on current systems.
 It is an independent project with its own code. It contains nothing of the original game and needs an installed copy of it, from which it
 reads the art, sounds, levels and data. It is not affiliated with the game's owners.
 
-Status: just started. Nothing can be played yet, but the characters and objects of the game can be viewed with their animations.
+Status: just started. Nothing can be played yet, but one can fly through the levels of the game, and view its characters and objects with their animations.
 
 ## Building
 

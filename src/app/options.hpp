@@ -16,7 +16,11 @@ struct Options
 	std::string gpu_name;
 	// where the game is installed
 	std::optional<std::string> game_directory;
-	// what the model viewer starts with: a part of the name of a model and of one of its animations
+	// what the level viewer starts with: a part of the name of a level, where the camera is, and its yaw and pitch in degrees
+	std::string level_name;
+	std::optional<std::array<float, 3>> position;
+	std::optional<std::array<float, 2>> direction;
+	// what the model viewer starts with instead: a part of the name of a model and of one of its animations
 	std::string model_name;
 	std::string animation_name;
 	// the animation stays at this time, in seconds

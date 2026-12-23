@@ -1,5 +1,6 @@
 import vkte;
 import model_common;
+import scene_common;
 
 [[vk::push_constant]]
 ConstantBuffer<model.PushConstants, ScalarDataLayout> pc;
@@ -39,8 +40,9 @@ model.Varyings main(uint vertex_index : SV_VulkanVertexID, uint instance_index :
 	}
 	model.Varyings output;
 	output.world_position = instance.transform.apply(position);
-	output.position = mul(vkte.get_ro_buffer<model.Scene>(pc.scene)[0].view_projection, float4(output.world_position, 1.0));
+	output.position = mul(vkte.get_ro_buffer<scene.Scene>(pc.scene)[0].view_projection, float4(output.world_position, 1.0));
 	output.uv = vertex.uv;
+	output.second_uv = vertex.second_uv;
 	output.normal = instance.transform.rotate(normal);
 	output.tangent = float4(instance.transform.rotate(tangent), vertex.tangent.w);
 	output.color = float4((uint4(vertex.color) >> uint4(0, 8, 16, 24)) & 0xff) / 255.0;

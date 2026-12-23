@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstdint>
+#include <limits>
+#include <span>
+
+#include <glm/glm.hpp>
+
+namespace render
+{
+// a model somewhere in the world
+struct ModelInstance
+{
+	// what Renderer::add_model() returned
+	uint32_t model = 0;
+	glm::mat4 transform{1.0f};
+	// where its nodes are within the model; have to exist until the frame is recorded
+	std::span<const glm::mat4> nodes;
+	// it isn't drawn from further away
+	float max_distance = std::numeric_limits<float>::max();
+};
+
+struct Camera
+{
+	glm::mat4 view_projection{1.0f};
+	glm::vec3 position{0.0f};
+};
+
+// Light and air. Colors are linear and may be brighter than 1.
+struct Environment
+{
+	// towards the sun, of length 1
+	glm::vec3 sun_direction = glm::normalize(glm::vec3(-0.4f, -0.7f, 0.8f));
+	glm::vec3 sun_color{3.0f, 2.8f, 2.4f};
+	// what comes from above and from below
+	glm::vec3 sky_light{0.45f, 0.52f, 0.62f};
+	glm::vec3 ground_light{0.20f, 0.17f, 0.14f};
+	glm::vec3 horizon_color{0.55f, 0.62f, 0.70f};
+	glm::vec3 zenith_color{0.13f, 0.24f, 0.46f};
+	// how much of the light is lost per unit of length; 0 for no fog
+	float fog_density = 0.0f;
+	float seconds = 0.0f;
+};
+
+struct View
+{
+	Camera camera;
+	Environment environment;
+	// has to exist until the frame is recorded
+	std::span<const ModelInstance> instances;
+};
+} // namespace render

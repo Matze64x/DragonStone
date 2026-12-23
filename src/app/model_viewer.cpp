@@ -116,9 +116,9 @@ void ModelViewer::update(const vkte::EventHandler& event_handler, float seconds)
 	update_pose();
 }
 
-render::ModelView ModelViewer::get_view(vk::Extent2D resolution) const
+render::View ModelViewer::get_view(vk::Extent2D resolution) const
 {
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height)), .position = camera.get_position()}, .instances = instances};
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height)), .position = camera.get_position()}, .environment = {}, .instances = instances};
 }
 
 void ModelViewer::draw_debug_ui()

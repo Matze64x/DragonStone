@@ -11,6 +11,7 @@ namespace model
 		// the fourth number is -1 if the bitangent points the other way, or 0 if there is no tangent
 		public float4 tangent;
 		public float2 uv;
+		public float2 second_uv;
 		// 8 bits each, red in the lowest ones
 		public uint color;
 	};
@@ -51,12 +52,6 @@ namespace model
 		public float alpha_threshold;
 	};
 
-	public struct Scene
-	{
-		public float4x4 view_projection;
-		public float3 camera_position;
-	};
-
 	public struct PushConstants
 	{
 		public vkte.BufferHandle scene;
@@ -66,6 +61,7 @@ namespace model
 		public vkte.BufferHandle instances;
 		public vkte.BufferHandle bones;
 		public vkte.BufferHandle materials;
+		// in the buffer of materials, or in that of grounds
 		public uint material;
 	};
 
@@ -77,5 +73,44 @@ namespace model
 		public float3 normal : NORMAL0;
 		public float4 tangent : TANGENT0;
 		public float4 color : COLOR0;
+		public float2 second_uv : TEXCOORD2;
 	};
+
+	public struct GroundLayer
+	{
+		public vkte.ImageHandle color;
+		public vkte.ImageHandle normal;
+		public float tiling;
+		// one of the four channels of both masks one after the other
+		public uint mask_channel;
+	};
+
+	public struct Ground
+	{
+		public vkte.ImageHandle masks[2];
+		public vkte.ImageHandle normal;
+		public uint layer_count;
+		public GroundLayer layers[9];
+	};
+
+	// a direction from a texture with its first two numbers in alpha and green, relative to the surface
+	public float3 read_normal(vkte.ImageHandle texture, float2 uv)
+	{
+		const float2 slope = vkte.get_texture(texture).Sample(uv).ag * 2.0 - 1.0;
+		return float3(slope, sqrt(saturate(1.0 - dot(slope, slope))));
+	}
+
+	// the normal in the world of one that is relative to the surface
+	public float3 to_world(Varyings input, float3 local_normal, bool is_front)
+	{
+		if (dot(input.normal, input.normal) < 1e-8) return float3(0.0, 0.0, 1.0);
+		float3 normal = normalize(input.normal);
+		if (input.tangent.w != 0.0 && dot(input.tangent.xyz, input.tangent.xyz) > 1e-8)
+		{
+			const float3 tangent = normalize(input.tangent.xyz - normal * dot(input.tangent.xyz, normal));
+			const float3 bitangent = cross(normal, tangent) * (input.tangent.w < 0.0 ? -1.0 : 1.0);
+			normal = normalize(tangent * local_normal.x + bitangent * local_normal.y + normal * local_normal.z);
+		}
+		return is_front ? normal : -normal;
+	}
 }

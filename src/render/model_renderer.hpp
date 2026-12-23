@@ -13,34 +13,12 @@
 
 #include "model/model.hpp"
 #include "render/textures.hpp"
+#include "render/view.hpp"
 #include "vkte/component.hpp"
 #include "vkte/engine.hpp"
 
 namespace render
 {
-// a model somewhere in the world
-struct ModelInstance
-{
-	// what ModelRenderer::add_model() returned
-	uint32_t model = 0;
-	glm::mat4 transform{1.0f};
-	// where its nodes are within the model; have to exist until the frame is recorded
-	std::span<const glm::mat4> nodes;
-};
-
-struct Camera
-{
-	glm::mat4 view_projection{1.0f};
-	glm::vec3 position{0.0f};
-};
-
-struct ModelView
-{
-	Camera camera;
-	// has to exist until the frame is recorded
-	std::span<const ModelInstance> instances;
-};
-
 // Draws any number of models, each of them any number of times.
 class ModelRenderer : public vkte::Component
 {
@@ -54,11 +32,27 @@ public:
 	// their resources live on until no frame uses them
 	void clear_models(vkte::MemoryManager& memory_manager);
 	// Collects what is to be drawn. Has to come before the engine begins the frame.
-	void prepare(vkte::Engine& engine, const ModelView& view);
-	// what prepare() was called with, first what covers things, then what can be seen through
-	void draw(vkte::Engine& engine, vk::CommandBuffer cb) const;
+	void prepare(vkte::Engine& engine, const View& view);
+	// What prepare() was called with: what covers things, and after the sky what can be seen through. The scene's image has to be bound.
+	void draw_solid(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, false); }
+	void draw_transparent(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, true); }
+	// light and camera of the frame, for shaders
+	vkte::BufferHandle get_scene(const vkte::Engine& engine) const { return frames[engine.get_current_frame()].scene.handle; }
+	// how many calls the GPU got for the last frame
+	std::size_t get_draw_count() const { return draws.size(); }
 
 private:
+	// in the order in which they are drawn
+	enum class Pass : uint8_t
+	{
+		Ground,
+		Solid,
+		Water,
+		Alpha,
+		Additive
+	};
+	static constexpr std::size_t pass_count = 5;
+
 	struct Mesh
 	{
 		vkte::BufferHandle vertices;
@@ -68,9 +62,12 @@ private:
 		uint32_t index_count = 0;
 		uint32_t node = 0;
 		std::vector<model::Bone> bones;
-		// in the buffer of all materials
+		// around all vertices, within the mesh
+		glm::vec3 center{0.0f};
+		float radius = 0.0f;
+		// in the buffer of all materials, or of all grounds
 		uint32_t material = 0;
-		model::Material::Blend blend = model::Material::Blend::None;
+		Pass pass = Pass::Solid;
 		bool is_two_sided = false;
 		bool writes_depth = true;
 	};
@@ -97,20 +94,30 @@ private:
 		FrameBuffer bones;
 	};
 
-	std::array<vkte::PipelineHandle, 3> pipelines;
+	// grows until the models are cleared, as it is on the GPU
+	struct Table
+	{
+		std::vector<std::byte> data;
+		uint32_t count = 0;
+		vkte::BufferHandle buffer;
+		bool has_changed = false;
+	};
+
+	std::array<vkte::PipelineHandle, pass_count> pipelines;
 	std::vector<Model> models;
 	// by name and color space
 	std::map<std::pair<std::string, ColorSpace>, vkte::ImageHandle> textures;
-	// as they are on the GPU
-	std::vector<std::byte> materials;
-	uint32_t material_count = 0;
-	vkte::BufferHandle material_buffer;
-	bool has_new_materials = false;
+	Table materials;
+	Table grounds;
+	// where those that several meshes have are in the table
+	std::map<const model::Ground*, uint32_t> ground_indices;
 	std::array<Frame, vkte::frames_in_flight> frames;
 	std::vector<Draw> draws;
 
 	vkte::ImageHandle find_texture(vkte::Engine& engine, const std::optional<model::Texture>& texture, ColorSpace color_space);
 	uint32_t add_material(vkte::Engine& engine, const model::Material& material);
+	uint32_t add_ground(vkte::Engine& engine, const model::Ground& ground);
+	void draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_transparent) const;
 	void upload(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const;
 };
 } // namespace render

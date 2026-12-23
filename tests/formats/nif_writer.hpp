@@ -17,8 +17,8 @@ public:
 	std::vector<std::byte> finish() const;
 
 	uint32_t add_node(const std::string& name, const std::vector<uint32_t>& children, std::vector<float> translation = {0.0f, 0.0f, 0.0f}, uint32_t flags = 0);
-	// a square of two triangles, with normals, tangents and texture coordinates
-	uint32_t add_square_data();
+	// a square of two triangles, with normals, tangents and texture coordinates; black if it has colors
+	uint32_t add_square_data(bool has_colors = false);
 	uint32_t add_mesh(const std::string& name, uint32_t data, uint32_t skin, const std::vector<uint32_t>& properties);
 	// an animation with a track for each node, which belongs to the interpolator
 	uint32_t add_sequence(const std::string& name, const std::vector<std::pair<std::string, uint32_t>>& tracks, float stop_time);

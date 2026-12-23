@@ -13,8 +13,6 @@ namespace render
 {
 namespace
 {
-constexpr std::array<float, 4> background_color{0.21f, 0.23f, 0.26f, 1.0f};
-
 // FIFO would block for as long as the window isn't visible on Wayland, and the whole game with it
 constexpr vkte::PresentSettings usual_present_settings{.mode = vk::PresentModeKHR::eMailbox, .limit_to_refresh_rate = true};
 
@@ -45,10 +43,12 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 	ensure_render_finished_semaphores();
 
 	engine.register_component(model_renderer);
+	engine.register_component(screen_renderer);
 	vkte::FrameSettings frame_settings;
 	frame_settings.color_format = engine.get_swapchain().get_color_format();
 	frame_settings.depth_format = engine.get_swapchain().get_depth_format();
 	engine.construct_components(frame_settings);
+	screen_renderer.resize(engine.get_memory_manager(), engine.get_swapchain().get_extent());
 }
 
 Renderer::~Renderer()
@@ -57,7 +57,7 @@ Renderer::~Renderer()
 	engine.destruct_components();
 }
 
-bool Renderer::draw_frame(const ModelView& view, const std::function<void()>& draw_ui, bool show_debug_window)
+bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window)
 {
 	if (resize_requested && !resize()) return false;
 
@@ -76,7 +76,7 @@ bool Renderer::draw_frame(const ModelView& view, const std::function<void()>& dr
 
 	vkte::Command& command = engine.get_command();
 	const vk::CommandBuffer cb = command.begin(frame.command_buffer);
-	record(cb, *image_idx, draw_ui, show_debug_window, screenshot_buffer);
+	record(cb, *image_idx, view, draw_ui, show_debug_window, screenshot_buffer);
 	cb.end();
 
 	const vk::SemaphoreSubmitInfo wait_info(engine.get(frame.image_available), 0, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
@@ -94,6 +94,11 @@ bool Renderer::draw_frame(const ModelView& view, const std::function<void()>& dr
 	}
 	engine.end_frame();
 	return true;
+}
+
+void Renderer::set_mouse_captured(bool is_captured)
+{
+	if (engine.get_window().get_relative_mouse_mode() != is_captured) engine.get_window().set_relative_mouse_mode(is_captured);
 }
 
 std::string Renderer::get_gpu_name() const
@@ -114,6 +119,7 @@ bool Renderer::resize()
 	engine.wait_idle();
 	if (!engine.resize(usual_present_settings)) return false;
 	ensure_render_finished_semaphores();
+	screen_renderer.resize(engine.get_memory_manager(), engine.get_swapchain().get_extent());
 	resize_requested = false;
 	return true;
 }
@@ -140,10 +146,62 @@ std::optional<uint32_t> Renderer::acquire_image(const FrameResources& frame)
 	}
 }
 
-void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer)
+void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
+{
+	const vkte::Swapchain& swapchain = engine.get_swapchain();
+	vkte::Image& image = screen_renderer.get_scene_image(engine.get_memory_manager());
+	// the previous frame may still read it
+	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
+		.image = image.get_image(),
+		.old_layout = vk::ImageLayout::eUndefined,
+		.new_layout = vk::ImageLayout::eColorAttachmentOptimal,
+		.src_stage = vk::PipelineStageFlagBits2::eFragmentShader,
+		.dst_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+		.dst_access = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite
+	});
+	vk::RenderingAttachmentInfo color_attachment;
+	color_attachment.imageView = image.get_view();
+	color_attachment.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+	// the sky covers what nothing else does
+	color_attachment.loadOp = vk::AttachmentLoadOp::eDontCare;
+	color_attachment.storeOp = vk::AttachmentStoreOp::eStore;
+	vk::RenderingAttachmentInfo depth_attachment;
+	depth_attachment.imageView = swapchain.get_depth_view();
+	depth_attachment.imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
+	depth_attachment.loadOp = vk::AttachmentLoadOp::eClear;
+	depth_attachment.storeOp = vk::AttachmentStoreOp::eDontCare;
+	depth_attachment.clearValue.depthStencil = vk::ClearDepthStencilValue(1.0f, 0);
+	vk::RenderingInfo rendering_info;
+	rendering_info.renderArea = vk::Rect2D(vk::Offset2D(0, 0), swapchain.get_extent());
+	rendering_info.layerCount = 1;
+	rendering_info.setColorAttachments(color_attachment);
+	rendering_info.pDepthAttachment = &depth_attachment;
+	rendering_info.pStencilAttachment = vkte::has_stencil(swapchain.get_depth_format()) ? &depth_attachment : nullptr;
+	cb.beginRendering(rendering_info);
+	const vk::Extent2D resolution = swapchain.get_extent();
+	// flipped, so that the second clip space coordinate points up
+	cb.setViewportWithCount(vk::Viewport(0.0f, float(resolution.height), float(resolution.width), -float(resolution.height), 0.0f, 1.0f));
+	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
+	model_renderer.draw_solid(engine, cb);
+	screen_renderer.draw_sky(engine, cb, view.camera, model_renderer.get_scene(engine));
+	model_renderer.draw_transparent(engine, cb);
+	cb.endRendering();
+	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
+		.image = image.get_image(),
+		.old_layout = vk::ImageLayout::eColorAttachmentOptimal,
+		.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal,
+		.src_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+		.src_access = vk::AccessFlagBits2::eColorAttachmentWrite,
+		.dst_stage = vk::PipelineStageFlagBits2::eFragmentShader,
+		.dst_access = vk::AccessFlagBits2::eShaderSampledRead
+	});
+}
+
+void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer)
 {
 	const vkte::Swapchain& swapchain = engine.get_swapchain();
 	const vk::Image color_image = swapchain.get_image(image_idx);
+	draw_scene(cb, view);
 
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
 		.image = color_image,
@@ -157,9 +215,9 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const std::funct
 	vk::RenderingAttachmentInfo color_attachment;
 	color_attachment.imageView = swapchain.get_view(image_idx);
 	color_attachment.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
-	color_attachment.loadOp = vk::AttachmentLoadOp::eClear;
+	// the picture covers all of it
+	color_attachment.loadOp = vk::AttachmentLoadOp::eDontCare;
 	color_attachment.storeOp = vk::AttachmentStoreOp::eStore;
-	color_attachment.clearValue.color = vk::ClearColorValue(background_color);
 	vk::RenderingAttachmentInfo depth_attachment;
 	depth_attachment.imageView = swapchain.get_depth_view();
 	depth_attachment.imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
@@ -175,10 +233,9 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const std::funct
 	rendering_info.pStencilAttachment = vkte::has_stencil(swapchain.get_depth_format()) ? &depth_attachment : nullptr;
 	cb.beginRendering(rendering_info);
 	const vk::Extent2D resolution = swapchain.get_extent();
-	// flipped, so that the second clip space coordinate points up
-	cb.setViewportWithCount(vk::Viewport(0.0f, float(resolution.height), float(resolution.width), -float(resolution.height), 0.0f, 1.0f));
+	cb.setViewportWithCount(vk::Viewport(0.0f, 0.0f, float(resolution.width), float(resolution.height), 0.0f, 1.0f));
 	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
-	model_renderer.draw(engine, cb);
+	screen_renderer.draw_picture(engine, cb);
 	// ImGui skips windows that are fully transparent, along with their input
 	ImGui::GetStyle().Alpha = show_debug_window ? 1.0f : 0.0f;
 	engine.get_ui().new_frame("Debug");

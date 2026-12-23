@@ -10,6 +10,8 @@
 
 #include "model/model.hpp"
 #include "render/model_renderer.hpp"
+#include "render/screen_renderer.hpp"
+#include "render/view.hpp"
 #include "vkte/engine.hpp"
 
 namespace render
@@ -35,14 +37,17 @@ public:
 
 	// Draws and presents one frame; draw_ui adds to the debug window, which may be hidden, and can open other ones. Returns false if
 	// there was nothing to draw into, such as while the window is minimized or its size changes.
-	bool draw_frame(const ModelView& view, const std::function<void()>& draw_ui, bool show_debug_window);
+	bool draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window);
 	// returns what ModelInstance::model refers to
 	uint32_t add_model(const model::Model& model) { return model_renderer.add_model(engine, model); }
 	void clear_models() { model_renderer.clear_models(engine.get_memory_manager()); }
+	std::size_t get_draw_count() const { return model_renderer.get_draw_count(); }
 	// the next frame first adapts to the window's new size
 	void request_resize() { resize_requested = true; }
 	// writes the next drawn frame as a binary PPM image
 	void request_screenshot(const std::filesystem::path& path) { screenshot_path = path; }
+	// hides the mouse pointer and keeps it from leaving the window
+	void set_mouse_captured(bool is_captured);
 	std::string get_gpu_name() const;
 	vk::Extent2D get_resolution();
 
@@ -53,8 +58,9 @@ private:
 		vkte::CommandBufferHandle command_buffer;
 	};
 
-	// before the engine, which it has to outlive
+	// before the engine, which they have to outlive
 	ModelRenderer model_renderer;
+	ScreenRenderer screen_renderer;
 	vkte::Engine engine;
 	std::array<FrameResources, vkte::frames_in_flight> frames;
 	// per swapchain image, since presenting uses them until the image is acquired again
@@ -65,7 +71,8 @@ private:
 	bool resize();
 	void ensure_render_finished_semaphores();
 	std::optional<uint32_t> acquire_image(const FrameResources& frame);
-	void record(vk::CommandBuffer cb, uint32_t image_idx, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer);
+	void draw_scene(vk::CommandBuffer cb, const View& view);
+	void record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer);
 	void present(uint32_t image_idx);
 	vkte::ResourceHandle create_screenshot_buffer();
 	void write_screenshot(vkte::ResourceHandle buffer, const std::filesystem::path& path);

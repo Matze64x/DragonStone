@@ -64,7 +64,7 @@ uint32_t NifWriter::add_node(const std::string& name, const std::vector<uint32_t
 	return add("NiNode", data);
 }
 
-uint32_t NifWriter::add_square_data()
+uint32_t NifWriter::add_square_data(bool has_colors)
 {
 	const std::vector<std::vector<float>> positions{{0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}, {10.0f, 10.0f, 0.0f}, {0.0f, 10.0f, 0.0f}};
 	const auto repeat = [](std::vector<std::byte>& data, const std::vector<float>& values)
@@ -87,7 +87,8 @@ uint32_t NifWriter::add_square_data()
 	append_floats(data, {5.0f, 5.0f, 0.0f, 8.0f});
 	append_u16(data, 0);
 	append_floats(data, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
-	append_u8(data, 0);
+	append_u8(data, has_colors ? 1 : 0);
+	if (has_colors) repeat(data, {0.0f, 0.0f, 0.0f, 0.0f});
 	repeat(data, {0.25f, 0.75f});
 	append_u16(data, 0);
 	append_u32(data, nothing);

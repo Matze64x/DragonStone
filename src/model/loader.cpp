@@ -5,6 +5,7 @@
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
@@ -107,18 +108,44 @@ private:
 			const uint32_t added = add_node(*node, parent);
 			nodes.emplace(index, added);
 			const Properties properties = collect_properties(*node);
+			if (node->kind == formats::NifNode::Kind::Lod)
+			{
+				if (const std::optional<uint32_t> child = find_finest_child(*node)) add_object(*child, added, properties, depth + 1);
+				return;
+			}
 			for (const uint32_t child : node->children)
 			{
-				if (child == formats::no_block) continue;
-				add_object(child, added, properties, depth + 1);
-				// the first one is the finest
-				if (node->kind == formats::NifNode::Kind::Lod) break;
+				if (child != formats::no_block) add_object(child, added, properties, depth + 1);
 			}
 		}
 		else if (const formats::NifMesh* const mesh = file->find<formats::NifMesh>(index))
 		{
 			if (!mesh->is_hidden() && find_detail_level(*file, *mesh) == 0) add_mesh(*mesh, parent, collect_properties(*mesh));
 		}
+	}
+
+	bool has_mesh(uint32_t index, int depth) const
+	{
+		if (depth > max_depth) return false;
+		if (file->find<formats::NifMesh>(index)) return true;
+		const formats::NifNode* const node = file->find<formats::NifNode>(index);
+		return node && std::ranges::any_of(node->children, [&](uint32_t child) { return has_mesh(child, depth + 1); });
+	}
+
+	// The one that is shown from the closest distance. Levels are empty if they are in files of their own.
+	std::optional<uint32_t> find_finest_child(const formats::NifNode& node) const
+	{
+		const formats::NifLodRanges* const lod = file->find<formats::NifLodRanges>(node.lod_ranges);
+		std::optional<uint32_t> finest;
+		float finest_distance = std::numeric_limits<float>::max();
+		for (std::size_t i = 0; i < node.children.size(); i++)
+		{
+			const float distance = lod && i < lod->ranges.size() ? lod->ranges[i].near_distance : float(i);
+			if (distance >= finest_distance || !has_mesh(node.children[i], 0)) continue;
+			finest = node.children[i];
+			finest_distance = distance;
+		}
+		return finest;
 	}
 
 	uint32_t add_node(const formats::NifPlaced& object, std::optional<uint32_t> parent)
@@ -134,18 +161,36 @@ private:
 		return uint32_t(model.nodes.size() - 1);
 	}
 
+	// Many meshes have colors, some of them black, that the original doesn't use.
+	bool uses_colors(const formats::NifMesh& mesh, const Properties& properties) const
+	{
+		for (const uint32_t index : mesh.extra_data)
+		{
+			const formats::NifExtraData* const data = file->find<formats::NifExtraData>(index);
+			if (!data || data->name != "UseColoring") continue;
+			if (const bool* const is_used = std::get_if<bool>(&data->value); is_used && *is_used) return true;
+		}
+		for (const uint32_t index : properties)
+		{
+			if (const formats::NifVertexColors* const colors = file->find<formats::NifVertexColors>(index)) return colors->are_used();
+		}
+		return false;
+	}
+
 	void add_mesh(const formats::NifMesh& source, std::optional<uint32_t> parent, const Properties& properties)
 	{
 		const formats::NifMeshData* const data = file->find<formats::NifMeshData>(source.data);
 		if (!data || data->positions.empty() || data->triangles.empty()) return;
-		Mesh mesh{.name = source.name, .node = 0, .vertices = std::vector<Vertex>(data->positions.size()), .skinning = {}, .bones = {}, .indices = {}, .material = read_material(properties)};
+		Mesh mesh{.name = source.name, .material_name = source.material_name, .node = 0, .vertices = std::vector<Vertex>(data->positions.size()), .skinning = {}, .bones = {}, .indices = {}, .material = read_material(properties)};
+		const bool has_colors = !data->colors.empty() && uses_colors(source, properties);
 		for (std::size_t i = 0; i < mesh.vertices.size(); i++)
 		{
 			Vertex& vertex = mesh.vertices[i];
 			vertex.position = glm::make_vec3(data->positions[i].data());
 			vertex.normal = data->normals.empty() ? glm::vec3(0.0f) : glm::make_vec3(data->normals[i].data());
 			vertex.uv = data->uv_sets.empty() ? glm::vec2(0.0f) : glm::make_vec2(data->uv_sets[0][i].data());
-			vertex.color = data->colors.empty() ? glm::vec4(1.0f) : glm::make_vec4(data->colors[i].data());
+			vertex.second_uv = data->uv_sets.size() < 2 ? vertex.uv : glm::make_vec2(data->uv_sets[1][i].data());
+			vertex.color = has_colors ? glm::make_vec4(data->colors[i].data()) : glm::vec4(1.0f);
 			vertex.tangent = glm::vec4(0.0f);
 			if (!data->tangents.empty())
 			{
@@ -392,6 +437,13 @@ Model build_model(const formats::NifFile& file, std::string_view name, TextureCa
 	Model model;
 	Builder builder(model, textures);
 	add_roots(builder, file, name);
+	return model;
+}
+
+Model build_model(const formats::NifFile& file, uint32_t root, std::string_view name, TextureCache& textures)
+{
+	Model model;
+	Builder(model, textures).add(file, name, root);
 	return model;
 }
 

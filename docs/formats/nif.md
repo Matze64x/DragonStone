@@ -8,6 +8,8 @@ the block types, Larian's changes included; the parser is `src/formats/nif.cpp`.
 - `.item` files have a `CStreamableAssetData` as their root, which refers to the actual one.
 - Some directions of vertices (normals and the like) aren't numbers.
 - An object is hidden if the lowest bit of its flags is set.
+- Meshes often have vertex colors that don't count, and some are black. They only count if a `NiVertexColorProperty` tells so in the bits 4 and 5 of its flags,
+  or if the extra data `UseColoring` is set.
 
 ## Textures
 

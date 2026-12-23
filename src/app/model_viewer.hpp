@@ -8,26 +8,24 @@
 #include <vector>
 
 #include "app/orbit_camera.hpp"
+#include "app/viewer.hpp"
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
 #include "model/loader.hpp"
 #include "model/texture_cache.hpp"
-#include "render/renderer.hpp"
-#include "vkte_window/event_handler.hpp"
 
 namespace app
 {
 // Shows any of the game's models with its animations.
-class ModelViewer
+class ModelViewer : public Viewer
 {
 public:
 	// Starts with the first model and animation whose names contain these. The animation stays at the time, if there is one.
 	ModelViewer(const formats::GameFiles& files, render::Renderer& renderer, const std::string& model_name, const std::string& animation_name, std::optional<float> time);
 
-	void update(const vkte::EventHandler& event_handler, float seconds);
-	// valid until the next call of update()
-	render::ModelView get_view(vk::Extent2D resolution) const;
-	void draw_debug_ui();
+	void update(const vkte::EventHandler& event_handler, float seconds) override;
+	render::View get_view(vk::Extent2D resolution) const override;
+	void draw_debug_ui() override;
 
 private:
 	const formats::GameFiles& files;

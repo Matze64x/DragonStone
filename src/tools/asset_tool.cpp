@@ -29,6 +29,7 @@
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
 #include "tools/xml_names.hpp"
+#include "world/level.hpp"
 
 namespace
 {
@@ -38,7 +39,8 @@ constexpr std::string_view usage =
 	"  extract <game directory> <directory> [text]  unpack the files whose names contain <text>\n"
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
-	"  verify-models <game directory>               build the model and the animations of every file that has some\n";
+	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
+	"  verify-levels <game directory>               load every level and tell what is missing in it\n";
 
 std::string to_lower(std::string_view text)
 {
@@ -240,11 +242,34 @@ std::size_t verify_models(const formats::GameFiles& files)
 	return failure_count;
 }
 
+std::size_t verify_levels(const formats::GameFiles& files)
+{
+	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
+	std::size_t failure_count = 0;
+	for (const std::string& name : world::find_levels(files))
+	{
+		try
+		{
+			model::TextureCache textures(files);
+			const world::Level level = world::load_level(files, catalog, name, textures);
+			std::println("{}: {} models, {} placements, {} problems", name, level.models.size(), level.placements.size(), level.problems.size());
+			for (const std::string& problem : level.problems) std::println("  {}", problem);
+		}
+		catch (const std::exception& e)
+		{
+			std::println(stderr, "{}: {}", name, e.what());
+			failure_count++;
+		}
+	}
+	std::println("{} failures", failure_count);
+	return failure_count;
+}
+
 int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models") && count == 2);
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-levels") && count == 2);
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -255,7 +280,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : verify_models(files)) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : verify_levels(files)) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

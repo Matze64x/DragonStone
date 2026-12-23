@@ -103,6 +103,65 @@ TEST_CASE("a model is built from a file without what is hidden")
 	CHECK(bounds.max == glm::vec3(10.0f, 10.0f, 100.0f));
 }
 
+TEST_CASE("the colors of vertices only count if a property tells so")
+{
+	const auto get_color = [](std::optional<std::size_t> flags)
+	{
+		NifWriter writer;
+		writer.add_node("Scene Root", {1});
+		writer.add_mesh("Square", 2, nothing, flags ? std::vector<uint32_t>{3} : std::vector<uint32_t>{});
+		writer.add_square_data(true);
+		std::vector<std::byte> property;
+		append_u32(property, nothing);
+		append_u32(property, 0);
+		append_u32(property, nothing);
+		append_u16(property, flags.value_or(0));
+		writer.add("NiVertexColorProperty", property);
+		return build(writer).meshes.at(0).vertices.at(0).color;
+	};
+	CHECK(get_color(std::nullopt) == glm::vec4(1.0f));
+	CHECK(get_color(8) == glm::vec4(1.0f));
+	CHECK(get_color(40) == glm::vec4(0.0f));
+}
+
+TEST_CASE("the finest level of detail is the one for the closest distance")
+{
+	NifWriter writer;
+	const auto add_lod_node = [&](const std::vector<uint32_t>& children)
+	{
+		std::vector<std::byte> data;
+		append_u32(data, nothing);
+		append_u32(data, 0);
+		append_u32(data, nothing);
+		append_u16(data, 0);
+		append_floats(data, {0.0f, 0.0f, 0.0f});
+		append_floats(data, {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f});
+		append_u32(data, 0);
+		append_u32(data, nothing);
+		append_u32(data, children.size());
+		for (const uint32_t child : children) append_u32(data, child);
+		append_u32(data, 0);
+		append_u16(data, 0);
+		append_u32(data, 0);
+		append_u32(data, 1);
+		writer.add("NiLODNode", data);
+	};
+	add_lod_node({2, 3, 4});
+	std::vector<std::byte> ranges;
+	append_floats(ranges, {0.0f, 0.0f, 0.0f});
+	append_u32(ranges, 3);
+	append_floats(ranges, {100.0f, 1000.0f, 10.0f, 100.0f, 0.0f, 10.0f});
+	writer.add("NiRangeLODData", ranges);
+	writer.add_mesh("Low", 5, nothing, {});
+	writer.add_mesh("Medium", 5, nothing, {});
+	// this one is in a file of its own
+	writer.add_node("High", {});
+	writer.add_square_data();
+	const model::Model model = build(writer);
+	REQUIRE(model.meshes.size() == 1);
+	CHECK(model.meshes[0].name == "Medium");
+}
+
 TEST_CASE("bones move the vertices of a mesh together")
 {
 	const model::Model model = build(make_skinned_model());

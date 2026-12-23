@@ -216,6 +216,9 @@ struct NifAlpha : NifObject
 struct NifVertexColors : NifObject
 {
 	uint16_t flags = 0;
+
+	// otherwise, the mesh may have colors, but they don't count
+	bool are_used() const { return ((flags >> 4) & 3) != 0; }
 };
 
 struct NifSpecular : NifObject

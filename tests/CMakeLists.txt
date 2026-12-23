@@ -24,6 +24,8 @@ add_executable(formats_tests
 	formats/nif_writer.cpp
 	formats/nif_writer.hpp
 	formats/xml_document_tests.cpp
+	formats/xml_writer.cpp
+	formats/xml_writer.hpp
 )
 target_include_directories(formats_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(formats_tests PRIVATE formats libdeflate_static engine_options Catch2::Catch2WithMain)
@@ -43,3 +45,20 @@ add_executable(model_tests
 target_include_directories(model_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(model_tests PRIVATE model libdeflate_static engine_options Catch2::Catch2WithMain)
 catch_discover_tests(model_tests)
+
+add_executable(world_tests
+	formats/archive_writer.cpp
+	formats/archive_writer.hpp
+	formats/byte_writer.cpp
+	formats/byte_writer.hpp
+	formats/gamebryo_writer.cpp
+	formats/gamebryo_writer.hpp
+	formats/nif_writer.cpp
+	formats/nif_writer.hpp
+	formats/xml_writer.cpp
+	formats/xml_writer.hpp
+	world/level_tests.cpp
+)
+target_include_directories(world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(world_tests PRIVATE world libdeflate_static engine_options Catch2::Catch2WithMain)
+catch_discover_tests(world_tests)

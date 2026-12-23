@@ -10,7 +10,10 @@ namespace app
 const char* const usage =
 	"Options:\n"
 	"  --game <directory>   where the game is installed, instead of the one that the program finds\n"
-	"  --model <name>       show the first of the game's models whose name contains <name>\n"
+	"  --level <name>       fly through the first of the game's levels whose name contains <name>\n"
+	"  --at <x>,<y>,<z>     from there, in meters\n"
+	"  --look <yaw>,<pitch> in this direction, in degrees\n"
+	"  --model <name>       show the first of the game's models whose name contains <name> instead\n"
 	"  --animation <name>   and its first animation whose name contains <name>\n"
 	"  --time <seconds>     at this time instead of moving\n"
 	"  --gpu <name>         use the GPU whose name contains <name>\n"
@@ -24,7 +27,7 @@ const char* const usage =
 
 namespace
 {
-constexpr std::array<std::string_view, 10> options_with_value{"--game", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 13> options_with_value{"--game", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -37,12 +40,29 @@ std::optional<uint32_t> parse_number(std::string_view text, uint32_t min, uint32
 	return value;
 }
 
-std::optional<float> parse_time(std::string_view text)
+std::optional<float> parse_float(std::string_view text)
 {
 	float value = 0.0f;
 	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (error != std::errc() || end != text.data() + text.size() || !std::isfinite(value) || value < 0.0f) return std::nullopt;
+	if (error != std::errc() || end != text.data() + text.size() || !std::isfinite(value)) return std::nullopt;
 	return value;
+}
+
+// numbers with commas in between
+template<std::size_t N>
+std::optional<std::array<float, N>> parse_floats(std::string_view text)
+{
+	std::array<float, N> values;
+	for (std::size_t i = 0; i < N; i++)
+	{
+		const std::size_t end = i + 1 < N ? text.find(',') : text.size();
+		if (end == std::string_view::npos) return std::nullopt;
+		const std::optional<float> value = parse_float(text.substr(0, end));
+		if (!value) return std::nullopt;
+		values[i] = *value;
+		text.remove_prefix(std::min(end + 1, text.size()));
+	}
+	return values;
 }
 
 std::optional<std::array<uint32_t, 2>> parse_window_size(std::string_view text)
@@ -75,10 +95,21 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			else if (name == "--user-data") options.user_directory = value;
 			else if (name == "--input") options.input_path = value;
 			else if (name == "--screenshot") options.screenshot_path = value;
+			else if (name == "--level") options.level_name = value;
+			else if (name == "--at")
+			{
+				options.position = parse_floats<3>(value);
+				if (!options.position) return std::unexpected("--at needs three numbers like 10,-20,5, not \"" + std::string(value) + "\"");
+			}
+			else if (name == "--look")
+			{
+				options.direction = parse_floats<2>(value);
+				if (!options.direction) return std::unexpected("--look needs two numbers like 90,-10, not \"" + std::string(value) + "\"");
+			}
 			else if (name == "--time")
 			{
-				options.animation_time = parse_time(value);
-				if (!options.animation_time) return std::unexpected("--time needs a number of seconds, not \"" + std::string(value) + "\"");
+				options.animation_time = parse_float(value);
+				if (!options.animation_time || *options.animation_time < 0.0f) return std::unexpected("--time needs a number of seconds, not \"" + std::string(value) + "\"");
 			}
 			else if (name == "--window")
 			{

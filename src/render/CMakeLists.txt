@@ -1,10 +1,14 @@
 add_library(render STATIC
+	frustum.hpp
 	model_renderer.cpp
 	model_renderer.hpp
 	renderer.cpp
 	renderer.hpp
+	screen_renderer.cpp
+	screen_renderer.hpp
 	textures.cpp
 	textures.hpp
+	view.hpp
 )
 target_include_directories(render PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(render PUBLIC model vkte PRIVATE engine_options)

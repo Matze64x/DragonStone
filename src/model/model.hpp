@@ -47,6 +47,28 @@ struct Texture
 	bool repeats_v = true;
 };
 
+// The ground, painted with several layers one over the other.
+struct Ground
+{
+	struct Layer
+	{
+		Texture color;
+		std::optional<Texture> normal;
+		// how often it is repeated within the second texture coordinates
+		float tiling = 1.0f;
+		// that tells where it is: one of the four channels of both masks one after the other; none for the lowest layer, which is everywhere
+		std::optional<uint32_t> mask_channel;
+	};
+
+	// from the lowest to the highest one
+	std::vector<Layer> layers;
+	// these use the first texture coordinates
+	std::array<std::optional<Texture>, 2> masks;
+	std::optional<Texture> normal;
+};
+// more than two masks can tell
+constexpr std::size_t max_ground_layers = 9;
+
 struct Material
 {
 	enum class Blend : uint8_t
@@ -56,6 +78,9 @@ struct Material
 		Additive
 	};
 
+	// if there is one, it replaces the textures
+	std::shared_ptr<const Ground> ground;
+	bool is_water = false;
 	std::optional<Texture> color;
 	// its first two numbers are in alpha and green
 	std::optional<Texture> normal;
@@ -79,6 +104,8 @@ struct Vertex
 	// the fourth number is -1 if the bitangent points the other way, or 0 if there is no tangent
 	glm::vec4 tangent;
 	glm::vec2 uv;
+	// the same as the first ones if there is only one set
+	glm::vec2 second_uv;
 	glm::vec4 color;
 };
 
@@ -102,6 +129,8 @@ struct Bone
 struct Mesh
 {
 	std::string name;
+	// of the original's shaders
+	std::string material_name;
 	// that it moves with, unless it has bones
 	uint32_t node = 0;
 	std::vector<Vertex> vertices;

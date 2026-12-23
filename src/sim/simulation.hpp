@@ -55,6 +55,7 @@ public:
 	Characters* get_characters() { return characters.get(); }
 	std::size_t get_player_count() const { return players.size(); }
 	const PlayerState& get_player(std::size_t player) const;
+	void move_player(std::size_t player, glm::vec3 position, float yaw);
 	// stays until the next one, except that a jump is only for one tick
 	void set_input(std::size_t player, const PlayerInput& input);
 	void tick();

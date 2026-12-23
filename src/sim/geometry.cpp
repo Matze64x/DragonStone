@@ -2,9 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
+
+#include "formats/text.hpp"
 
 namespace sim
 {
@@ -27,19 +30,19 @@ Geometry build_geometry(const world::Level& level)
 			for (const uint32_t index : mesh.indices) meshes[i].indices.push_back(first + index);
 		}
 	}
-	const auto add_placement = [&](std::size_t model, const glm::mat4& transform, bool is_door)
+	const auto add_placement = [&](std::size_t model, const glm::mat4& transform, bool is_door, std::string name)
 	{
-		if (!meshes[model].indices.empty()) geometry.placements.push_back({.mesh = model, .transform = transform, .is_door = is_door});
+		if (!meshes[model].indices.empty()) geometry.placements.push_back({.mesh = model, .transform = transform, .is_door = is_door, .name = std::move(name)});
 	};
 	for (const world::Placement& placement : level.placements)
 	{
-		if (placement.is_solid) add_placement(placement.model, placement.transform, false);
+		if (placement.is_solid) add_placement(placement.model, placement.transform, false, placement.name.empty() ? std::string() : "scenery/" + formats::to_lower(placement.name));
 	}
 	for (std::size_t i = 0; i < level.items.size(); i++)
 	{
 		// the small ones lie around, and nobody should stumble over them
 		const bool is_door = level.items[i].type == "Door";
-		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door);
+		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + formats::to_lower(level.items[i].name));
 	}
 	for (const world::Character& character : level.characters) geometry.places.push_back(character.position);
 	for (const world::Item& item : level.items) geometry.places.push_back(glm::vec3(item.transform[3]));

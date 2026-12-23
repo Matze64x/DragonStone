@@ -44,6 +44,8 @@ struct CharacterState
 	// that it was told to play, in lower case; empty if it only stands or walks
 	std::string animation;
 	uint64_t animation_tick = 0;
+	// otherwise, it isn't there for anybody
+	bool is_on_stage = true;
 	// whether it does anything; it sleeps while no player is near
 	bool is_awake = false;
 	bool is_dead = false;
@@ -57,8 +59,8 @@ public:
 	{
 		std::string level_directory;
 		std::vector<world::Character> characters;
-		// as many as characters; may be null
-		std::vector<std::shared_ptr<const AnimationTimes>> animation_times;
+		// by the file of the model; it and its results may be null
+		std::function<std::shared_ptr<const AnimationTimes>(const std::string&)> get_animation_times;
 		// by their names in lower case, like the paths; those of other levels are ignored
 		std::unordered_map<std::string, world::Point> points;
 		std::unordered_map<std::string, world::Path> paths;
@@ -72,7 +74,47 @@ public:
 	Characters(const Characters&) = delete;
 	Characters& operator=(const Characters&) = delete;
 
+	// what happened to a character that the game has to know about
+	struct Report
+	{
+		enum class Kind
+		{
+			// it has done what it was told; the text is that of the order
+			OrderDone,
+			// its script begins a dialog, whose name is the text
+			Dialog,
+			// its script tells the story about something, whose name is the text
+			Event
+		};
+
+		Kind kind = Kind::OrderDone;
+		std::size_t character = 0;
+		std::string text;
+		bool value = false;
+	};
+
 	std::size_t get_count() const { return characters.size(); }
+	// comes in while the game is running; returns its index, which stays the same
+	std::size_t add(world::Character character);
+	// by the name, whose case doesn't matter
+	std::optional<std::size_t> find_index(const std::string& name) const;
+	static CharacterId to_id(std::size_t character) { return first_character_id + CharacterId(character); }
+	void set_on_stage(std::size_t character, bool is_on_stage);
+	// It begins from the start. A script that doesn't exist means that it stands still.
+	void set_script(std::size_t character, const std::string& script);
+	void teleport(std::size_t character, glm::vec3 position, std::optional<float> yaw);
+	void set_speeds(std::size_t character, std::optional<float> walking_speed, std::optional<float> running_speed);
+	// While it is held, its script waits. Whoever holds it can let it look somewhere and play animations.
+	void hold(std::size_t character, bool is_held);
+	void look_at(std::size_t character, glm::vec3 position);
+	// in lower case; empty for none
+	void show_animation(std::size_t character, const std::string& animation);
+	// Orders come before the script, which goes on afterwards. The text is reported when they are done.
+	void order_walk(std::size_t character, glm::vec3 destination, bool runs, const std::string& text);
+	void order_animation(std::size_t character, const std::string& animation, const std::string& text);
+	void cancel_orders(std::size_t character);
+	// since the last call
+	std::vector<Report> take_reports();
 	const world::Character& get_source(std::size_t character) const;
 	const CharacterState& get_state(std::size_t character) const;
 	// The positions of the players' feet, by their numbers. Has to be called once for every tick.
@@ -134,6 +176,12 @@ private:
 		bool is_used = true;
 	};
 
+	struct Order
+	{
+		Action action;
+		std::string text;
+	};
+
 	struct Path
 	{
 		std::string name;
@@ -153,6 +201,10 @@ private:
 		// it is the function for when nothing special happens
 		bool is_usual_run = false;
 		std::optional<Action> action;
+		std::optional<Order> order;
+		bool is_held = false;
+		// where it turns while it is held
+		std::optional<float> held_yaw;
 		// until then, it does nothing after its script has ended
 		uint64_t rest_tick = 0;
 		bool has_failed = false;
@@ -172,6 +224,8 @@ private:
 	std::unordered_map<std::string, world::Path> paths;
 	std::vector<Character> characters;
 	std::unordered_map<std::string, CharacterId> ids;
+	std::vector<Report> reports;
+	std::function<std::shared_ptr<const AnimationTimes>(const std::string&)> get_animation_times;
 	std::vector<Variable> variables;
 	std::unordered_map<std::string, std::size_t> variable_indices;
 	Random random;
@@ -190,6 +244,8 @@ private:
 	void add_question_functions();
 	Character& get_current() { return characters.at(std::size_t(current - first_character_id)); }
 	Character* find(CharacterId id);
+	float get_animation_time(const Character& character, const std::string& animation) const;
+	Action make_walk(std::vector<glm::vec3> destinations, float tolerance, double seconds, bool runs) const;
 	std::optional<glm::vec3> find_position(CharacterId id);
 	const world::Point* find_point(const std::string& name) const;
 	CharacterId find_nearest_player(glm::vec3 position) const;
@@ -204,7 +260,7 @@ private:
 	bool should_be_awake(const Character& character) const;
 	void run_script(Character& character);
 	// each returns whether it is over
-	bool act(Character& character);
+	bool act(Character& character, Action& action);
 	bool act(Character& character, Walk& walk);
 	bool act(Character& character, const Turn& turn);
 	bool act(Character& character, Follow& follow);

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +26,8 @@ public:
 	// be used at all.
 	std::optional<std::string> load(world::Episode episode, const std::string& directory, const std::string& lighting_name);
 	void load_lighting(std::size_t index);
+	// Shows only a part of the scenery and items. The first function gets names in lower case, the second one tells where an item is, if it is anywhere.
+	void filter(const std::function<bool(const std::string&)>& is_scenery_visible, const std::function<std::optional<glm::mat4>(const world::Item&)>& place_item);
 
 	const world::Level& get_level() const { return level; }
 	const std::vector<std::string>& get_lighting_names() const { return lighting_names; }

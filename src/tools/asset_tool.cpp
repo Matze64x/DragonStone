@@ -16,6 +16,7 @@
 #include <mutex>
 #include <optional>
 #include <print>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -34,6 +35,7 @@
 #include "formats/spt.hpp"
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
+#include "game/game.hpp"
 #include "model/animation.hpp"
 #include "model/loader.hpp"
 #include "model/model.hpp"
@@ -42,6 +44,7 @@
 #include "sim/collision.hpp"
 #include "sim/geometry.hpp"
 #include "sim/navigation.hpp"
+#include "sim/random.hpp"
 #include "sim/script_host.hpp"
 #include "sim/simulation.hpp"
 #include "story/story_machine.hpp"
@@ -63,6 +66,7 @@ constexpr std::string_view usage =
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
 	"  verify-scripts <game directory>              load every script\n"
 	"  verify-story <game directory>                play the stories without a game\n"
+	"  verify-game <game directory> [text]          play in every level whose name contains <text>\n"
 	"  verify-levels <game directory> [text]        load every level whose name contains <text> and tell what is missing in it\n";
 
 bool contains_text(const formats::GameFiles::Entry& entry, std::string_view text)
@@ -488,11 +492,149 @@ std::size_t verify_levels(const formats::GameFiles& files, std::string_view text
 	return failure_count;
 }
 
+// Plays without a picture: enters every area of a level, talks to everybody and chooses anything.
+class Visitor
+{
+public:
+	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), game(files, {.episode = episode, .seed = 1, .get_animation_times = nullptr}) {}
+
+	std::size_t visit(const std::vector<std::string>& levels)
+	{
+		for (const std::string& name : levels)
+		{
+			const game::LevelRequest place = find_beginning(name);
+			if (!has_started) game.start(place);
+			has_started = true;
+			follow(place);
+			std::size_t area_count = 0;
+			for (const auto& [area_name, area] : triggers.areas)
+			{
+				if (area.kind != world::Area::Kind::Story || area.corners.empty() || formats::to_lower(area.level_directory) != formats::to_lower(name)) continue;
+				glm::vec2 middle(0.0f);
+				for (const glm::vec2 corner : area.corners) middle += corner / float(area.corners.size());
+				go(name, glm::vec3(middle, area.bottom + 0.1f));
+				area_count++;
+			}
+			std::size_t talk_count = 0;
+			const std::size_t character_count = game.get_simulation()->get_characters()->get_count();
+			for (std::size_t i = 0; i < character_count; i++)
+			{
+				// it may have been sent away in between
+				if (formats::to_lower(level.name) != formats::to_lower(name)) follow(place);
+				// those who came later aren't there anymore after a new beginning
+				if (i >= game.get_simulation()->get_characters()->get_count()) break;
+				const sim::CharacterState& state = game.get_simulation()->get_characters()->get_state(i);
+				if (!state.is_on_stage) continue;
+				go(name, state.position + glm::vec3(0.0f, -1.2f, 0.2f));
+				const std::optional<game::Target> target = game.find_target(0);
+				if (!target || target->kind != game::Target::Kind::Character) continue;
+				tick({.interacts = true});
+				talk_count++;
+				finish_talk();
+			}
+			std::println("{}: {} areas, {} talks, {} quests, {} lines", name, area_count, talk_count, game.get_quests().size(), line_count);
+		}
+		for (const std::string& problem : problems) std::println("  {}", problem);
+		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
+		return endless_count;
+	}
+
+private:
+	const formats::GameFiles& files;
+	const formats::CharacterCatalog& catalog;
+	world::Episode episode;
+	world::Triggers triggers;
+	world::Level level;
+	game::Game game;
+	sim::Random random{1};
+	bool has_started = false;
+	std::size_t line_count = 0;
+	std::size_t endless_count = 0;
+	std::set<std::string> problems;
+
+	game::LevelRequest find_beginning(const std::string& name) const
+	{
+		game::LevelRequest place{.level_directory = name};
+		for (const auto& [point_name, point] : triggers.points)
+		{
+			if (point.is_beginning && formats::to_lower(point.level_directory) == formats::to_lower(name)) place.position = point.position;
+		}
+		return place;
+	}
+
+	// loads the level that the game wants, or else the given one
+	void follow(const game::LevelRequest& place)
+	{
+		if (!game.get_level_request()) game.request_level(place);
+		const std::string directory = game.get_level_request()->level_directory;
+		if (formats::to_lower(directory) != formats::to_lower(level.name))
+		{
+			model::TextureCache textures(files);
+			level = world::load_level(files, catalog, episode, directory, textures);
+		}
+		game.enter(level);
+		finish_talk();
+	}
+
+	void tick(const game::PlayerInput& input)
+	{
+		game.tick(std::span(&input, 1));
+		for (std::string& problem : game.take_problems()) problems.insert(std::move(problem));
+	}
+
+	void go(const std::string& name, glm::vec3 position)
+	{
+		if (formats::to_lower(level.name) != formats::to_lower(name) || game.get_level_request()) follow(find_beginning(name));
+		if (game.get_level_request()) return;
+		game.get_simulation()->move_player(0, position, 0.0f);
+		for (int i = 0; i < 5; i++) tick({});
+		finish_talk();
+	}
+
+	void finish_talk()
+	{
+		constexpr int max_steps = 10000;
+		for (int i = 0; i < max_steps; i++)
+		{
+			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.is_cutscene())) return;
+			game::PlayerInput input{.skips = true};
+			if (!game.get_dialog() && !game.get_message())
+			{
+				tick(input);
+				continue;
+			}
+			if (game.get_message()) input.choice = uint32_t(random.next_int(0, int(game.get_message()->buttons.size()) - 1));
+			else if (const std::size_t count = game.get_dialog()->get_choices().size(); count > 0) input.choice = uint32_t(random.next_int(0, int(count) - 1));
+			else line_count++;
+			tick(input);
+		}
+		problems.insert(game.get_dialog() ? "The dialog " + game.get_dialog()->get_dialog().name + " doesn't end" : "A cutscene doesn't end while somebody says " + (game.get_remarks().empty() ? std::string("nothing") : game.get_remarks().front()->get_dialog().name));
+		endless_count++;
+	}
+};
+
+std::size_t verify_game(const formats::GameFiles& files, std::string_view text)
+{
+	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
+	std::size_t failure_count = 0;
+	for (const world::Episode episode : {world::Episode::EgoDraconis, world::Episode::FlamesOfVengeance})
+	{
+		std::vector<std::string> levels;
+		for (const std::string& name : world::find_levels(files))
+		{
+			if (world::get_episode(name) == episode && formats::to_lower(name).contains(formats::to_lower(text))) levels.push_back(name);
+		}
+		if (!levels.empty()) failure_count += Visitor(files, catalog, episode).visit(levels);
+	}
+	std::println("{} failures", failure_count);
+	return failure_count;
+}
+
 int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story") && count == 2) || (command == "verify-levels" && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || (command == "xml" && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story") && count == 2) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -503,7 +645,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

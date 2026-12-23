@@ -87,3 +87,9 @@ add_executable(story_tests
 )
 target_link_libraries(story_tests PRIVATE story engine_options Catch2::Catch2WithMain)
 catch_discover_tests(story_tests)
+
+add_executable(game_tests
+	game/dialog_player_tests.cpp
+)
+target_link_libraries(game_tests PRIVATE game engine_options Catch2::Catch2WithMain)
+catch_discover_tests(game_tests)

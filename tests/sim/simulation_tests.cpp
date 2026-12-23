@@ -30,6 +30,23 @@ TEST_CASE("rays and balls stop at what is solid")
 	CHECK(collision.get_lowest_height() == Approx(-1.0f).margin(0.1));
 }
 
+TEST_CASE("solid things can be taken away and come back")
+{
+	TestLevel level;
+	level.add_box({2.0f, 2.0f, 2.0f}, {0.0f, 5.0f, 0.0f});
+	level.placements.back().name = "scenery/ledge";
+	sim::Collision collision(level);
+	const auto is_blocked = [&] { return collision.cast_ray({0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}, 10.0f).has_value(); };
+	CHECK(is_blocked());
+	collision.set_solid("scenery/ledge", false);
+	collision.set_solid("scenery/ledge", false);
+	collision.set_solid("scenery/other", false);
+	CHECK_FALSE(is_blocked());
+	collision.set_solid("scenery/ledge", true);
+	CHECK(is_blocked());
+	collision.set_solid("scenery/ledge", false);
+}
+
 TEST_CASE("placements are scaled and turned")
 {
 	TestLevel level;

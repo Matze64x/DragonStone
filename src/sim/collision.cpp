@@ -123,7 +123,10 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 		if (!shape || scale <= 0.0f) continue;
 		const glm::quat rotation = glm::normalize(glm::quat_cast(glm::mat3(placement.transform) / scale));
 		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, solid_layer);
-		if (const JPH::Body* const body = bodies.CreateBody(settings)) added.push_back(body->GetID());
+		const JPH::Body* const body = bodies.CreateBody(settings);
+		if (!body) continue;
+		added.push_back(body->GetID());
+		if (!placement.name.empty()) named_bodies.emplace(placement.name, body->GetID().GetIndexAndSequenceNumber());
 	}
 	if (!added.empty())
 	{
@@ -136,11 +139,28 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 
 Collision::~Collision()
 {
+	JPH::BodyInterface& bodies = system->GetBodyInterface();
 	JPH::BodyIDVector all;
 	system->GetBodies(all);
-	if (all.empty()) return;
-	system->GetBodyInterface().RemoveBodies(all.data(), int(all.size()));
-	system->GetBodyInterface().DestroyBodies(all.data(), int(all.size()));
+	for (const JPH::BodyID body : all)
+	{
+		// some may have been taken away
+		if (bodies.IsAdded(body)) bodies.RemoveBody(body);
+		bodies.DestroyBody(body);
+	}
+}
+
+void Collision::set_solid(const std::string& name, bool is_solid)
+{
+	JPH::BodyInterface& bodies = system->GetBodyInterface();
+	const auto [first, last] = named_bodies.equal_range(name);
+	for (auto entry = first; entry != last; ++entry)
+	{
+		const JPH::BodyID body(entry->second);
+		if (bodies.IsAdded(body) == is_solid) continue;
+		if (is_solid) bodies.AddBody(body, JPH::EActivation::DontActivate);
+		else bodies.RemoveBody(body);
+	}
 }
 
 std::optional<float> Collision::cast_ray(glm::vec3 start, glm::vec3 direction, float max_distance) const

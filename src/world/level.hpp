@@ -23,6 +23,8 @@ namespace world
 // a model somewhere in a level
 struct Placement
 {
+	// only for scenery, which the story can take away
+	std::string name;
 	// among those of the level
 	std::size_t model = 0;
 	glm::mat4 transform{1.0f};

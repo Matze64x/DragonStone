@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -15,6 +16,7 @@ namespace world
 struct Character
 {
 	std::string name;
+	std::string level_directory;
 	// what kind of character it is
 	std::string prototype;
 	// for the player; may be empty
@@ -46,6 +48,8 @@ struct Character
 	float max_distance = 70.0f;
 };
 
+// Those of all levels by their names in lower case, as the story moves some of them to other levels.
+std::unordered_map<std::string, Character> load_all_characters(const formats::GameFiles& files, Episode episode);
 // Those that are in a level at the beginning; the problems get what is missing.
 std::vector<Character> load_characters(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
 } // namespace world

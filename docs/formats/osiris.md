@@ -41,3 +41,4 @@ rule's variables belongs to each column. The numbers of the variables are the sa
 - A call without a name completes the goal of the rule. Then the calls at its end are done, and the goals after it begin. Goals without others before them begin with the game.
 - The case of texts doesn't matter. `SysCompleteGoal` and `SysActivateGoal` sometimes name goals that don't exist.
 - `Random(FUNCTION_Math, n, x)` gives at least 0 and less than n.
+- `EngineDialogEnds(ENGINE_Divinity, name, x)`: x is 1 if the dialog was broken off; the story often begins it again then.

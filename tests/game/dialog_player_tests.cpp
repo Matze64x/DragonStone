@@ -1,0 +1,124 @@
+#include <set>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "game/dialog_player.hpp"
+
+namespace
+{
+using world::Dialog;
+
+struct TestFlags
+{
+	std::set<std::string> flags;
+
+	game::DialogPlayer::Flags get()
+	{
+		return {.is_set = [this](const std::string& name) { return flags.contains(name); }, .set = [this](const std::string& name, bool value)
+		{
+			if (value) flags.insert(name);
+			else flags.erase(name);
+		}};
+	}
+};
+
+// Rose greets, the player can ask or leave, and she answers.
+Dialog make_dialog()
+{
+	Dialog dialog{.name = "Rose"};
+	dialog.lines.push_back({.speaker = "Rose", .text = "You again.", .needed_flags = {"0;0"}, .next = {2, 3}});
+	dialog.lines.push_back({.speaker = "Rose", .text = "Who are you?", .set_flags = {"0;0"}, .next = {2, 3}});
+	dialog.lines.push_back({.is_choice = true, .speaker = "Player", .text = "Nice house.", .forbidden_flags = {"0;1"}, .next = {4}});
+	dialog.lines.push_back({.is_choice = true, .speaker = "Player", .text = "Goodbye.", .set_flags = {"Left"}, .next = {5}});
+	dialog.lines.push_back({.speaker = "Rose", .text = "I know.", .set_flags = {"0;1"}, .next = {2, 3}});
+	dialog.lines.push_back({.is_end = true, .speaker = "Rose", .text = "Bye."});
+	dialog.beginnings = {0, 1};
+	return dialog;
+}
+} // namespace
+
+TEST_CASE("a dialog goes from line to line and to the choices")
+{
+	TestFlags flags;
+	game::DialogPlayer player(make_dialog(), flags.get());
+	CHECK(player.get_line().text == "Who are you?");
+	CHECK(player.get_choices().empty());
+	// nothing can be chosen yet
+	player.choose(0);
+	CHECK(player.get_line().text == "Who are you?");
+	player.tick(0.5f);
+	CHECK(player.get_choices().empty());
+	player.tick(1.5f);
+	CHECK(player.get_choices() == std::vector<std::size_t>{2, 3});
+	player.tick(100.0f);
+	CHECK_FALSE(player.is_over());
+	player.choose(0);
+	CHECK(player.get_line().text == "I know.");
+	player.skip();
+	// one doesn't say the same thing twice
+	CHECK(player.get_choices() == std::vector<std::size_t>{3});
+	player.choose(0);
+	CHECK(flags.flags.contains("Left"));
+	CHECK(player.get_line().text == "Bye.");
+	player.tick(2.0f);
+	CHECK(player.is_over());
+	const game::DialogPlayer second(make_dialog(), flags.get());
+	CHECK(second.get_line().text == "You again.");
+}
+
+TEST_CASE("a dialog without a possible beginning is over at once")
+{
+	TestFlags flags;
+	Dialog dialog = make_dialog();
+	dialog.beginnings = {0};
+	CHECK(game::DialogPlayer(dialog, flags.get()).is_over());
+}
+
+TEST_CASE("nobody has to choose in automated dialogs")
+{
+	TestFlags flags;
+	Dialog dialog = make_dialog();
+	dialog.is_automated = true;
+	game::DialogPlayer player(dialog, flags.get());
+	for (int i = 0; i < 20; i++) player.tick(1.0f);
+	CHECK(player.is_over());
+	CHECK(flags.flags.contains("0;1"));
+}
+
+TEST_CASE("lines without a text can't go around in circles forever")
+{
+	TestFlags flags;
+	Dialog dialog;
+	dialog.lines.push_back({.next = {0}});
+	dialog.beginnings = {0};
+	game::DialogPlayer player(dialog, flags.get());
+	player.tick(1.0f);
+	CHECK_FALSE(player.is_over());
+}
+
+TEST_CASE("animations and cameras follow the time")
+{
+	TestFlags flags;
+	Dialog dialog;
+	Dialog::Line line{.speaker = "Rose", .text = "Hm.", .next = {}};
+	line.animations = {{.speaker = "Rose", .name = "CF_No_01", .start = 0.0f, .length = 1.0f}, {.speaker = "Rose", .name = "FACE_Rose_1", .length = 5.0f, .is_layered = true}, {.speaker = "Rose", .name = "CF_Yes_01", .start = 2.0f, .length = 1.0f}};
+	line.cameras = {{.start = 0.5f, .yaw = 1.0f}, {.start = 3.0f, .yaw = 2.0f}};
+	dialog.lines.push_back(line);
+	dialog.beginnings = {0};
+	game::DialogPlayer player(dialog, flags.get());
+	CHECK(player.find_animation("Rose") == "cf_no_01");
+	CHECK(player.find_animation("Player").empty());
+	CHECK(player.find_camera()->yaw == 1.0f);
+	player.tick(1.5f);
+	CHECK(player.find_animation("Rose").empty());
+	player.tick(1.0f);
+	CHECK(player.find_animation("Rose") == "cf_yes_01");
+	player.tick(1.0f);
+	CHECK(player.find_camera()->yaw == 2.0f);
+	// as long as the lips move
+	CHECK_FALSE(player.is_over());
+	player.tick(2.0f);
+	CHECK(player.is_over());
+}

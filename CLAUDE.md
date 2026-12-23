@@ -30,6 +30,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
   (`ScriptHost` runs them, `Characters` has the functions that they call; docs/formats/scripts.md). Uses Jolt for collisions and
   Recast to find ways (`Navigation`), which only its `.cpp` files include. Without vkte.
 - `src/story`: `StoryMachine` runs the rules of the original's compiled story (docs/formats/osiris.md). It knows nothing about the game but what `StoryHost` tells.
+- `src/game`: `Game` is the whole campaign without a picture: the current level's simulation, the story (`story_calls.cpp` has what it can tell the game to do), dialogs, quests, and what
+  is kept about characters and items while the players are elsewhere. Whoever runs it loads the levels that it asks for.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
@@ -58,6 +60,7 @@ ctest --preset debug
 ./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
 ./build/release/src/tools/asset_tool verify-scripts gamedata/Divinity2   # the two that nothing uses fail
 ./build/release/src/tools/asset_tool verify-story gamedata/Divinity2     # for src/story
+./build/release/src/tools/asset_tool verify-game gamedata/Divinity2      # plays in all levels; run it for parts of the names at once, such as BrokenValley_, DZ1, Exp_
 ./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim; takes a minute, or with a part of a name only some levels
 ```
 

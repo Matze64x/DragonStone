@@ -3,7 +3,7 @@
 #include <cmath>
 #include <exception>
 #include <numbers>
-#include <unordered_map>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -11,49 +11,55 @@
 
 namespace app
 {
-CharacterScene::CharacterScene(const std::vector<world::Character>& characters, model::CharacterLibrary& library, render::Renderer& renderer)
+void CharacterScene::clear()
 {
-	std::unordered_map<std::string, uint32_t> renderer_models;
-	for (const world::Character& character : characters)
+	shown.clear();
+	renderer_models.clear();
+	animation_times.clear();
+	library.clean_up();
+}
+
+std::shared_ptr<const model::CharacterModel> CharacterScene::load(const std::string& model_file)
+{
+	if (model_file.empty()) return nullptr;
+	try
 	{
-		Shown& next = shown.emplace_back(Shown{.last_position = character.position, .position = character.position});
-		if (character.model_file.empty()) continue;
-		try
-		{
-			next.model = library.load(character.model_file);
-			const auto [renderer_model, is_new] = renderer_models.try_emplace(character.model_file);
-			if (is_new) renderer_model->second = renderer.add_model(next.model->model);
-			next.view.emplace(next.model, renderer_model->second);
-		}
-		catch (const std::exception& e)
-		{
-			spdlog::warn("{}: {}", character.model_file, e.what());
-		}
+		return library.load(model_file);
+	}
+	catch (const std::exception& e)
+	{
+		spdlog::warn("{}: {}", model_file, e.what());
+		return nullptr;
 	}
 }
 
-std::vector<std::shared_ptr<const sim::AnimationTimes>> CharacterScene::get_animation_times() const
+std::shared_ptr<const sim::AnimationTimes> CharacterScene::get_animation_times(const std::string& model_file)
 {
-	std::unordered_map<const model::AnimationSet*, std::shared_ptr<const sim::AnimationTimes>> known;
-	std::vector<std::shared_ptr<const sim::AnimationTimes>> all;
-	for (const Shown& character : shown)
+	const std::shared_ptr<const model::CharacterModel> source = load(model_file);
+	if (!source) return nullptr;
+	std::shared_ptr<const sim::AnimationTimes>& times = animation_times[source->animations.get()];
+	if (!times)
 	{
-		std::shared_ptr<const sim::AnimationTimes>& next = all.emplace_back();
-		if (!character.model) continue;
-		std::shared_ptr<const sim::AnimationTimes>& times = known[character.model->animations.get()];
-		if (!times)
-		{
-			const std::shared_ptr<sim::AnimationTimes> result = std::make_shared<sim::AnimationTimes>();
-			for (const model::Animation& animation : character.model->animations->get_animations()) result->try_emplace(formats::to_lower(animation.get_name()), animation.get_duration());
-			times = result;
-		}
-		next = times;
+		const std::shared_ptr<sim::AnimationTimes> result = std::make_shared<sim::AnimationTimes>();
+		for (const model::Animation& animation : source->animations->get_animations()) result->try_emplace(formats::to_lower(animation.get_name()), animation.get_duration());
+		times = result;
 	}
-	return all;
+	return times;
+}
+
+void CharacterScene::add(const world::Character& character)
+{
+	Shown& next = shown.emplace_back(Shown{.last_position = character.position, .position = character.position});
+	next.model = load(character.model_file);
+	if (!next.model) return;
+	const auto [renderer_model, is_new] = renderer_models.try_emplace(character.model_file);
+	if (is_new) renderer_model->second = renderer.add_model(next.model->model);
+	next.view.emplace(next.model, renderer_model->second);
 }
 
 void CharacterScene::remember(const sim::Characters& characters)
 {
+	for (std::size_t i = shown.size(); i < characters.get_count(); i++) add(characters.get_source(i));
 	for (std::size_t i = 0; i < shown.size(); i++)
 	{
 		const sim::CharacterState& state = characters.get_state(i);
@@ -73,7 +79,7 @@ void CharacterScene::update(const sim::Characters& characters, float part, float
 		const world::Character& source = characters.get_source(i);
 		character.position = glm::distance(character.last_position, state.position) < max_step ? glm::mix(character.last_position, state.position, part) : state.position;
 		character.yaw = character.last_yaw + std::remainder(state.yaw - character.last_yaw, 2.0f * std::numbers::pi_v<float>) * part;
-		character.is_visible = character.view && !state.is_dead && glm::distance(camera_position, character.position) < source.max_distance;
+		character.is_visible = character.view && state.is_on_stage && !state.is_dead && glm::distance(camera_position, character.position) < source.max_distance;
 		if (character.is_visible) character.view->update({.speed = state.speed, .walking_speed = source.walking_speed, .running_speed = source.running_speed, .animation = state.animation, .animation_start = state.animation_tick}, seconds);
 	}
 }

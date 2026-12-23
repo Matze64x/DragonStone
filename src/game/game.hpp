@@ -1,0 +1,335 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "formats/game_files.hpp"
+#include "formats/osiris.hpp"
+#include "game/dialog_player.hpp"
+#include "sim/collision.hpp"
+#include "sim/navigation.hpp"
+#include "sim/simulation.hpp"
+#include "story/story_machine.hpp"
+#include "world/characters.hpp"
+#include "world/episode.hpp"
+#include "world/items.hpp"
+#include "world/level.hpp"
+#include "world/quests.hpp"
+#include "world/triggers.hpp"
+
+namespace game
+{
+// What a player wants during a tick; all that a player's machine has to send.
+struct PlayerInput
+{
+	sim::PlayerInput movement;
+	// with what is nearest
+	bool interacts = false;
+	// goes on with a dialog without waiting
+	bool skips = false;
+	// takes one of the choices of a dialog or a message
+	std::optional<uint32_t> choice;
+};
+
+struct LevelRequest
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	float yaw = 0.0f;
+};
+
+// something that a player could use
+struct Target
+{
+	enum class Kind
+	{
+		Character,
+		Item
+	};
+
+	Kind kind = Kind::Item;
+	// among the characters of the simulation or the items of the level
+	std::size_t index = 0;
+};
+
+// a look at something that the story wants to show
+struct CameraShot
+{
+	glm::vec3 position{0.0f};
+	// of length 1
+	glm::vec3 direction{0.0f, 1.0f, 0.0f};
+	// across the picture in degrees
+	float field_of_view = 90.0f;
+};
+
+struct Message
+{
+	std::string text;
+	// one or two
+	std::vector<std::string> buttons;
+	// by which the story knows it
+	std::string name;
+};
+
+// The whole campaign: the level where the players are, and everything that is kept while they are elsewhere. It shows nothing by itself. Levels are loaded by whoever
+// runs it, as they are needed for the pictures as well.
+class Game : private story::StoryHost
+{
+public:
+	struct Setup
+	{
+		world::Episode episode = world::Episode::EgoDraconis;
+		uint64_t seed = 0;
+		// by the file of the model; may be null
+		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_animation_times;
+	};
+
+	// The files have to outlive it. Throws a std::runtime_error if the game has no story, a FormatError if it isn't valid.
+	Game(const formats::GameFiles& files, Setup setup);
+	~Game() override;
+	Game(const Game&) = delete;
+	Game& operator=(const Game&) = delete;
+
+	// Begins the story. The first level is the one that is given, or else the usual one.
+	void start(std::optional<LevelRequest> first_level);
+	// Where the players have to go. Whoever runs the game loads the level and calls enter(); until then, nothing happens.
+	const std::optional<LevelRequest>& get_level_request() const { return level_request; }
+	void request_level(LevelRequest request) { level_request = std::move(request); }
+	// the level has to stay until the next one
+	void enter(const world::Level& level);
+	void tick(std::span<const PlayerInput> inputs);
+
+	// null before the first level
+	sim::Simulation* get_simulation() { return simulation.get(); }
+	const sim::Collision* get_collision() const { return collision.get(); }
+	world::Episode get_episode() const { return setup.episode; }
+	// null if the players don't talk to anybody
+	const DialogPlayer* get_dialog() const { return dialog.get(); }
+	// what characters say while the game goes on
+	const std::vector<std::unique_ptr<DialogPlayer>>& get_remarks() const { return remarks; }
+	// where a speaker of the dialog is; nullopt if it isn't in the level
+	std::optional<glm::vec3> find_speaker(const std::string& speaker) const;
+	const std::optional<Message>& get_message() const { return message; }
+	// a hint for the player; empty if there is none
+	const std::string& get_hint() const { return hint; }
+	std::optional<Target> find_target(std::size_t player) const;
+	bool is_item_visible(const world::Item& item) const;
+	// in lower case
+	bool is_scenery_visible(const std::string& name) const { return !hidden_scenery.contains(name); }
+	// changes whenever something else can be seen
+	uint64_t get_visibility_version() const { return visibility_version; }
+	// nullopt for the usual view
+	std::optional<CameraShot> get_camera_shot() const { return camera_shot; }
+	// Where an item is. The story moves some of them.
+	glm::mat4 get_item_transform(const world::Item& item) const;
+	// the player can only watch
+	bool is_cutscene() const { return cutscene; }
+	struct QuestEntry
+	{
+		const world::Quest* quest = nullptr;
+		const world::Quest::Status* status = nullptr;
+	};
+	// the newest one comes last
+	std::vector<QuestEntry> get_quests() const;
+	bool has_event(const std::string& name) const { return global_events.contains(name); }
+	const story::StoryMachine& get_story() const { return *story_machine; }
+	// what isn't as it should be, for the log
+	std::vector<std::string> take_problems();
+
+private:
+	using Values = std::span<const story::Value>;
+
+	// what the story changed about a character, wherever it is
+	struct CharacterRecord
+	{
+		std::optional<bool> is_on_stage;
+		std::optional<std::string> script;
+		std::optional<std::string> dialog;
+		std::optional<LevelRequest> place;
+		std::optional<float> walking_speed;
+		std::optional<float> running_speed;
+		// a mark above its head: 0 nothing, 1 has a quest, 2 waits for it, 3 has a reward
+		int quest_mark = 0;
+	};
+	struct ItemRecord
+	{
+		std::optional<bool> is_on_stage;
+		std::optional<bool> is_locked;
+		bool is_open = false;
+		bool can_be_used = true;
+		// where the story has moved it to
+		std::optional<glm::vec3> position;
+		// the character or item that has it, in lower case; empty if it lies in the level
+		std::string owner;
+	};
+	struct Timer
+	{
+		std::string name;
+		uint64_t end_tick = 0;
+	};
+	struct Registration
+	{
+		// both in lower case
+		std::string area;
+		std::string character;
+		bool is_inside = false;
+	};
+
+	const formats::GameFiles& files;
+	Setup setup;
+	formats::OsirisStory story;
+	std::unique_ptr<story::StoryMachine> story_machine;
+	std::unordered_map<std::string, void (Game::*)(Values)> story_calls;
+	std::unordered_map<std::string, world::Character> all_characters;
+	world::Triggers triggers;
+	std::unordered_map<std::string, world::Path> paths;
+	std::unordered_map<std::string, world::Quest> quests;
+	std::unordered_map<std::string, std::string> hints;
+
+	// what is kept; all names are in lower case
+	std::unordered_map<std::string, CharacterRecord> character_records;
+	std::unordered_map<std::string, ItemRecord> item_records;
+	std::unordered_set<std::string> hidden_scenery;
+	std::set<std::string> global_events;
+	// by dialog, the flags that belong to it
+	std::unordered_map<std::string, std::set<std::string>> dialog_flags;
+	std::vector<Timer> timers;
+	// what the story is told later
+	struct LaterEvent
+	{
+		uint64_t tick = 0;
+		std::string name;
+		story::Tuple parameters;
+	};
+	std::vector<LaterEvent> later_events;
+	std::vector<Registration> registrations;
+	// names of quests and statuses, in the order in which they changed
+	std::vector<std::pair<std::string, std::string>> quest_log;
+	int32_t gold = 0;
+	uint64_t tick_count = 0;
+	uint64_t visibility_version = 0;
+
+	// the current level
+	const world::Level* level = nullptr;
+	std::unique_ptr<sim::Collision> collision;
+	std::unique_ptr<sim::Navigation> navigation;
+	std::unique_ptr<sim::Simulation> simulation;
+
+	std::optional<LevelRequest> level_request;
+	std::unique_ptr<DialogPlayer> dialog;
+	std::vector<std::unique_ptr<DialogPlayer>> remarks;
+	// speakers of the dialog that are held
+	std::vector<std::size_t> held_characters;
+	std::optional<Message> message;
+	std::deque<Message> next_messages;
+	std::string hint;
+	std::string hint_name;
+	uint64_t hint_end_tick = 0;
+	std::optional<CameraShot> camera_shot;
+	uint64_t camera_shot_end_tick = 0;
+	std::string camera_shot_text;
+	bool cutscene = false;
+	// when something last happened in it
+	uint64_t cutscene_tick = 0;
+	std::vector<std::string> problems;
+	std::set<std::string> unknown_calls;
+
+	// of the story
+	void call(const std::string& name, Values parameters) override;
+	bool query(const std::string& name, std::span<story::Value> parameters) override;
+	void add_story_calls();
+
+	void raise(std::string_view event, story::Tuple parameters) { story_machine->raise_event(event, std::move(parameters)); }
+	void set_event(const std::string& name, bool value);
+	void begin_dialog(const std::string& name);
+	void begin_remark(const std::string& name);
+	// broken off, or because everything has been said
+	void end_dialog(bool is_broken_off);
+	void tick_dialogs();
+	void show_dialog_animations();
+	DialogPlayer::Flags make_flags(const std::string& dialog_name);
+	const std::string& find_character_name(const DialogPlayer& player, const std::string& speaker) const;
+	void tick_areas();
+	void tick_timers();
+	void handle_reports();
+	void end_camera_shot();
+	void show_message(Message next);
+	void answer_message(uint32_t button);
+	void interact(std::size_t player);
+	void use_item(const world::Item& item);
+
+	void move_character(const std::string& name, const std::string& point);
+	// lets it walk there; the story gets the text when it has arrived
+	void order_character(const std::string& name, const std::string& point_name, bool runs, const std::string& text);
+	// makes the character in the simulation as its record says; it comes into the level if it has to be there
+	void update_character(const std::string& name);
+	// in the simulation
+	std::optional<std::size_t> find_character(const std::string& name) const;
+	std::string get_dialog_name(std::size_t character) const;
+	const world::Point* find_point(const std::string& name) const;
+	bool is_here(const std::string& level_directory) const;
+	void give_item(const std::string& item, const std::string& owner);
+
+	// what the story can tell; the names are the original's
+	void call_set_global_event(Values parameters);
+	void call_clear_global_event(Values parameters);
+	void call_launch_timer(Values parameters);
+	void call_start_dialog(Values parameters);
+	void call_close_dialog(Values parameters);
+	void call_character_start_dialog(Values parameters);
+	void call_character_set_dialog(Values parameters);
+	void call_character_set_script(Values parameters);
+	void call_character_set_on_stage(Values parameters);
+	void call_character_teleport(Values parameters);
+	void call_character_walk_to_trigger(Values parameters);
+	void call_character_run_to_trigger(Values parameters);
+	void call_character_move_to_and_talk(Values parameters);
+	void call_character_play_animation(Values parameters);
+	void call_character_look_at_character(Values parameters);
+	void call_character_cancel_orders(Values parameters);
+	void call_character_set_walking_speed(Values parameters);
+	void call_character_set_running_speed(Values parameters);
+	void call_character_set_quest_mark(Values parameters);
+	void call_character_dies(Values parameters);
+	void call_add_quest(Values parameters);
+	void call_set_quest_status(Values parameters);
+	void call_add_gold(Values parameters);
+	void call_register_trigger(Values parameters);
+	void call_unregister_trigger(Values parameters);
+	void call_item_set_on_stage(Values parameters);
+	void call_item_lock(Values parameters);
+	void call_item_unlock(Values parameters);
+	void call_item_set_lock(Values parameters);
+	void call_item_set_open(Values parameters);
+	void call_item_set_can_interact(Values parameters);
+	void call_item_move_to(Values parameters);
+	void call_item_move_to_world(Values parameters);
+	void call_scenery_set_on_stage(Values parameters);
+	void call_scenery_set_off_stage(Values parameters);
+	void call_show_message(Values parameters);
+	void call_close_message(Values parameters);
+	void call_set_subtitle(Values parameters);
+	void call_play_video(Values parameters);
+	void call_open_illusionist(Values parameters);
+	void call_camera_shot(Values parameters);
+	void call_camera_shot_stop(Values parameters);
+	void call_platform_move(Values parameters);
+	void call_cutscene_start(Values parameters);
+	void call_cutscene_stop(Values parameters);
+	void call_nothing(Values) {}
+};
+} // namespace game

@@ -87,20 +87,10 @@ std::string get_variable_key(CharacterId owner, const std::string& name)
 }
 } // namespace
 
-Characters::Characters(const Collision& collision, Navigation& navigation, Setup setup) : collision(collision), navigation(navigation), level_directory(formats::to_lower(setup.level_directory)), points(std::move(setup.points)), paths(std::move(setup.paths)), random(setup.seed), scripts(std::move(setup.read_script))
+Characters::Characters(const Collision& collision, Navigation& navigation, Setup setup) : collision(collision), navigation(navigation), level_directory(formats::to_lower(setup.level_directory)), points(std::move(setup.points)), paths(std::move(setup.paths)), get_animation_times(std::move(setup.get_animation_times)), random(setup.seed), scripts(std::move(setup.read_script))
 {
 	std::erase_if(points, [&](const auto& entry) { return formats::to_lower(entry.second.level_directory) != level_directory; });
-	setup.animation_times.resize(setup.characters.size());
-	for (std::size_t i = 0; i < setup.characters.size(); i++)
-	{
-		Character character{.source = std::move(setup.characters[i]), .animation_times = std::move(setup.animation_times[i])};
-		character.state.position = character.source.position;
-		character.state.yaw = get_yaw(character.source.direction);
-		character.running_speed = character.source.running_speed;
-		put_on_ground(character, 1.0f, 2.0f);
-		ids.try_emplace(formats::to_lower(character.source.name), first_character_id + CharacterId(i));
-		characters.push_back(std::move(character));
-	}
+	for (world::Character& character : setup.characters) add(std::move(character));
 	add_functions();
 	add_variable_functions();
 	add_movement_functions();
@@ -111,6 +101,116 @@ Characters::Characters(const Collision& collision, Navigation& navigation, Setup
 Characters::~Characters()
 {
 	characters.clear();
+}
+
+std::size_t Characters::add(world::Character source)
+{
+	Character character{.source = std::move(source)};
+	if (get_animation_times) character.animation_times = get_animation_times(character.source.model_file);
+	character.state.position = character.source.position;
+	character.state.yaw = get_yaw(character.source.direction);
+	character.running_speed = character.source.running_speed;
+	put_on_ground(character, 1.0f, 2.0f);
+	ids.insert_or_assign(formats::to_lower(character.source.name), to_id(characters.size()));
+	characters.push_back(std::move(character));
+	return characters.size() - 1;
+}
+
+std::optional<std::size_t> Characters::find_index(const std::string& name) const
+{
+	const auto id = ids.find(formats::to_lower(name));
+	return id == ids.end() ? std::nullopt : std::optional(std::size_t(id->second - first_character_id));
+}
+
+void Characters::set_on_stage(std::size_t character, bool is_on_stage)
+{
+	characters.at(character).state.is_on_stage = is_on_stage;
+}
+
+void Characters::set_script(std::size_t index, const std::string& script)
+{
+	Character& character = characters.at(index);
+	character.source.script = script;
+	character.run.reset();
+	character.action.reset();
+	character.state.animation.clear();
+	character.is_initialized = character.has_failed = character.is_handling_event = character.has_handled_event = character.is_usual_run = false;
+	character.rest_tick = 0;
+	character.wanted_events.clear();
+	character.pending_events.clear();
+	character.path.reset();
+}
+
+void Characters::teleport(std::size_t index, glm::vec3 position, std::optional<float> yaw)
+{
+	Character& character = characters.at(index);
+	character.state.position = position;
+	if (yaw) character.state.yaw = *yaw;
+	character.order.reset();
+	// where it was going to isn't the way anymore; the script finds out by itself
+	if (character.action && !std::holds_alternative<Wait>(character.action->task)) character.action->end_tick = 0;
+	put_on_ground(character, 1.0f, 2.0f);
+}
+
+void Characters::set_speeds(std::size_t index, std::optional<float> walking_speed, std::optional<float> running_speed)
+{
+	Character& character = characters.at(index);
+	if (walking_speed) character.source.walking_speed = std::max(*walking_speed, 0.1f);
+	if (running_speed) character.running_speed = character.source.running_speed = std::max(*running_speed, 0.1f);
+}
+
+void Characters::hold(std::size_t index, bool is_held)
+{
+	Character& character = characters.at(index);
+	if (character.is_held == is_held) return;
+	character.is_held = is_held;
+	character.held_yaw.reset();
+	character.state.animation.clear();
+}
+
+void Characters::look_at(std::size_t index, glm::vec3 position)
+{
+	Character& character = characters.at(index);
+	const glm::vec3 way = position - character.state.position;
+	if (glm::length(glm::vec2(way)) > 0.01f) character.held_yaw = get_yaw(way);
+}
+
+void Characters::show_animation(std::size_t index, const std::string& animation)
+{
+	CharacterState& state = characters.at(index).state;
+	state.animation = animation;
+	state.animation_tick = tick_count;
+}
+
+float Characters::get_animation_time(const Character& character, const std::string& animation) const
+{
+	if (!character.animation_times) return 0.0f;
+	const auto time = character.animation_times->find(animation);
+	return time == character.animation_times->end() ? 0.0f : time->second;
+}
+
+void Characters::order_walk(std::size_t character, glm::vec3 destination, bool runs, const std::string& text)
+{
+	constexpr double max_seconds = 120.0;
+	characters.at(character).order = Order{.action = make_walk({destination}, close_enough, max_seconds, runs), .text = text};
+}
+
+void Characters::order_animation(std::size_t index, const std::string& animation, const std::string& text)
+{
+	Character& character = characters.at(index);
+	character.state.animation = formats::to_lower(animation);
+	character.state.animation_tick = tick_count;
+	character.order = Order{.action = {.task = Animate(), .end_tick = std::max(get_tick_in(double(get_animation_time(character, character.state.animation))), tick_count + 1)}, .text = text};
+}
+
+void Characters::cancel_orders(std::size_t character)
+{
+	characters.at(character).order.reset();
+}
+
+std::vector<Characters::Report> Characters::take_reports()
+{
+	return std::exchange(reports, {});
 }
 
 const world::Character& Characters::get_source(std::size_t character) const
@@ -140,13 +240,27 @@ void Characters::tick(uint64_t new_tick_count, std::span<const glm::vec3> new_pl
 	{
 		Character& character = characters[i];
 		character.state.speed = 0.0f;
-		character.state.is_awake = should_be_awake(character);
-		if (!character.state.is_awake || character.state.is_dead) continue;
-		current = first_character_id + CharacterId(i);
+		// whoever has an order does it, even if nobody sees it
+		character.state.is_awake = character.state.is_on_stage && !character.state.is_dead && (character.order || character.is_held || should_be_awake(character));
+		if (!character.state.is_awake) continue;
+		current = to_id(i);
+		if (character.order)
+		{
+			if (tick_count < character.order->action.end_tick && !act(character, character.order->action)) continue;
+			reports.push_back({.kind = Report::Kind::OrderDone, .character = i, .text = character.order->text});
+			character.order.reset();
+			character.state.animation.clear();
+			continue;
+		}
+		if (character.is_held)
+		{
+			if (character.held_yaw) act(character, Turn{.yaw = *character.held_yaw});
+			continue;
+		}
 		if (character.action && !character.pending_events.empty() && !character.is_handling_event) character.action.reset();
 		if (character.action)
 		{
-			if (tick_count < character.action->end_tick && !act(character)) continue;
+			if (tick_count < character.action->end_tick && !act(character, *character.action)) continue;
 			character.action.reset();
 			character.state.animation.clear();
 		}
@@ -199,9 +313,8 @@ void Characters::run_script(Character& character)
 	character.is_usual_run = false;
 }
 
-bool Characters::act(Character& character)
+bool Characters::act(Character& character, Action& action)
 {
-	Action& action = *character.action;
 	if (Walk* const walk = std::get_if<Walk>(&action.task)) return act(character, *walk);
 	if (const Turn* const turn = std::get_if<Turn>(&action.task)) return act(character, *turn);
 	if (Follow* const follow = std::get_if<Follow>(&action.task)) return act(character, *follow);
@@ -340,9 +453,14 @@ ScriptHost::Result Characters::rest()
 	return begin({.task = Wait(), .end_tick = get_tick_in(rest_seconds)});
 }
 
+Characters::Action Characters::make_walk(std::vector<glm::vec3> destinations, float tolerance, double seconds, bool runs) const
+{
+	return {.task = Walk{.destinations = std::move(destinations), .tolerance = tolerance, .runs = runs}, .end_tick = get_tick_in(seconds)};
+}
+
 ScriptHost::Result Characters::begin_walk(std::vector<glm::vec3> destinations, float tolerance, double seconds, bool runs)
 {
-	return begin({.task = Walk{.destinations = std::move(destinations), .tolerance = tolerance, .runs = runs}, .end_tick = get_tick_in(seconds)});
+	return begin(make_walk(std::move(destinations), tolerance, seconds, runs));
 }
 
 ScriptHost::Result Characters::begin_turn(glm::vec3 position)
@@ -379,12 +497,12 @@ void Characters::add_functions()
 	{
 		Character& character = get_current();
 		const std::string name = formats::to_lower(get_text(arguments, 0));
-		const auto time = character.animation_times ? character.animation_times->find(name) : AnimationTimes::const_iterator();
+		const float time = get_animation_time(character, name);
 		// it doesn't have all that the scripts ask for
-		if (!character.animation_times || time == character.animation_times->end()) return rest();
+		if (time <= 0.0f) return rest();
 		character.state.animation = name;
 		character.state.animation_tick = tick_count;
-		return begin({.task = Animate(), .end_tick = std::max(get_tick_in(double(time->second)), tick_count + 1)});
+		return begin({.task = Animate(), .end_tick = std::max(get_tick_in(double(time)), tick_count + 1)});
 	});
 	add("RegisterEventHandler", [this](Arguments arguments)
 	{
@@ -393,7 +511,10 @@ void Characters::add_functions()
 	});
 	add("TriggerEvent", [this](Arguments arguments)
 	{
-		raise_event(get_text(arguments, 0), get_number(arguments, 1) != 0.0);
+		const std::string name = get_text(arguments, 0);
+		const bool value = get_number(arguments, 1) != 0.0;
+		raise_event(name, value);
+		reports.push_back({.kind = Report::Kind::Event, .character = std::size_t(current - first_character_id), .text = name, .value = value});
 		return ScriptHost::Result();
 	});
 	add("UpdateWhenCulled", [this](Arguments)
@@ -413,9 +534,14 @@ void Characters::add_functions()
 	});
 	// what is loaded is always there
 	for (const char* const name : {"LoadAnimation", "LoadSkill", "DebugPrintString", "DebugPrintNumber"}) add(name, [](Arguments) { return ScriptHost::Result(); });
-	// Nobody fights or talks yet. They wait for a moment, as the scripts rely on that these take time.
+	add("StartDialog", [this](Arguments arguments)
+	{
+		reports.push_back({.kind = Report::Kind::Dialog, .character = std::size_t(current - first_character_id), .text = get_text(arguments, 0)});
+		return begin({.task = Wait(), .end_tick = tick_count + 1});
+	});
+	// Nobody fights yet. They wait for a moment, as the scripts rely on that these take time.
 	const auto pause = [this](Arguments) { return begin({.task = Wait(), .end_tick = tick_count + 1}); };
-	for (const char* const name : {"StartDialog", "MeleeAttack", "RangedAttack", "UseSkill", "GetLineOfSight", "Hide", "Defend", "FlyToNewSpotInSafeZone", "FlyAwayInRandomDirection", "RepelHandled", "PostHandled"}) add(name, pause);
+	for (const char* const name : {"MeleeAttack", "RangedAttack", "UseSkill", "GetLineOfSight", "Hide", "Defend", "FlyToNewSpotInSafeZone", "FlyAwayInRandomDirection", "RepelHandled", "PostHandled"}) add(name, pause);
 	for (const char* const name : {"SetCombatMode", "RegisterPostHandler", "SetSassanTriggerIndex"}) add(name, [](Arguments) { return ScriptHost::Result(); });
 	// whatever comes after that in the function isn't run anymore
 	add("EventHandled", [this](Arguments)
@@ -598,9 +724,9 @@ void Characters::add_question_functions()
 		for (std::size_t i = 0; i < characters.size(); i++)
 		{
 			const float other_distance = glm::distance(own.state.position, characters[i].state.position);
-			if (&characters[i] == &own || characters[i].state.is_dead || characters[i].source.faction != own.source.faction || other_distance >= distance) continue;
+			if (&characters[i] == &own || characters[i].state.is_dead || !characters[i].state.is_on_stage || characters[i].source.faction != own.source.faction || other_distance >= distance) continue;
 			distance = other_distance;
-			nearest = first_character_id + CharacterId(i);
+			nearest = to_id(i);
 		}
 		return give(double(nearest));
 	});
@@ -638,7 +764,7 @@ void Characters::add_question_functions()
 		for (std::size_t i = 0; i < characters.size(); i++)
 		{
 			const Character& other = characters[i];
-			if (&other != &own && !other.state.is_dead && other.source.faction == own.source.faction && double(glm::distance(own.state.position, other.state.position)) <= range) friends.push_back(double(first_character_id + CharacterId(i)));
+			if (&other != &own && !other.state.is_dead && other.state.is_on_stage && other.source.faction == own.source.faction && double(glm::distance(own.state.position, other.state.position)) <= range) friends.push_back(double(to_id(i)));
 		}
 		scripts.set_list("NPCList", friends);
 		return ScriptHost::Result();

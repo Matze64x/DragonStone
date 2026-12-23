@@ -94,6 +94,14 @@ const PlayerState& Simulation::get_player(std::size_t player) const
 	return players.at(player)->state;
 }
 
+void Simulation::move_player(std::size_t index, glm::vec3 position, float yaw)
+{
+	Player& player = *players.at(index);
+	player.state = {.position = position, .yaw = yaw, .safe_position = position};
+	player.character->SetPosition(to_jolt(position));
+	player.character->SetLinearVelocity(JPH::Vec3::sZero());
+}
+
 void Simulation::set_input(std::size_t player, const PlayerInput& input)
 {
 	PlayerInput& current = players.at(player)->input;

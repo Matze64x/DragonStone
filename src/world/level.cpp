@@ -294,7 +294,7 @@ private:
 			if (!model) continue;
 			glm::mat4 transform(read_rotation(*rotation) * parse_float(get_attribute(scenery, "Scale")));
 			transform[3] = glm::vec4(read_vector(*place), 1.0f);
-			Placement placement{.model = *model, .transform = transform, .is_solid = prototype->second.is_solid};
+			Placement placement{.name = std::string(scenery.find_attribute("UUID").value_or("")), .model = *model, .transform = transform, .is_solid = prototype->second.is_solid};
 			// its own distance counts more; 0 is none
 			const float own_distance = parse_float(scenery.find_attribute("CullingDistance").value_or("0"));
 			const float distance = own_distance > 0.0f ? own_distance : prototype->second.max_distance;

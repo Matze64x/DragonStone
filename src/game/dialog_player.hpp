@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "world/dialogs.hpp"
+
+namespace game
+{
+// Goes through the lines of a dialog. The time is that of the game.
+class DialogPlayer
+{
+public:
+	// what the dialog needs from the game; the names of flags are those in the lines
+	struct Flags
+	{
+		std::function<bool(const std::string&)> is_set;
+		std::function<void(const std::string&, bool)> set;
+	};
+
+	// the first line begins at once
+	DialogPlayer(world::Dialog dialog, Flags flags);
+
+	void tick(float seconds);
+	// takes one of the choices
+	void choose(std::size_t choice);
+	// goes on without waiting for the end of the line
+	void skip();
+
+	const world::Dialog& get_dialog() const { return dialog; }
+	bool is_over() const { return !line; }
+	// what is being said, or what was said last while the player chooses; not if it is over
+	const world::Dialog::Line& get_line() const { return dialog.lines[*line]; }
+	// since the line began
+	float get_line_seconds() const { return line_seconds; }
+	// what the player can say now, among the lines; empty while somebody talks
+	const std::vector<std::size_t>& get_choices() const { return choices; }
+	// what somebody does now, in lower case; empty for nothing special
+	std::string find_animation(const std::string& speaker) const;
+	// nullptr if the line has none
+	const world::Dialog::Camera* find_camera() const;
+
+private:
+	world::Dialog dialog;
+	Flags flags;
+	std::optional<std::size_t> line;
+	float line_seconds = 0.0f;
+	std::vector<std::size_t> choices;
+
+	bool is_possible(const world::Dialog::Line& candidate) const;
+	// what comes after a line, or what it begins with
+	void go_on(const std::vector<std::size_t>& candidates);
+	void begin(std::size_t next);
+};
+
+// how long it takes to say a line
+float get_duration(const world::Dialog::Line& line);
+} // namespace game

@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "formats/text.hpp"
 #include "formats/xml_document.hpp"
 #include "world/xml_values.hpp"
 
@@ -90,15 +91,14 @@ std::unordered_map<std::string, Size> read_sizes(const formats::GameFiles& files
 	}
 	return sizes;
 }
-} // namespace
 
-std::vector<Character> load_characters(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems)
+class Reader
 {
-	const std::unordered_map<std::string, Prototype> prototypes = read_prototypes(files, episode);
-	const std::unordered_map<std::string, std::string> visuals = read_visuals(files, episode);
-	const std::unordered_map<std::string, Size> sizes = read_sizes(files, episode);
-	std::vector<Character> characters;
-	visit_contents(files, episode, level_directory, "Characters", [&](const formats::XmlElement& source)
+public:
+	Reader(const formats::GameFiles& files, Episode episode) : prototypes(read_prototypes(files, episode)), visuals(read_visuals(files, episode)), sizes(read_sizes(files, episode)) {}
+
+	// none if it can't be used
+	std::optional<Character> read(const formats::XmlElement& source, std::vector<std::string>& problems) const
 	{
 		const std::optional<formats::XmlElement> rotation = source.find_child("NiMatrix3");
 		const std::optional<formats::XmlElement> position = source.find_child("NiPoint3");
@@ -107,9 +107,10 @@ std::vector<Character> load_characters(const formats::GameFiles& files, Episode 
 		if (prototype == prototypes.end() || !rotation || !position)
 		{
 			problems.push_back(std::format("The character {} has no prototype or place", character.name));
-			return;
+			return std::nullopt;
 		}
 		const auto get_own = [&](std::string_view name) { return source.find_attribute(name).value_or(""); };
+		character.level_directory = make_level_directory(get_own("RegionName"), get_own("SubRegionName"));
 		character.title = get_own("Name");
 		character.script = get_own("Script").empty() ? prototype->second.script : std::string(get_own("Script"));
 		character.dialog = get_own("Dialog");
@@ -137,7 +138,35 @@ std::vector<Character> load_characters(const formats::GameFiles& files, Episode 
 			break;
 		}
 		if (character.model_file.empty()) problems.push_back(std::format("The character {} has no model ({})", character.name, get_own("VisualPrototypeUUID")));
-		characters.push_back(std::move(character));
+		return character;
+	}
+
+private:
+	std::unordered_map<std::string, Prototype> prototypes;
+	std::unordered_map<std::string, std::string> visuals;
+	std::unordered_map<std::string, Size> sizes;
+};
+} // namespace
+
+std::vector<Character> load_characters(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems)
+{
+	const Reader reader(files, episode);
+	std::vector<Character> characters;
+	visit_contents(files, episode, level_directory, "Characters", [&](const formats::XmlElement& source)
+	{
+		if (std::optional<Character> character = reader.read(source, problems)) characters.push_back(std::move(*character));
+	});
+	return characters;
+}
+
+std::unordered_map<std::string, Character> load_all_characters(const formats::GameFiles& files, Episode episode)
+{
+	const Reader reader(files, episode);
+	std::unordered_map<std::string, Character> characters;
+	visit_all_contents(files, episode, "Characters", [&](const formats::XmlElement& source)
+	{
+		std::vector<std::string> problems;
+		if (std::optional<Character> character = reader.read(source, problems)) characters.try_emplace(formats::to_lower(character->name), std::move(*character));
 	});
 	return characters;
 }

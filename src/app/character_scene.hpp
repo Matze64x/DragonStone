@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -19,13 +20,14 @@ namespace app
 class CharacterScene
 {
 public:
-	CharacterScene() = default;
-	// loads the models; those that can't be loaded are logged and not shown
-	CharacterScene(const std::vector<world::Character>& characters, model::CharacterLibrary& library, render::Renderer& renderer);
+	// they have to outlive it
+	CharacterScene(model::CharacterLibrary& library, render::Renderer& renderer) : library(library), renderer(renderer) {}
 
-	// for each character, what the simulation needs to know
-	std::vector<std::shared_ptr<const sim::AnimationTimes>> get_animation_times() const;
-	// before every tick of the simulation
+	// for a new level, when the renderer has forgotten its models
+	void clear();
+	// What the simulation needs to know about the animations of a model. Null if it can't be loaded.
+	std::shared_ptr<const sim::AnimationTimes> get_animation_times(const std::string& model_file);
+	// Before every tick of the simulation. Loads the models of new characters.
 	void remember(const sim::Characters& characters);
 	// after the ticks; part is how far it is from the last to the next one
 	void update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position);
@@ -45,6 +47,15 @@ private:
 		bool is_visible = false;
 	};
 
+	model::CharacterLibrary& library;
+	render::Renderer& renderer;
 	std::vector<Shown> shown;
+	// by the file
+	std::unordered_map<std::string, uint32_t> renderer_models;
+	std::unordered_map<const model::AnimationSet*, std::shared_ptr<const sim::AnimationTimes>> animation_times;
+
+	void add(const world::Character& character);
+	// null if it can't be loaded, which is logged once
+	std::shared_ptr<const model::CharacterModel> load(const std::string& model_file);
 };
 } // namespace app

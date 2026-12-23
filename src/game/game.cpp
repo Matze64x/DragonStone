@@ -1,0 +1,541 @@
+#include "game/game.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <stdexcept>
+#include <utility>
+
+#include "formats/text.hpp"
+#include "formats/xml_document.hpp"
+#include "sim/geometry.hpp"
+#include "world/xml_values.hpp"
+
+namespace game
+{
+namespace
+{
+constexpr const char* player_name = "player";
+constexpr const char* engine_object = "ENGINE_Divinity";
+constexpr const char* player_object = "CHARACTER_Player";
+constexpr float max_interaction_distance = 2.8f;
+
+float to_yaw(glm::vec3 direction)
+{
+	return std::atan2(direction.x, direction.y);
+}
+
+std::string read_script(const formats::GameFiles& files, const formats::GameFiles::Entry& entry)
+{
+	const std::vector<std::byte> data = files.read(entry);
+	return {reinterpret_cast<const char*>(data.data()), data.size()};
+}
+
+std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles& files, world::Episode episode)
+{
+	std::unordered_map<std::string, std::string> hints;
+	const std::optional<formats::XmlDocument> document = world::read_xml(files, world::get_episode_directory(episode) + "/story/subtitles.xml");
+	if (!document) return hints;
+	for (const formats::XmlElement list : document->get_root().get_children())
+	{
+		for (const formats::XmlElement hint : list.get_children()) hints.try_emplace(formats::to_lower(hint.find_attribute("UUID").value_or("")), std::string(hint.find_attribute("Name").value_or("")));
+	}
+	return hints;
+}
+} // namespace
+
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode))
+{
+	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
+	const formats::GameFiles::Entry* const entry = files.find(name);
+	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
+	story = formats::read_osiris(files.read(*entry));
+	story_machine = std::make_unique<story::StoryMachine>(story, static_cast<story::StoryHost&>(*this));
+	add_story_calls();
+}
+
+Game::~Game() = default;
+
+void Game::start(std::optional<LevelRequest> first_level)
+{
+	constexpr std::string_view first_level_name = "World/004_Tutorial/Main";
+	constexpr std::string_view first_expansion_level_name = "World/Exp_AlerothCity/Main";
+	story_machine->start();
+	raise("EngineStoryStarts", {std::string(engine_object)});
+	if (first_level)
+	{
+		level_request = std::move(first_level);
+		return;
+	}
+	const std::string wanted = formats::to_lower(setup.episode == world::Episode::EgoDraconis ? first_level_name : first_expansion_level_name);
+	for (const auto& [name, point] : triggers.points)
+	{
+		if (point.is_beginning && formats::to_lower(point.level_directory) == wanted) level_request = LevelRequest{.level_directory = point.level_directory, .position = point.position, .yaw = to_yaw(point.direction)};
+	}
+	if (!level_request) throw std::runtime_error("The game has no place to begin");
+}
+
+void Game::enter(const world::Level& new_level)
+{
+	if (!level_request) return;
+	const LevelRequest request = *std::exchange(level_request, std::nullopt);
+	const auto get_names = [](const world::Level& any) { return world::split_level(any.name); };
+	const bool is_new = !level || formats::to_lower(level->name) != formats::to_lower(new_level.name);
+	if (level && is_new)
+	{
+		const world::LevelName old = get_names(*level);
+		raise("EngineRegionEnded", {std::string(engine_object), old.region, old.part});
+	}
+	level = &new_level;
+	end_dialog(true);
+	remarks.clear();
+	// first what uses the others
+	simulation.reset();
+	navigation.reset();
+	collision.reset();
+	const sim::Geometry geometry = sim::build_geometry(new_level);
+	collision = std::make_unique<sim::Collision>(geometry);
+	navigation = std::make_unique<sim::Navigation>(geometry);
+	simulation = std::make_unique<sim::Simulation>(*collision);
+	const auto read = [this](const std::string& name) -> std::optional<std::string>
+	{
+		const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
+		return entry ? std::optional(read_script(files, *entry)) : std::nullopt;
+	};
+	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = new_level.characters, .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .seed = setup.seed + tick_count}));
+	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, 0.1f), request.yaw);
+	// what the story did to them while nobody was here
+	std::vector<std::string> names;
+	for (const auto& [name, record] : character_records) names.push_back(name);
+	for (const std::string& name : names) update_character(name);
+	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
+	for (const world::Item& item : new_level.items)
+	{
+		if (!is_item_visible(item)) collision->set_solid("item/" + formats::to_lower(item.name), false);
+	}
+	for (Registration& registration : registrations) registration.is_inside = false;
+	camera_shot.reset();
+	const world::LevelName name = get_names(new_level);
+	if (is_new) raise("EngineRegionLoaded", {std::string(engine_object), name.region, name.part});
+}
+
+void Game::tick(std::span<const PlayerInput> inputs)
+{
+	if (!simulation || level_request) return;
+	tick_count++;
+	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
+	// everybody waits for the answer
+	if (message)
+	{
+		if (input.choice) answer_message(*input.choice);
+		return;
+	}
+	// the story forgets to end some if the player does things in an unusual order
+	constexpr uint64_t max_idle_ticks = 20 * sim::ticks_per_second;
+	if (dialog || camera_shot || !remarks.empty()) cutscene_tick = tick_count;
+	if (tick_count > cutscene_tick + max_idle_ticks) cutscene = false;
+	const bool is_watching = dialog || cutscene || camera_shot;
+	if (dialog)
+	{
+		if (input.choice) dialog->choose(*input.choice);
+		else if (input.skips) dialog->skip();
+	}
+	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
+	simulation->tick();
+	handle_reports();
+	tick_dialogs();
+	tick_timers();
+	tick_areas();
+	if (!is_watching && input.interacts) interact(0);
+}
+
+void Game::end_camera_shot()
+{
+	const std::string text = std::exchange(camera_shot_text, {});
+	camera_shot.reset();
+	if (!text.empty()) raise("EngineTextEvent", {std::string(engine_object), text});
+}
+
+glm::mat4 Game::get_item_transform(const world::Item& item) const
+{
+	glm::mat4 transform = item.transform;
+	const auto record = item_records.find(formats::to_lower(item.name));
+	if (record != item_records.end() && record->second.position) transform[3] = glm::vec4(*record->second.position, 1.0f);
+	return transform;
+}
+
+void Game::tick_timers()
+{
+	if ((camera_shot || !camera_shot_text.empty()) && tick_count >= camera_shot_end_tick) end_camera_shot();
+	for (std::size_t i = 0; i < later_events.size();)
+	{
+		if (tick_count < later_events[i].tick)
+		{
+			i++;
+			continue;
+		}
+		LaterEvent event = std::move(later_events[i]);
+		later_events.erase(later_events.begin() + std::ptrdiff_t(i));
+		raise(event.name, std::move(event.parameters));
+	}
+	for (std::size_t i = 0; i < timers.size();)
+	{
+		if (tick_count < timers[i].end_tick)
+		{
+			i++;
+			continue;
+		}
+		const std::string name = std::move(timers[i].name);
+		timers.erase(timers.begin() + std::ptrdiff_t(i));
+		raise("EngineTimerFinished", {std::string(engine_object), name});
+	}
+	if (hint_name.empty() || tick_count < hint_end_tick) return;
+	hint.clear();
+	raise("EngineSubtitleEnded", {std::string(engine_object), std::exchange(hint_name, {})});
+}
+
+void Game::tick_areas()
+{
+	// the feet may be a bit below the lower end of the area
+	constexpr glm::vec3 offset(0.0f, 0.0f, 0.5f);
+	std::vector<std::pair<std::string, story::Tuple>> events;
+	for (Registration& registration : registrations)
+	{
+		const auto area = triggers.areas.find(registration.area);
+		if (area == triggers.areas.end() || !is_here(area->second.level_directory)) continue;
+		bool is_inside = false;
+		if (registration.character == player_name)
+		{
+			// one of them is enough
+			for (std::size_t i = 0; i < simulation->get_player_count(); i++) is_inside = is_inside || area->second.contains(simulation->get_player(i).position + offset);
+		}
+		else if (const std::optional<std::size_t> character = find_character(registration.character)) is_inside = area->second.contains(simulation->get_characters()->get_state(*character).position + offset);
+		if (is_inside == registration.is_inside) continue;
+		registration.is_inside = is_inside;
+		events.emplace_back(is_inside ? "CharacterInTrigger" : "CharacterLeavesTrigger", story::Tuple{"CHARACTER_" + registration.character, "TRIGGER_" + registration.area});
+	}
+	// the rules may register others
+	for (auto& [event, parameters] : events) raise(event, std::move(parameters));
+}
+
+void Game::handle_reports()
+{
+	sim::Characters& characters = *simulation->get_characters();
+	for (const sim::Characters::Report& report : characters.take_reports())
+	{
+		switch (report.kind)
+		{
+			case sim::Characters::Report::Kind::OrderDone:
+				if (!report.text.empty()) raise("CharacterTextEvent", {"CHARACTER_" + characters.get_source(report.character).name, report.text});
+				break;
+			case sim::Characters::Report::Kind::Dialog: begin_remark(report.text); break;
+			case sim::Characters::Report::Kind::Event: set_event(formats::to_lower(report.text), report.value); break;
+		}
+	}
+	for (std::string& problem : characters.take_problems()) problems.push_back(std::move(problem));
+}
+
+void Game::set_event(const std::string& name, bool value)
+{
+	if (value) global_events.insert(name);
+	else global_events.erase(name);
+	raise(value ? "EventGlobalEventSet" : "EventGlobalEventCleared", {"EVENT_" + name});
+	if (simulation) simulation->get_characters()->raise_event(name, value);
+}
+
+DialogPlayer::Flags Game::make_flags(const std::string& dialog_name)
+{
+	// those that belong to the dialog begin with a number
+	const auto is_own = [](const std::string& flag) { return flag.contains(';'); };
+	const std::string key = formats::to_lower(dialog_name);
+	return {.is_set = [this, is_own, key](const std::string& flag) { return is_own(flag) ? dialog_flags[key].contains(flag) : global_events.contains(formats::to_lower(flag)); }, .set = [this, is_own, key](const std::string& flag, bool value)
+	{
+		if (!is_own(flag)) set_event(formats::to_lower(flag), value);
+		else if (value) dialog_flags[key].insert(flag);
+		else dialog_flags[key].erase(flag);
+	}};
+}
+
+const std::string& Game::find_character_name(const DialogPlayer& player, const std::string& speaker) const
+{
+	const auto actor = player.get_dialog().cast.find(speaker);
+	return actor == player.get_dialog().cast.end() ? speaker : actor->second;
+}
+
+std::optional<glm::vec3> Game::find_speaker(const std::string& speaker) const
+{
+	if (!simulation || !dialog) return std::nullopt;
+	const std::string& name = find_character_name(*dialog, speaker);
+	if (formats::to_lower(name) == player_name) return simulation->get_player(0).position;
+	const std::optional<std::size_t> character = find_character(name);
+	return character ? std::optional(simulation->get_characters()->get_state(*character).position) : std::nullopt;
+}
+
+void Game::begin_dialog(const std::string& name)
+{
+	// scenes tell their characters to talk even if they already do
+	if (dialog && formats::to_lower(dialog->get_dialog().name) == formats::to_lower(name)) return;
+	std::optional<world::Dialog> source = world::load_dialog(files, setup.episode, name);
+	if (!source)
+	{
+		problems.push_back(std::format("There is no dialog {}", name));
+		// the story may wait for it
+		raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(0)});
+		return;
+	}
+	if (source->is_automated) return begin_remark(name);
+	end_dialog(true);
+	const bool turns_characters = source->turns_characters;
+	raise("EngineDialogStarts", {std::string(engine_object), name});
+	dialog = std::make_unique<DialogPlayer>(std::move(*source), make_flags(name));
+	if (!simulation) return;
+	sim::Characters& characters = *simulation->get_characters();
+	for (const auto& [speaker, actor] : dialog->get_dialog().cast)
+	{
+		const std::optional<std::size_t> character = find_character(actor);
+		if (!character) continue;
+		characters.hold(*character, true);
+		if (turns_characters) characters.look_at(*character, simulation->get_player(0).position);
+		held_characters.push_back(*character);
+	}
+}
+
+void Game::begin_remark(const std::string& name)
+{
+	// one after the other, or they would repeat themselves
+	if (std::ranges::any_of(remarks, [&](const std::unique_ptr<DialogPlayer>& remark) { return formats::to_lower(remark->get_dialog().name) == formats::to_lower(name); })) return;
+	std::optional<world::Dialog> source = world::load_dialog(files, setup.episode, name);
+	if (!source)
+	{
+		problems.push_back(std::format("There is no dialog {}", name));
+		return;
+	}
+	source->is_automated = true;
+	raise("EngineDialogStarts", {std::string(engine_object), name});
+	remarks.push_back(std::make_unique<DialogPlayer>(std::move(*source), make_flags(name)));
+}
+
+void Game::end_dialog(bool is_broken_off)
+{
+	if (!dialog) return;
+	const std::string name = dialog->get_dialog().name;
+	dialog.reset();
+	if (simulation)
+	{
+		for (const std::size_t character : held_characters) simulation->get_characters()->hold(character, false);
+	}
+	held_characters.clear();
+	raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(is_broken_off ? 1 : 0)});
+}
+
+void Game::tick_dialogs()
+{
+	if (dialog)
+	{
+		dialog->tick(sim::seconds_per_tick);
+		if (dialog->is_over()) end_dialog(false);
+		else show_dialog_animations();
+	}
+	for (std::size_t i = 0; i < remarks.size();)
+	{
+		remarks[i]->tick(sim::seconds_per_tick);
+		if (!remarks[i]->is_over())
+		{
+			i++;
+			continue;
+		}
+		const std::string name = remarks[i]->get_dialog().name;
+		remarks.erase(remarks.begin() + std::ptrdiff_t(i));
+		raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(0)});
+	}
+}
+
+void Game::show_dialog_animations()
+{
+	sim::Characters& characters = *simulation->get_characters();
+	for (const auto& [speaker, actor] : dialog->get_dialog().cast)
+	{
+		const std::optional<std::size_t> character = find_character(actor);
+		if (!character || !std::ranges::contains(held_characters, *character)) continue;
+		const std::string animation = dialog->find_animation(speaker);
+		if (animation != characters.get_state(*character).animation) characters.show_animation(*character, animation);
+	}
+}
+
+void Game::show_message(Message next)
+{
+	if (message) next_messages.push_back(std::move(next));
+	else message = std::move(next);
+}
+
+void Game::answer_message(uint32_t button)
+{
+	if (button >= message->buttons.size()) return;
+	const std::string name = message->name;
+	message.reset();
+	if (!next_messages.empty())
+	{
+		message = std::move(next_messages.front());
+		next_messages.pop_front();
+	}
+	// the first one is yes
+	raise("EngineMessageBoxClosed", {std::string(engine_object), name, int32_t(button == 0 ? 1 : 0)});
+}
+
+std::optional<Target> Game::find_target(std::size_t player) const
+{
+	if (!simulation || dialog || cutscene || camera_shot) return std::nullopt;
+	const sim::PlayerState& state = simulation->get_player(player);
+	const glm::vec3 position = state.position;
+	const glm::vec2 view(std::sin(state.yaw), std::cos(state.yaw));
+	std::optional<Target> nearest;
+	float distance = max_interaction_distance;
+	const auto consider = [&](Target target, glm::vec3 place, float max_height)
+	{
+		const glm::vec3 way = place - position;
+		// what is in front counts more
+		const float length = glm::length(glm::vec2(way));
+		const float side = length > 0.01f ? glm::dot(glm::vec2(way) / length, view) : 1.0f;
+		const float value = length * (1.25f - 0.25f * side) + std::max(std::abs(way.z) - max_height, 0.0f);
+		if (value >= distance) return;
+		distance = value;
+		nearest = target;
+	};
+	const sim::Characters& characters = *simulation->get_characters();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		const sim::CharacterState& other = characters.get_state(i);
+		if (other.is_on_stage && !other.is_dead && !get_dialog_name(i).empty()) consider({.kind = Target::Kind::Character, .index = i}, other.position, 1.0f);
+	}
+	for (std::size_t i = 0; i < level->items.size(); i++)
+	{
+		const world::Item& item = level->items[i];
+		if (item.type != "Door" || item.destination.empty() || !is_item_visible(item)) continue;
+		const auto record = item_records.find(formats::to_lower(item.name));
+		// the origin of some doors is at their top
+		if (record == item_records.end() || record->second.can_be_used) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(item.transform[3]), 2.0f);
+	}
+	return nearest;
+}
+
+void Game::interact(std::size_t player)
+{
+	const std::optional<Target> target = find_target(player);
+	if (!target) return;
+	if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
+	else use_item(level->items[target->index]);
+}
+
+void Game::use_item(const world::Item& item)
+{
+	const std::string name = formats::to_lower(item.name);
+	raise("CharacterItemUsed", {std::string(player_object), "ITEM_" + name});
+	const auto record = item_records.find(name);
+	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
+	if (is_locked) return show_message({.text = "It is locked.", .buttons = {"OK"}, .name = {}});
+	const world::Point* const point = find_point(item.destination);
+	// the story may have sent the player elsewhere already
+	if (point && !level_request) level_request = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
+}
+
+bool Game::is_item_visible(const world::Item& item) const
+{
+	const auto record = item_records.find(formats::to_lower(item.name));
+	// how doors open isn't shown yet, so an open one is gone
+	return record == item_records.end() || (record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !record->second.is_open);
+}
+
+std::vector<Game::QuestEntry> Game::get_quests() const
+{
+	std::vector<QuestEntry> entries;
+	for (const auto& [name, status] : quest_log)
+	{
+		const auto quest = quests.find(name);
+		if (quest != quests.end()) entries.push_back({.quest = &quest->second, .status = quest->second.find_status(status)});
+	}
+	return entries;
+}
+
+std::vector<std::string> Game::take_problems()
+{
+	std::vector<std::string> all = std::exchange(problems, {});
+	for (std::string& problem : story_machine->take_problems()) all.push_back(std::move(problem));
+	return all;
+}
+
+bool Game::is_here(const std::string& level_directory) const
+{
+	return level && formats::to_lower(level_directory) == formats::to_lower(level->name);
+}
+
+const world::Point* Game::find_point(const std::string& name) const
+{
+	const auto point = triggers.points.find(formats::to_lower(name));
+	return point == triggers.points.end() ? nullptr : &point->second;
+}
+
+std::optional<std::size_t> Game::find_character(const std::string& name) const
+{
+	if (!simulation) return std::nullopt;
+	const std::optional<std::size_t> character = simulation->get_characters()->find_index(name);
+	return character && simulation->get_characters()->get_state(*character).is_on_stage ? character : std::nullopt;
+}
+
+std::string Game::get_dialog_name(std::size_t character) const
+{
+	const world::Character& source = simulation->get_characters()->get_source(character);
+	const auto record = character_records.find(formats::to_lower(source.name));
+	return record != character_records.end() && record->second.dialog ? *record->second.dialog : source.dialog;
+}
+
+void Game::update_character(const std::string& name)
+{
+	const auto found = character_records.find(name);
+	if (!simulation || found == character_records.end()) return;
+	const CharacterRecord& record = found->second;
+	sim::Characters& characters = *simulation->get_characters();
+	std::optional<std::size_t> character = characters.find_index(name);
+	const bool is_elsewhere = record.place && !is_here(record.place->level_directory);
+	if (!character)
+	{
+		const auto source = all_characters.find(name);
+		if (!record.place || is_elsewhere || source == all_characters.end()) return;
+		character = characters.add(source->second);
+	}
+	characters.set_on_stage(*character, record.is_on_stage.value_or(true) && !is_elsewhere);
+	if (is_elsewhere) return;
+	if (record.place) characters.teleport(*character, record.place->position, record.place->yaw);
+	if (record.script && formats::to_lower(*record.script) != formats::to_lower(characters.get_source(*character).script)) characters.set_script(*character, *record.script);
+	characters.set_speeds(*character, record.walking_speed, record.running_speed);
+}
+
+void Game::move_character(const std::string& name, const std::string& point_name)
+{
+	const world::Point* const point = find_point(point_name);
+	if (!point)
+	{
+		problems.push_back(std::format("There is no point {} for {}", point_name, name));
+		return;
+	}
+	const LevelRequest place{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
+	if (name == player_name)
+	{
+		if (is_here(point->level_directory)) simulation->move_player(0, place.position, place.yaw);
+		else level_request = place;
+		return;
+	}
+	character_records[name].place = place;
+	update_character(name);
+}
+
+void Game::give_item(const std::string& item, const std::string& owner)
+{
+	ItemRecord& record = item_records[item];
+	const std::string last_owner = std::exchange(record.owner, owner);
+	if (last_owner == owner) return;
+	visibility_version++;
+	if (collision) collision->set_solid("item/" + item, owner.empty());
+	if (last_owner == player_name) raise("CharacterItemRemovedFromInventory", {std::string(player_object), "ITEM_" + item});
+	if (owner == player_name) raise("CharacterItemAddedToInventory", {std::string(player_object), "ITEM_" + item});
+}
+} // namespace game

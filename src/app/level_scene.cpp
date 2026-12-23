@@ -79,16 +79,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 		models.push_back(renderer.add_model(model));
 		node_places.push_back(model.place_nodes(model.get_poses()));
 	}
-	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .max_distance = max_distance}); };
-	for (const world::Placement& placement : level.placements) add_instance(placement.model, placement.transform, placement.max_distance);
-	for (std::size_t i = 0; i < level.items.size(); i++)
-	{
-		// doors have to be seen from afar, but not every spoon
-		constexpr float item_distance = 60.0f;
-		constexpr float door_distance = 250.0f;
-		if (level.item_models[i]) add_instance(*level.item_models[i], level.items[i].transform, level.items[i].type == "Door" ? door_distance : item_distance);
-	}
-	lasting_count = instances.size();
+	filter([](const std::string&) { return true; }, [](const world::Item& item) { return std::optional(item.transform); });
 
 	lighting_names = world::find_lightings(files, directory);
 	const auto find_lighting = [&](std::string_view part) { return std::size_t(std::ranges::find_if(lighting_names, [&](const std::string& candidate) { return formats::to_lower(candidate).contains(formats::to_lower(part)); }) - lighting_names.begin()); };
@@ -97,6 +88,25 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	load_lighting(lighting == lighting_names.size() ? 0 : lighting);
 	spdlog::info("Loaded {} in {:.1f} s", directory, std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
 	return error;
+}
+
+void LevelScene::filter(const std::function<bool(const std::string&)>& is_scenery_visible, const std::function<std::optional<glm::mat4>(const world::Item&)>& place_item)
+{
+	instances.clear();
+	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .max_distance = max_distance}); };
+	for (const world::Placement& placement : level.placements)
+	{
+		if (placement.name.empty() || is_scenery_visible(formats::to_lower(placement.name))) add_instance(placement.model, placement.transform, placement.max_distance);
+	}
+	for (std::size_t i = 0; i < level.items.size(); i++)
+	{
+		// doors have to be seen from afar, but not every spoon
+		constexpr float item_distance = 60.0f;
+		constexpr float door_distance = 250.0f;
+		const std::optional<glm::mat4> transform = level.item_models[i] ? place_item(level.items[i]) : std::nullopt;
+		if (transform) add_instance(*level.item_models[i], *transform, level.items[i].type == "Door" ? door_distance : item_distance);
+	}
+	lasting_count = instances.size();
 }
 
 void LevelScene::load_lighting(std::size_t index)

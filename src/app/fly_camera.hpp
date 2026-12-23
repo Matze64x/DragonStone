@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <glm/glm.hpp>
 
 namespace app
@@ -16,7 +18,8 @@ public:
 	void turn(glm::vec2 radians);
 	// to the right, forwards and up, as seen from the camera
 	void move(glm::vec3 distance);
-	glm::mat4 get_view_projection(float aspect_ratio) const;
+	// The field of view is that of the original, in degrees across a picture of 4:3; wider ones show more at the sides.
+	glm::mat4 get_view_projection(float aspect_ratio, std::optional<float> field_of_view = std::nullopt) const;
 
 private:
 	glm::vec3 get_forward() const;

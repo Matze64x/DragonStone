@@ -4,12 +4,14 @@
 #include <cmath>
 #include <format>
 #include <random>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
 
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
 #include "formats/text.hpp"
-#include "sim/geometry.hpp"
 
 namespace app
 {
@@ -17,93 +19,117 @@ namespace
 {
 constexpr const char* character_file = "Win32/Characters/Templates/PlayerHumanMale.cat";
 constexpr const char* character_animations = "Win32/Characters/HumanMale/Player_M_Base.kfm";
+constexpr const char* player_speaker = "Player";
 // what the camera looks at, above the feet
 constexpr float eye_height = 1.55f;
 // a slow machine shows fewer pictures, but then the game runs slower as well instead of trying to catch up forever
 constexpr float max_seconds_per_frame = 0.1f;
+constexpr ImU32 text_color = IM_COL32(255, 240, 210, 255);
+constexpr ImU32 shade_color = IM_COL32(0, 0, 0, 150);
 
-float to_yaw(glm::vec3 direction)
+// The texts have names such as [JUMP] for keys.
+std::string insert_keys(std::string text)
 {
-	return std::atan2(direction.x, direction.y);
+	constexpr std::array<std::pair<std::string_view, std::string_view>, 7> keys{{{"[PLAYER_FORWARD]", "W"}, {"[PLAYER_BACKWARDS]", "S"}, {"[PLAYER_STRAFE_LEFT]", "A"}, {"[PLAYER_STRAFE_RIGHT]", "D"}, {"[JUMP]", "Space"}, {"[INTERACT_ITEM]", "E"}, {"[QUESTLOG_TOGGLE]", "L"}}};
+	for (const auto& [name, key] : keys)
+	{
+		for (std::size_t position = text.find(name); position != std::string::npos; position = text.find(name, position)) text.replace(position, name.size(), key);
+	}
+	return text;
+}
+
+float get_font_size()
+{
+	return std::max(ImGui::GetIO().DisplaySize.y / 36.0f, 14.0f);
+}
+
+// In the middle of the screen, as wide as a part of it. The height is that of its lower or upper end, as a part of the screen.
+void draw_text(const std::string& text, float height, bool grows_up, float size_factor = 1.0f)
+{
+	constexpr float max_width = 0.7f;
+	if (text.empty()) return;
+	ImDrawList* const list = ImGui::GetForegroundDrawList();
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const float size = get_font_size() * size_factor;
+	const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, screen.x * max_width, screen.x * max_width, text.c_str());
+	const ImVec2 position((screen.x - extent.x) / 2.0f, screen.y * height - (grows_up ? extent.y : 0.0f));
+	const float margin = size * 0.4f;
+	list->AddRectFilled(ImVec2(position.x - margin, position.y - margin), ImVec2(position.x + extent.x + margin, position.y + extent.y + margin), shade_color, margin);
+	list->AddText(ImGui::GetFont(), size, position, text_color, text.c_str(), nullptr, screen.x * max_width);
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), lighting_name(start.lighting_name)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name)
 {
-	const std::vector<std::string> levels = world::find_levels(files);
-	const auto level = std::ranges::find_if(levels, [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(start.level_name)); });
-	if (level == levels.end()) throw std::runtime_error("The game has no level whose name contains \"" + start.level_name + "\"");
-	points = world::load_triggers(files, world::get_episode(*level)).points;
-	episode = world::get_episode(*level);
-	paths = world::load_paths(files, episode);
-	// in front of the tavern if it is there, or at any other place with a name
-	const world::Point* place = nullptr;
-	for (const auto& [name, point] : points)
+	std::optional<game::LevelRequest> first_level;
+	world::Episode episode = world::Episode::EgoDraconis;
+	if (!start.level_name.empty())
 	{
-		if (formats::to_lower(point.level_directory) != formats::to_lower(*level)) continue;
-		if (!place || name == "bv_tavern_o") place = &point;
-		if (name == "bv_tavern_o") break;
+		const std::vector<std::string> levels = world::find_levels(files);
+		const auto level = std::ranges::find_if(levels, [&](const std::string& name) { return formats::to_lower(name).contains(formats::to_lower(start.level_name)); });
+		if (level == levels.end()) throw std::runtime_error("The game has no level whose name contains \"" + start.level_name + "\"");
+		episode = world::get_episode(*level);
+		first_level = game::LevelRequest{.level_directory = *level};
+		// where players usually begin, or at any other place with a name
+		const world::Triggers triggers = world::load_triggers(files, episode);
+		const world::Point* place = nullptr;
+		for (const auto& [name, point] : triggers.points)
+		{
+			if (formats::to_lower(point.level_directory) == formats::to_lower(*level) && (!place || (point.is_beginning && !place->is_beginning))) place = &point;
+		}
+		if (place)
+		{
+			first_level->position = place->position;
+			first_level->yaw = std::atan2(place->direction.x, place->direction.y);
+		}
+		if (start.position) first_level->position = {(*start.position)[0], (*start.position)[1], (*start.position)[2]};
+		if (start.direction) first_level->yaw = glm::radians((*start.direction)[0]);
 	}
-	glm::vec3 position = place ? place->position : glm::vec3(0.0f);
-	float yaw = place ? to_yaw(place->direction) : 0.0f;
-	if (start.position) position = {(*start.position)[0], (*start.position)[1], (*start.position)[2]};
-	if (start.direction) yaw = glm::radians((*start.direction)[0]);
-	enter(*level, position, yaw);
+	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }});
+	game->start(first_level);
+	change_level();
 	if (start.direction) camera_pitch = glm::radians((*start.direction)[1]);
 }
 
-void GameView::enter(const std::string& level_directory, glm::vec3 position, float yaw)
+void GameView::change_level()
 {
-	// first what uses the old level
-	simulation.reset();
-	navigation.reset();
-	collision.reset();
-	near_door.reset();
+	const std::string directory = game->get_level_request()->level_directory;
 	// some doors lead to another place in the same level
-	if (formats::to_lower(level_directory) != formats::to_lower(scene.get_level().name))
+	if (formats::to_lower(directory) != formats::to_lower(scene.get_level().name))
 	{
-		show_message(scene.load(episode, level_directory, lighting_name).value_or(""));
+		scene.load(game->get_episode(), directory, lighting_name);
+		characters.clear();
 		const std::shared_ptr<const model::CharacterModel> player_model = library.load(character_file, character_animations);
 		player_view.emplace(player_model, renderer.add_model(player_model->model));
-		characters = CharacterScene(scene.get_level().characters, library, renderer);
-		library.clean_up();
 	}
-	const sim::Geometry geometry = sim::build_geometry(scene.get_level());
-	collision = std::make_unique<sim::Collision>(geometry);
-	navigation = std::make_unique<sim::Navigation>(geometry);
-	simulation = std::make_unique<sim::Simulation>(*collision);
-	simulation->set_characters(make_characters());
-	own_player = simulation->add_player(position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
-	last_state = simulation->get_player(own_player);
-	shown_position = position;
-	shown_yaw = yaw;
+	else characters.clear();
+	game->enter(scene.get_level());
+	last_state = game->get_simulation()->get_player(own_player);
+	shown_position = last_state.position;
+	shown_yaw = last_state.yaw;
 	remaining_seconds = 0.0f;
-	camera_yaw = yaw;
+	camera_yaw = last_state.yaw;
 	camera_pitch = -0.15f;
 	camera_distance = wanted_distance;
-	scene.adapt_exposure(position, {});
+	scene.adapt_exposure(shown_position, {});
+	// what isn't there has to vanish
+	visibility_version = game->get_visibility_version() - 1;
 }
 
-std::unique_ptr<sim::Characters> GameView::make_characters()
+bool GameView::has_choices() const
 {
-	const auto read_script = [this](const std::string& name) -> std::optional<std::string>
-	{
-		const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
-		if (!entry) return std::nullopt;
-		const std::vector<std::byte> data = files.read(*entry);
-		return std::string(reinterpret_cast<const char*>(data.data()), data.size());
-	};
-	return std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = scene.get_level().name, .characters = scene.get_level().characters, .animation_times = characters.get_animation_times(), .points = points, .paths = paths, .read_script = read_script, .seed = std::random_device()()});
+	return game->get_message() || (game->get_dialog() && !game->get_dialog()->get_choices().empty());
 }
 
-void GameView::update(const vkte::EventHandler& event_handler, float seconds)
+void GameView::read_input(const vkte::EventHandler& event_handler)
 {
 	constexpr float radians_per_pixel = 0.0028f;
 	constexpr float min_pitch = -1.3f;
 	constexpr float max_pitch = 0.9f;
 	if (event_handler.was_key_pressed(vkte::Key::Escape)) is_mouse_captured = !is_mouse_captured;
 	if (event_handler.was_key_pressed(vkte::Key::Tab)) walks = !walks;
-	if (is_mouse_captured)
+	if (event_handler.was_key_pressed(vkte::Key::L)) shows_quests = !shows_quests;
+	if (captures_mouse())
 	{
 		const vkte::MouseVector motion = event_handler.get_mouse_motion();
 		camera_yaw += motion.x * radians_per_pixel;
@@ -113,72 +139,86 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	const auto get_direction = [&](vkte::Key forwards, vkte::Key backwards) { return float(event_handler.is_key_down(forwards)) - float(event_handler.is_key_down(backwards)); };
 	const float right = get_direction(vkte::Key::D, vkte::Key::A);
 	const float forward = get_direction(vkte::Key::W, vkte::Key::S);
-	const glm::vec2 direction = glm::vec2(std::cos(camera_yaw), -std::sin(camera_yaw)) * right + glm::vec2(std::sin(camera_yaw), std::cos(camera_yaw)) * forward;
-	wants_jump = wants_jump || event_handler.was_key_pressed(vkte::Key::Space);
+	input.movement.direction = glm::vec2(std::cos(camera_yaw), -std::sin(camera_yaw)) * right + glm::vec2(std::sin(camera_yaw), std::cos(camera_yaw)) * forward;
+	input.movement.walks = walks;
+	// these last until the next tick
+	input.movement.jumps = input.movement.jumps || event_handler.was_key_pressed(vkte::Key::Space);
+	input.interacts = input.interacts || event_handler.was_key_pressed(vkte::Key::E);
+	input.skips = input.skips || event_handler.was_key_pressed(vkte::Key::Space) || event_handler.was_key_pressed(vkte::Key::MouseLeft);
+	constexpr std::array number_keys{vkte::Key::One, vkte::Key::Two, vkte::Key::Three, vkte::Key::Four, vkte::Key::Five, vkte::Key::Six, vkte::Key::Seven, vkte::Key::Eight, vkte::Key::Nine};
+	for (std::size_t i = 0; i < number_keys.size(); i++)
+	{
+		if (event_handler.was_key_pressed(number_keys[i])) input.choice = uint32_t(i);
+	}
+}
 
+void GameView::update(const vkte::EventHandler& event_handler, float seconds)
+{
+	read_input(event_handler);
 	seconds = std::min(seconds, max_seconds_per_frame);
 	remaining_seconds += seconds;
-	while (remaining_seconds >= sim::seconds_per_tick)
+	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request())
 	{
-		last_state = simulation->get_player(own_player);
-		characters.remember(*simulation->get_characters());
-		simulation->set_input(own_player, {.direction = direction, .walks = walks, .jumps = wants_jump});
-		wants_jump = false;
-		simulation->tick();
+		last_state = game->get_simulation()->get_player(own_player);
+		characters.remember(*game->get_simulation()->get_characters());
+		game->tick(std::span(&input, 1));
+		input = {.movement = {.direction = input.movement.direction, .walks = walks}};
 		remaining_seconds -= sim::seconds_per_tick;
 	}
-	const sim::PlayerState& state = simulation->get_player(own_player);
+	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
+	if (game->get_level_request()) change_level();
+	if (visibility_version != game->get_visibility_version())
+	{
+		scene.filter([this](const std::string& name) { return game->is_scenery_visible(name); }, [this](const world::Item& item) { return game->is_item_visible(item) ? std::optional(game->get_item_transform(item)) : std::nullopt; });
+		visibility_version = game->get_visibility_version();
+	}
+	const sim::PlayerState& state = game->get_simulation()->get_player(own_player);
 	const float part = remaining_seconds / sim::seconds_per_tick;
-	shown_position = glm::mix(last_state.position, state.position, part);
+	// further than that in a tick, it was moved by the story
+	constexpr float max_step = 2.0f;
+	shown_position = glm::distance(last_state.position, state.position) < max_step ? glm::mix(last_state.position, state.position, part) : state.position;
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
-	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = {}}, seconds);
-	for (const std::string& problem : simulation->get_characters()->take_problems()) spdlog::warn("{}", problem);
+	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : std::string()}, seconds);
 
-	find_door();
-	if (near_door && event_handler.was_key_pressed(vkte::Key::E)) use_door(world::Item(scene.get_level().items[*near_door]));
-	message_seconds = std::max(message_seconds - seconds, 0.0f);
-	place_camera(seconds);
+	const bool is_dialog_camera = place_story_camera();
+	if (!is_dialog_camera) place_camera(seconds);
 	scene.get_environment().seconds += seconds;
-	scene.adapt_exposure(shown_position, seconds);
+	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position);
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
-	if (camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
-	characters.update(*simulation->get_characters(), part, seconds, camera.position);
+	if (is_dialog_camera || camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
+	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all);
 	instances = all;
 }
 
-void GameView::find_door()
+bool GameView::place_story_camera()
 {
-	constexpr float max_distance = 2.8f;
-	near_door.reset();
-	float distance = max_distance;
-	const std::vector<world::Item>& items = scene.get_level().items;
-	for (std::size_t i = 0; i < items.size(); i++)
+	field_of_view.reset();
+	if (const std::optional<game::CameraShot> shot = game->get_camera_shot())
 	{
-		if (items[i].type != "Door" || items[i].destination.empty()) continue;
-		const glm::vec3 way = glm::vec3(items[i].transform[3]) - shown_position;
-		// the origin of some doors is at their top or side
-		const float door_distance = glm::length(glm::vec3(way.x, way.y, std::max(std::abs(way.z) - 2.0f, 0.0f)));
-		if (door_distance >= distance) continue;
-		distance = door_distance;
-		near_door = i;
+		camera.position = shot->position;
+		camera.yaw = std::atan2(shot->direction.x, shot->direction.y);
+		camera.pitch = std::asin(std::clamp(shot->direction.z, -1.0f, 1.0f));
+		field_of_view = shot->field_of_view;
+		return true;
 	}
-}
-
-void GameView::use_door(const world::Item& door)
-{
-	const auto point = points.find(formats::to_lower(door.destination));
-	if (point == points.end()) show_message("This door leads nowhere.");
-	else enter(point->second.level_directory, point->second.position, to_yaw(point->second.direction));
-}
-
-void GameView::show_message(const std::string& text)
-{
-	constexpr float message_duration = 4.0f;
-	message = text;
-	message_seconds = message_duration;
+	const game::DialogPlayer* const dialog = game->get_dialog();
+	const world::Dialog::Camera* const source = dialog ? dialog->find_camera() : nullptr;
+	if (!source) return false;
+	glm::vec3 place(0.0f);
+	if (!source->speaker.empty())
+	{
+		const std::optional<glm::vec3> speaker = game->find_speaker(source->speaker);
+		if (!speaker) return false;
+		place = *speaker;
+	}
+	camera.position = place + source->position;
+	camera.yaw = source->yaw;
+	camera.pitch = source->pitch;
+	field_of_view = source->field_of_view;
+	return true;
 }
 
 void GameView::place_camera(float seconds)
@@ -190,42 +230,115 @@ void GameView::place_camera(float seconds)
 	const glm::vec3 eye = shown_position + glm::vec3(0.0f, 0.0f, eye_height);
 	const glm::vec3 backwards = -glm::vec3(std::cos(camera_pitch) * std::sin(camera_yaw), std::cos(camera_pitch) * std::cos(camera_yaw), std::sin(camera_pitch));
 	// comes closer at once if something is in the way, and goes back slowly
-	const float free_distance = collision->cast_sphere(eye, camera_radius, backwards, wanted_distance).value_or(wanted_distance);
+	const float free_distance = game->get_collision()->cast_sphere(eye, camera_radius, backwards, wanted_distance).value_or(wanted_distance);
 	camera_distance = std::min(free_distance, camera_distance + return_speed * seconds);
 	camera.position = eye + backwards * camera_distance;
 }
 
 render::View GameView::get_view(vk::Extent2D resolution) const
 {
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height)), .position = camera.position}, .environment = scene.get_environment(), .instances = instances};
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = scene.get_environment(), .instances = instances};
 }
 
 void GameView::draw_debug_ui()
 {
-	const sim::PlayerState& state = simulation->get_player(own_player);
+	const sim::PlayerState& state = game->get_simulation()->get_player(own_player);
 	ImGui::Text("%s", scene.get_level().name.c_str());
 	ImGui::Text("At %.1f, %.1f, %.1f, %.1f m/s, %s", double(state.position.x), double(state.position.y), double(state.position.z), double(glm::length(state.velocity)), state.is_on_ground ? "on the ground" : "in the air");
-	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to use doors", walks ? "run" : "walk");
+	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to talk and to use doors, L for quests", walks ? "run" : "walk");
 	ImGui::Text("Escape %s", is_mouse_captured ? "releases the mouse" : "gives the mouse to the camera");
 }
 
 void GameView::draw_overlay()
 {
-	std::string text;
-	if (near_door)
+	draw_dialog();
+	draw_message();
+	if (shows_quests) draw_quests();
+	draw_text(insert_keys(game->get_hint()), 0.05f, false, 0.8f);
+	if (game->get_dialog() || game->get_message()) return;
+	std::string remark;
+	for (const std::unique_ptr<game::DialogPlayer>& player : game->get_remarks())
 	{
-		const world::Item& door = scene.get_level().items[*near_door];
-		text = std::format("E: {}", door.title.empty() ? "Door" : door.title);
+		const world::Dialog::Line& line = player->get_line();
+		if (!line.text.empty()) remark += std::format("{}{}: {}", remark.empty() ? "" : "\n", line.speaker, line.text);
 	}
-	else if (message_seconds > 0.0f) text = message;
-	if (text.empty()) return;
-	ImDrawList* const list = ImGui::GetForegroundDrawList();
+	draw_text(remark, 0.95f, true, 0.9f);
+	const std::optional<game::Target> target = game->find_target(own_player);
+	if (!target) return;
+	std::string name;
+	if (target->kind == game::Target::Kind::Character) name = game->get_simulation()->get_characters()->get_source(target->index).title;
+	else name = scene.get_level().items[target->index].title;
+	draw_text(std::format("E: {}", name.empty() ? (target->kind == game::Target::Kind::Character ? "Talk" : "Door") : name), 0.72f, false);
+}
+
+void GameView::draw_dialog()
+{
+	const game::DialogPlayer* const dialog = game->get_dialog();
+	if (!dialog) return;
+	const std::vector<std::size_t>& choices = dialog->get_choices();
+	const world::Dialog::Line& line = dialog->get_line();
+	if (choices.empty())
+	{
+		if (!line.text.empty()) draw_text(std::format("{}: {}", line.speaker, line.text), 0.95f, true);
+		return;
+	}
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	const float size = std::max(screen.y / 36.0f, 14.0f);
-	const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, screen.x, 0.0f, text.c_str());
-	const ImVec2 position((screen.x - extent.x) / 2.0f, screen.y * 0.72f);
-	const float margin = size * 0.4f;
-	list->AddRectFilled(ImVec2(position.x - margin, position.y - margin), ImVec2(position.x + extent.x + margin, position.y + extent.y + margin), IM_COL32(0, 0, 0, 150), margin);
-	list->AddText(ImGui::GetFont(), size, position, IM_COL32(255, 240, 210, 255), text.c_str());
+	ImGui::SetNextWindowPos(ImVec2(screen.x / 2.0f, screen.y * 0.95f), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.7f, 0.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
+	ImGui::Begin("Dialog", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+	ImGui::SetWindowFontScale(get_font_size() * 0.9f / ImGui::GetFontSize());
+	for (std::size_t i = 0; i < choices.size(); i++)
+	{
+		ImGui::PushID(int(i));
+		const std::string text = std::format("{}. {}", i + 1, dialog->get_dialog().lines[choices[i]].text);
+		const float width = ImGui::GetContentRegionAvail().x;
+		const ImVec2 position = ImGui::GetCursorPos();
+		if (ImGui::Selectable("##choice", false, 0, ImVec2(width, ImGui::CalcTextSize(text.c_str(), nullptr, false, width).y))) input.choice = uint32_t(i);
+		ImGui::SetCursorPos(position);
+		ImGui::TextWrapped("%s", text.c_str());
+		ImGui::PopID();
+	}
+	ImGui::End();
+	ImGui::PopStyleVar();
+}
+
+void GameView::draw_message()
+{
+	const std::optional<game::Message>& message = game->get_message();
+	if (!message) return;
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	ImGui::SetNextWindowPos(ImVec2(screen.x / 2.0f, screen.y / 2.0f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.45f, 0.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
+	ImGui::Begin("Message", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+	ImGui::SetWindowFontScale(get_font_size() / ImGui::GetFontSize());
+	ImGui::TextWrapped("%s", message->text.c_str());
+	for (std::size_t i = 0; i < message->buttons.size(); i++)
+	{
+		if (i > 0) ImGui::SameLine();
+		if (ImGui::Button(std::format("{}. {}", i + 1, message->buttons[i]).c_str())) input.choice = uint32_t(i);
+	}
+	ImGui::End();
+	ImGui::PopStyleVar();
+}
+
+void GameView::draw_quests() const
+{
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	ImGui::SetNextWindowPos(ImVec2(screen.x * 0.98f, screen.y * 0.15f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.4f, 0.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
+	ImGui::Begin("Quests", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+	ImGui::SetWindowFontScale(get_font_size() * 0.8f / ImGui::GetFontSize());
+	const std::vector<game::Game::QuestEntry> quests = game->get_quests();
+	if (quests.empty()) ImGui::TextUnformatted("There are no quests yet.");
+	for (auto entry = quests.rbegin(); entry != quests.rend(); ++entry)
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.4f, 1.0f), "%s (%s)", entry->quest->name.c_str(), entry->status ? entry->status->name.c_str() : "?");
+		if (entry->status) ImGui::TextWrapped("%s", entry->status->description.c_str());
+	}
+	ImGui::End();
+	ImGui::PopStyleVar();
 }
 } // namespace app

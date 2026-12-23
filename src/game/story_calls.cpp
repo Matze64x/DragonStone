@@ -1,0 +1,463 @@
+// what the story tells the game to do, and what it asks
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <utility>
+
+#include "formats/text.hpp"
+#include "game/game.hpp"
+
+namespace game
+{
+namespace
+{
+constexpr const char* player_name = "player";
+constexpr const char* engine_object = "ENGINE_Divinity";
+
+const std::string& get_text(std::span<const story::Value> parameters, std::size_t index)
+{
+	static const std::string none;
+	const std::string* const text = index < parameters.size() ? std::get_if<std::string>(&parameters[index]) : nullptr;
+	return text ? *text : none;
+}
+
+// The name of something in the game: without the kind before it, and in lower case.
+std::string get_name(std::span<const story::Value> parameters, std::size_t index)
+{
+	const std::string& object = get_text(parameters, index);
+	const std::size_t start = object.find('_');
+	return formats::to_lower(start == std::string::npos ? object : object.substr(start + 1));
+}
+
+float get_number(std::span<const story::Value> parameters, std::size_t index)
+{
+	if (index >= parameters.size()) return 0.0f;
+	if (const int32_t* const integer = std::get_if<int32_t>(&parameters[index])) return float(*integer);
+	if (const float* const real = std::get_if<float>(&parameters[index])) return *real;
+	return 0.0f;
+}
+
+int32_t get_integer(std::span<const story::Value> parameters, std::size_t index)
+{
+	const int32_t* const integer = index < parameters.size() ? std::get_if<int32_t>(&parameters[index]) : nullptr;
+	return integer ? *integer : int32_t(get_number(parameters, index));
+}
+} // namespace
+
+void Game::add_story_calls()
+{
+	story_calls = {
+		{"SetGlobalEvent", &Game::call_set_global_event},
+		{"ClearGlobalEvent", &Game::call_clear_global_event},
+		{"LaunchTimer", &Game::call_launch_timer},
+		{"StartDialog", &Game::call_start_dialog},
+		{"CloseDialog", &Game::call_close_dialog},
+		{"CharacterStartDialog", &Game::call_character_start_dialog},
+		{"CharacterSetDialog", &Game::call_character_set_dialog},
+		{"CharacterSetScript", &Game::call_character_set_script},
+		{"CharacterSetOnStage", &Game::call_character_set_on_stage},
+		{"CharacterTeleport", &Game::call_character_teleport},
+		{"EngineChangeRegionAndMorph", &Game::call_character_teleport},
+		{"CharacterMoveToTrigger", &Game::call_character_walk_to_trigger},
+		{"CharacterRunToTrigger", &Game::call_character_run_to_trigger},
+		{"CharacterMoveToAndTalk", &Game::call_character_move_to_and_talk},
+		{"CharacterPlayAnimation", &Game::call_character_play_animation},
+		{"CharacterLookAtCharacter", &Game::call_character_look_at_character},
+		{"CharacterCancelOsirisControl", &Game::call_character_cancel_orders},
+		{"CharacterSetWalkingSpeed", &Game::call_character_set_walking_speed},
+		{"CharacterSetRunningSpeed", &Game::call_character_set_running_speed},
+		{"CharacterIsQuestNPC", &Game::call_character_set_quest_mark},
+		{"CharacterDies", &Game::call_character_dies},
+		{"CharacterDiesWithLoot", &Game::call_character_dies},
+		{"CharacterAddQuest", &Game::call_add_quest},
+		{"CharacterSetQuestStatus", &Game::call_set_quest_status},
+		{"CharacterAddGold", &Game::call_add_gold},
+		{"TriggerRegisterForCharacter", &Game::call_register_trigger},
+		{"TriggerUnregisterForCharacter", &Game::call_unregister_trigger},
+		{"ItemSetOnStage", &Game::call_item_set_on_stage},
+		{"ItemLock", &Game::call_item_lock},
+		{"ItemUnlock", &Game::call_item_unlock},
+		{"ItemSetLock", &Game::call_item_set_lock},
+		{"ItemSetOpen", &Game::call_item_set_open},
+		{"ItemSetCanInteract", &Game::call_item_set_can_interact},
+		{"ItemMoveToCharacter", &Game::call_item_move_to},
+		{"ItemMoveToContainer", &Game::call_item_move_to},
+		{"ItemMoveToWorld", &Game::call_item_move_to_world},
+		{"EngineScenerySetOnStage", &Game::call_scenery_set_on_stage},
+		{"EngineScenerySetOffStage", &Game::call_scenery_set_off_stage},
+		{"EngineShowMessageBox", &Game::call_show_message},
+		{"EngineCloseMessageBox", &Game::call_close_message},
+		{"SetSubtitle", &Game::call_set_subtitle},
+		{"EnginePlayVideo", &Game::call_play_video},
+		{"EngineOpenInterfaceIllusionist", &Game::call_open_illusionist},
+		{"EngineCameraSnapToTrigger", &Game::call_camera_shot},
+		{"EngineCameraSnapToTriggerNoLoading", &Game::call_camera_shot},
+		{"EngineCameraSnapStop", &Game::call_camera_shot_stop},
+		{"PlatFormMoveToTrigger", &Game::call_platform_move},
+		{"PlatFormMoveSinToTrigger", &Game::call_platform_move},
+		{"EngineCutsceneStart", &Game::call_cutscene_start},
+		{"EngineCutsceneStop", &Game::call_cutscene_stop},
+		// what only makes sense for the original
+		{"EngineCheckCrc", &Game::call_nothing},
+		{"EnginePreloadDialog", &Game::call_nothing},
+		{"EngineUnloadDialog", &Game::call_nothing},
+		{"EnginePreloadEffect", &Game::call_nothing},
+		{"CharacterLoadCustomAnimation", &Game::call_nothing},
+		{"CharacterClearCustomAnimation", &Game::call_nothing},
+		{"EngineSetGarbageMultiplier", &Game::call_nothing},
+		{"EngineClearGarbage", &Game::call_nothing},
+		{"ItemSetForceLoaded", &Game::call_nothing},
+		{"EnginePlatformForceLoad", &Game::call_nothing},
+		{"EnginePlatformForceUnload", &Game::call_nothing},
+		{"CharacterSetMorphInMem", &Game::call_nothing},
+	};
+}
+
+void Game::call(const std::string& name, Values parameters)
+{
+	const auto function = story_calls.find(name);
+	if (function != story_calls.end()) (this->*function->second)(parameters);
+	// once is enough
+	else if (unknown_calls.insert(name).second) problems.push_back(std::format("{} doesn't do anything yet", name));
+}
+
+bool Game::query(const std::string& name, std::span<story::Value> parameters)
+{
+	if (name == "IsPlayerFemale" || name == "IsXBox") parameters.back() = int32_t(0);
+	// whether the players come from the first game
+	else if (name == "ContinuedFromED") parameters.back() = int32_t(0);
+	else if (name == "CharacterGetGold") parameters.back() = gold;
+	else if (name == "CharacterGetItemPrototypeAmount") parameters.back() = int32_t(0);
+	else if (name == "CharacterCheckTriggerForEnemies") return false;
+	else if (name == "CharacterGetVitality" || name == "CharacterGetMaxHitPoints") parameters.back() = 100.0f;
+	// until characters have values
+	else if (name.starts_with("CharacterGetStat")) parameters.back() = int32_t(10);
+	else if (name == "CharacterGetLevel") parameters.back() = int32_t(1);
+	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(5);
+	else if (name.starts_with("CharacterGet")) parameters.back() = int32_t(0);
+	else
+	{
+		if (unknown_calls.insert(name).second) problems.push_back(std::format("Nobody can answer {} yet", name));
+		return false;
+	}
+	return true;
+}
+
+void Game::call_set_global_event(Values parameters)
+{
+	set_event(get_name(parameters, 0), true);
+}
+
+void Game::call_clear_global_event(Values parameters)
+{
+	set_event(get_name(parameters, 0), false);
+}
+
+void Game::call_launch_timer(Values parameters)
+{
+	const std::string& name = get_text(parameters, 2);
+	const std::string lower_name = formats::to_lower(name);
+	// it begins again
+	std::erase_if(timers, [&](const Timer& timer) { return formats::to_lower(timer.name) == lower_name; });
+	timers.push_back({.name = name, .end_tick = tick_count + uint64_t(std::max(get_number(parameters, 1), 0.0f) * float(sim::ticks_per_second)) + 1});
+}
+
+void Game::call_start_dialog(Values parameters)
+{
+	begin_dialog(get_text(parameters, 1));
+}
+
+void Game::call_close_dialog(Values)
+{
+	end_dialog(true);
+}
+
+void Game::call_character_start_dialog(Values parameters)
+{
+	const std::optional<std::size_t> character = find_character(get_name(parameters, 0));
+	if (character && !get_dialog_name(*character).empty()) begin_dialog(get_dialog_name(*character));
+}
+
+void Game::call_character_set_dialog(Values parameters)
+{
+	character_records[get_name(parameters, 0)].dialog = get_text(parameters, 1);
+}
+
+void Game::call_character_set_script(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	character_records[name].script = get_text(parameters, 1);
+	if (!simulation) return;
+	if (const std::optional<std::size_t> character = simulation->get_characters()->find_index(name)) simulation->get_characters()->set_script(*character, get_text(parameters, 1));
+}
+
+void Game::call_character_set_on_stage(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	CharacterRecord& record = character_records[name];
+	record.is_on_stage = get_integer(parameters, 1) != 0;
+	const std::optional<std::size_t> character = simulation ? simulation->get_characters()->find_index(name) : std::nullopt;
+	if (character) simulation->get_characters()->set_on_stage(*character, *record.is_on_stage && (!record.place || is_here(record.place->level_directory)));
+}
+
+void Game::call_character_teleport(Values parameters)
+{
+	// the other function that uses this is only for the player
+	const std::string name = get_text(parameters, 0) == engine_object ? player_name : get_name(parameters, 0);
+	move_character(name, get_name(parameters, 1));
+}
+
+void Game::call_character_walk_to_trigger(Values parameters)
+{
+	order_character(get_name(parameters, 0), get_name(parameters, 1), false, get_text(parameters, 2));
+}
+
+void Game::call_character_run_to_trigger(Values parameters)
+{
+	order_character(get_name(parameters, 0), get_name(parameters, 1), true, get_text(parameters, 2));
+}
+
+void Game::order_character(const std::string& name, const std::string& point_name, bool runs, const std::string& text)
+{
+	const world::Point* const point = find_point(point_name);
+	if (!point || name == player_name) return;
+	const std::optional<std::size_t> character = find_character(name);
+	const bool can_walk = character && is_here(point->level_directory);
+	// whoever comes back later finds it there
+	character_records[name].place = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = std::atan2(point->direction.x, point->direction.y)};
+	if (can_walk) simulation->get_characters()->order_walk(*character, point->position, runs, text);
+	else if (!text.empty()) raise("CharacterTextEvent", {"CHARACTER_" + name, text});
+}
+
+void Game::call_character_move_to_and_talk(Values parameters)
+{
+	// it would have to get there first, but the story only goes on after the dialog
+	begin_dialog(get_text(parameters, 2));
+}
+
+void Game::call_character_play_animation(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const std::string& text = get_text(parameters, 2);
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->order_animation(*character, get_text(parameters, 1), text);
+	else if (!text.empty()) raise("CharacterTextEvent", {"CHARACTER_" + name, text});
+}
+
+void Game::call_character_look_at_character(Values parameters)
+{
+	const std::optional<std::size_t> character = find_character(get_name(parameters, 0));
+	const std::optional<std::size_t> other = find_character(get_name(parameters, 1));
+	if (character && (other || get_name(parameters, 1) == player_name)) simulation->get_characters()->look_at(*character, other ? simulation->get_characters()->get_state(*other).position : simulation->get_player(0).position);
+}
+
+void Game::call_character_cancel_orders(Values parameters)
+{
+	if (const std::optional<std::size_t> character = find_character(get_name(parameters, 0))) simulation->get_characters()->cancel_orders(*character);
+}
+
+void Game::call_character_set_walking_speed(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	character_records[name].walking_speed = get_number(parameters, 1);
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_speeds(*character, get_number(parameters, 1), std::nullopt);
+}
+
+void Game::call_character_set_running_speed(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	character_records[name].running_speed = get_number(parameters, 1);
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_speeds(*character, std::nullopt, get_number(parameters, 1));
+}
+
+void Game::call_character_set_quest_mark(Values parameters)
+{
+	character_records[get_name(parameters, 0)].quest_mark = get_integer(parameters, 1);
+}
+
+void Game::call_character_dies(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	if (name == player_name) return;
+	CharacterRecord& record = character_records[name];
+	if (!record.is_on_stage.value_or(true)) return;
+	record.is_on_stage = false;
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_on_stage(*character, false);
+	raise("CharacterIsKilled", {"CHARACTER_" + name});
+}
+
+void Game::call_add_quest(Values parameters)
+{
+	const std::string quest = formats::to_lower(get_text(parameters, 1));
+	if (std::ranges::none_of(quest_log, [&](const auto& entry) { return entry.first == quest; })) quest_log.emplace_back(quest, "accepted");
+}
+
+void Game::call_set_quest_status(Values parameters)
+{
+	const std::string quest = formats::to_lower(get_text(parameters, 1));
+	std::erase_if(quest_log, [&](const auto& entry) { return entry.first == quest; });
+	quest_log.emplace_back(quest, formats::to_lower(get_text(parameters, 2)));
+}
+
+void Game::call_add_gold(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name) gold = std::max(gold + get_integer(parameters, 1), 0);
+}
+
+void Game::call_register_trigger(Values parameters)
+{
+	const std::string area = get_name(parameters, 0);
+	const std::string character = get_name(parameters, 1);
+	if (std::ranges::none_of(registrations, [&](const Registration& known) { return known.area == area && known.character == character; })) registrations.push_back({.area = area, .character = character});
+}
+
+void Game::call_unregister_trigger(Values parameters)
+{
+	const std::string area = get_name(parameters, 0);
+	const std::string character = get_name(parameters, 1);
+	std::erase_if(registrations, [&](const Registration& known) { return known.area == area && known.character == character; });
+}
+
+void Game::call_item_set_on_stage(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const bool is_on_stage = get_integer(parameters, 1) != 0;
+	item_records[name].is_on_stage = is_on_stage;
+	visibility_version++;
+	if (collision) collision->set_solid("item/" + name, is_on_stage);
+}
+
+void Game::call_item_lock(Values parameters)
+{
+	item_records[get_name(parameters, 0)].is_locked = true;
+}
+
+void Game::call_item_unlock(Values parameters)
+{
+	item_records[get_name(parameters, 0)].is_locked = false;
+}
+
+void Game::call_item_set_lock(Values parameters)
+{
+	item_records[get_name(parameters, 0)].is_locked = get_integer(parameters, 1) != 0;
+}
+
+void Game::call_item_set_open(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	item_records[name].is_open = get_integer(parameters, 1) != 0;
+	visibility_version++;
+	if (collision) collision->set_solid("item/" + name, !item_records[name].is_open);
+}
+
+void Game::call_item_set_can_interact(Values parameters)
+{
+	item_records[get_name(parameters, 0)].can_be_used = get_integer(parameters, 1) != 0;
+}
+
+void Game::call_item_move_to(Values parameters)
+{
+	give_item(get_name(parameters, 0), get_name(parameters, 1));
+}
+
+void Game::call_item_move_to_world(Values parameters)
+{
+	give_item(get_name(parameters, 0), {});
+}
+
+void Game::call_scenery_set_on_stage(Values parameters)
+{
+	const std::string name = formats::to_lower(get_text(parameters, 1));
+	hidden_scenery.erase(name);
+	visibility_version++;
+	if (collision) collision->set_solid("scenery/" + name, true);
+}
+
+void Game::call_scenery_set_off_stage(Values parameters)
+{
+	const std::string name = formats::to_lower(get_text(parameters, 1));
+	hidden_scenery.insert(name);
+	visibility_version++;
+	if (collision) collision->set_solid("scenery/" + name, false);
+}
+
+void Game::call_show_message(Values parameters)
+{
+	Message next{.text = get_text(parameters, 1), .buttons = {}, .name = get_text(parameters, 4)};
+	for (const std::size_t button : {std::size_t(2), std::size_t(3)})
+	{
+		if (!get_text(parameters, button).empty()) next.buttons.push_back(get_text(parameters, button));
+	}
+	if (next.buttons.empty()) next.buttons.push_back("OK");
+	show_message(std::move(next));
+}
+
+void Game::call_close_message(Values)
+{
+	message.reset();
+	next_messages.clear();
+}
+
+void Game::call_set_subtitle(Values parameters)
+{
+	constexpr float characters_per_second = 16.0f;
+	constexpr float min_seconds = 3.0f;
+	hint_name = get_text(parameters, 1);
+	const std::string key = formats::to_lower(hint_name);
+	// some are different for a keyboard and a gamepad
+	auto text = hints.find(key + "_pc");
+	if (text == hints.end()) text = hints.find(key);
+	hint = text == hints.end() ? std::string() : text->second;
+	hint_end_tick = tick_count + uint64_t(std::max(float(hint.size()) / characters_per_second, min_seconds) * float(sim::ticks_per_second));
+}
+
+void Game::call_play_video(Values parameters)
+{
+	// they aren't shown yet
+	raise("EngineVideoEnds", {std::string(engine_object), get_text(parameters, 1)});
+}
+
+void Game::call_open_illusionist(Values)
+{
+	raise("EngineInterfaceCustomizationClosed", {std::string(engine_object)});
+}
+
+void Game::call_camera_shot(Values parameters)
+{
+	end_camera_shot();
+	const world::Point* const point = find_point(get_name(parameters, 1));
+	const float seconds = std::max(get_number(parameters, 3), 0.0f);
+	camera_shot_text = get_text(parameters, 4);
+	camera_shot_end_tick = tick_count + uint64_t(seconds * float(sim::ticks_per_second));
+	if (point && is_here(point->level_directory)) camera_shot = CameraShot{.position = point->position, .direction = point->direction, .field_of_view = get_number(parameters, 2)};
+}
+
+void Game::call_camera_shot_stop(Values)
+{
+	end_camera_shot();
+}
+
+void Game::call_platform_move(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const world::Point* const point = find_point(get_name(parameters, 1));
+	const auto item = level ? std::ranges::find_if(level->items, [&](const world::Item& candidate) { return formats::to_lower(candidate.name) == name; }) : std::vector<world::Item>::const_iterator();
+	float seconds = 0.0f;
+	if (point && level && item != level->items.end()) seconds = glm::distance(glm::vec3(get_item_transform(*item)[3]), point->position) / std::max(get_number(parameters, 2), 0.1f);
+	// what happens in between isn't shown yet
+	if (point) item_records[name].position = point->position;
+	visibility_version++;
+	const std::string& text = get_text(parameters, 3);
+	if (!text.empty()) later_events.push_back({.tick = tick_count + uint64_t(seconds * float(sim::ticks_per_second)) + 1, .name = "ItemTextEvent", .parameters = {"ITEM_" + name, text}});
+}
+
+void Game::call_cutscene_start(Values)
+{
+	cutscene = true;
+	cutscene_tick = tick_count;
+}
+
+void Game::call_cutscene_stop(Values)
+{
+	cutscene = false;
+}
+} // namespace game

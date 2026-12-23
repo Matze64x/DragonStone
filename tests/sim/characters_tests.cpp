@@ -26,6 +26,7 @@ public:
 	explicit TestWorld(const TestLevel& level = {}) : collision(level), navigation(level)
 	{
 		setup.level_directory = "World/Test/Main";
+		setup.get_animation_times = [times = std::make_shared<const sim::AnimationTimes>(sim::AnimationTimes{{"wave", 1.5f}})](const std::string&) { return times; };
 		setup.points["well"] = {.level_directory = "World/Test/Main", .position = {5.0f, 5.0f, 0.0f}, .direction = {1.0f, 0.0f, 0.0f}};
 		setup.points["elsewhere"] = {.level_directory = "World/Other/Main"};
 		setup.paths["patrol"] = {.level_directory = "World/Test/Main", .waypoints = {{"A", {0.0f, 0.0f, 0.0f}}, {"B", {4.0f, 0.0f, 0.0f}}, {"C", {4.0f, 4.0f, 0.0f}}}};
@@ -36,7 +37,6 @@ public:
 	{
 		scripts[name + ".lua"] = "local function Initialize(OwnerId)\n" + initialization + "\nend\nlocal function BehaveNormal(OwnerId)\n" + script + "\nwhile 1 do Script.Wait(1000) end\nend";
 		setup.characters.push_back({.name = name, .script = name + ".lua", .position = position, .walking_speed = 2.0f});
-		setup.animation_times.push_back(std::make_shared<sim::AnimationTimes>(sim::AnimationTimes{{"wave", 1.5f}}));
 	}
 
 	void append(const std::string& name, const std::string& text) { scripts[name + ".lua"] += "\n" + text; }
@@ -154,6 +154,74 @@ TEST_CASE("events interrupt what a character does")
 	world.run(1.0f);
 	CHECK(world.get(0).position.x > -9.0f);
 	CHECK(world.get(0).position.y == Approx(0.0f).margin(0.1));
+}
+
+TEST_CASE("orders come before the script")
+{
+	TestWorld world;
+	world.add("Quincy", {0.0f, 0.0f, 0.0f}, "Script.WalkToPosition(15, 0, 0, 60)");
+	world.run(1.0f);
+	world.characters->order_walk(0, {0.0f, 6.0f, 0.0f}, true, "home");
+	CHECK(world.characters->take_reports().empty());
+	world.run(1.5f);
+	CHECK(world.get(0).position.y == Approx(6.0f).margin(0.2));
+	const std::vector<sim::Characters::Report> reports = world.characters->take_reports();
+	REQUIRE(reports.size() == 1);
+	CHECK(reports[0].kind == sim::Characters::Report::Kind::OrderDone);
+	CHECK(reports[0].text == "home");
+	// the script goes on from there
+	world.run(2.0f);
+	CHECK(world.get(0).position.x > 3.0f);
+	world.characters->order_animation(0, "Wave", "waved");
+	world.run(0.1f);
+	CHECK(world.get(0).animation == "wave");
+	world.run(1.5f);
+	CHECK(world.characters->take_reports().size() == 1);
+}
+
+TEST_CASE("whoever is held waits and looks at somebody")
+{
+	TestWorld world;
+	world.add("Rose", {0.0f, 0.0f, 0.0f}, "Script.WalkToPosition(15, 0, 0, 60)");
+	world.run(1.0f);
+	world.characters->hold(0, true);
+	const float x = world.get(0).position.x;
+	world.characters->look_at(0, {x, 10.0f, 0.0f});
+	world.run(2.0f);
+	CHECK(world.get(0).position.x == x);
+	CHECK(world.get(0).yaw == Approx(0.0f).margin(0.03));
+	world.characters->hold(0, false);
+	world.run(2.0f);
+	CHECK(world.get(0).position.x > x + 2.0f);
+}
+
+TEST_CASE("characters come and go, and change what they do")
+{
+	TestWorld world;
+	world.add("Rose", {0.0f, 0.0f, 0.0f}, "Script.StartDialog(\"Rose_Alone\")\nScript.TriggerEvent(\"Rose_Ready\", 1)");
+	world.add("Walker", {0.0f, 5.0f, 0.0f}, "Script.WalkToPosition(15, 5, 0, 60)");
+	world.run(0.5f);
+	const std::vector<sim::Characters::Report> reports = world.characters->take_reports();
+	REQUIRE(reports.size() == 2);
+	CHECK(reports[0].kind == sim::Characters::Report::Kind::Dialog);
+	CHECK(reports[0].text == "Rose_Alone");
+	CHECK(reports[1].kind == sim::Characters::Report::Kind::Event);
+	CHECK(reports[1].value);
+	const float x = world.get(1).position.x;
+	world.characters->set_on_stage(1, false);
+	world.run(1.0f);
+	CHECK(world.get(1).position.x == x);
+	world.characters->set_on_stage(1, true);
+	world.characters->set_script(0, "Walker.lua");
+	const std::size_t added = world.characters->add({.name = "New", .script = "Walker.lua", .position = {0.0f, -5.0f, 0.5f}});
+	CHECK(world.characters->find_index("NEW") == added);
+	world.run(2.0f);
+	CHECK(world.get(1).position.x > x + 2.0f);
+	CHECK(world.get(0).position.x > 1.0f);
+	CHECK(world.get(added).position.x > 1.0f);
+	CHECK(world.get(added).position.z == Approx(0.0f).margin(0.02));
+	world.characters->teleport(added, {-8.0f, 0.0f, 0.0f}, 1.0f);
+	CHECK(world.get(added).position.x == -8.0f);
 }
 
 TEST_CASE("mistakes in a script only stop this character")

@@ -29,9 +29,11 @@ void FlyCamera::move(glm::vec3 distance)
 	position += get_right() * distance.x + get_forward() * distance.y + up * distance.z;
 }
 
-glm::mat4 FlyCamera::get_view_projection(float aspect_ratio) const
+glm::mat4 FlyCamera::get_view_projection(float aspect_ratio, std::optional<float> field_of_view) const
 {
-	return glm::perspectiveRH_ZO(vertical_field_of_view, aspect_ratio, near_distance, far_distance) * glm::lookAtRH(position, position + get_forward(), up);
+	constexpr float height_to_width = 0.75f;
+	const float vertical = field_of_view ? 2.0f * std::atan(std::tan(glm::radians(std::clamp(*field_of_view, 5.0f, 150.0f)) / 2.0f) * height_to_width) : vertical_field_of_view;
+	return glm::perspectiveRH_ZO(vertical, aspect_ratio, near_distance, far_distance) * glm::lookAtRH(position, position + get_forward(), up);
 }
 
 glm::vec3 FlyCamera::get_forward() const

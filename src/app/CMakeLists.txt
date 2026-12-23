@@ -26,7 +26,7 @@ add_executable(engine
 	orbit_camera.hpp
 	viewer.hpp
 )
-target_link_libraries(engine PRIVATE formats model render sim world engine_options)
+target_link_libraries(engine PRIVATE formats game model render sim world engine_options)
 set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")
 configure_file(product.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/app/product.hpp" @ONLY)
 target_include_directories(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")

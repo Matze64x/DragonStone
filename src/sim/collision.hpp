@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <unordered_map>
 
 #include <glm/glm.hpp>
 
@@ -23,6 +26,8 @@ public:
 	Collision(const Collision&) = delete;
 	Collision& operator=(const Collision&) = delete;
 
+	// takes away or brings back everything with this name; see SolidPlacement
+	void set_solid(const std::string& name, bool is_solid);
 	// how far one can look from there before something is in the way; none if nothing is
 	std::optional<float> cast_ray(glm::vec3 start, glm::vec3 direction, float max_distance) const;
 	// the same for a ball
@@ -39,5 +44,7 @@ private:
 	std::unique_ptr<Layers> layers;
 	std::unique_ptr<JPH::PhysicsSystem> system;
 	float lowest_height = 0.0f;
+	// the numbers of the bodies in the library
+	std::unordered_multimap<std::string, uint32_t> named_bodies;
 };
 } // namespace sim

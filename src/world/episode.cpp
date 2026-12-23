@@ -61,4 +61,25 @@ void visit_contents(const formats::GameFiles& files, Episode episode, std::strin
 		});
 	}
 }
+
+void visit_all_contents(const formats::GameFiles& files, Episode episode, std::string_view kind, const std::function<void(const formats::XmlElement&)>& function)
+{
+	const std::string start = formats::normalize_path(get_episode_directory(episode)) + "/";
+	const std::string directory = "/" + formats::to_lower(kind) + "/";
+	for (const formats::GameFiles::Entry& entry : files.get_entries())
+	{
+		const std::string name = formats::normalize_path(entry.name);
+		// directly in the episode, or in one of its regions
+		const std::string_view rest = std::string_view(name).substr(std::min(start.size() - 1, name.size()));
+		if (!name.starts_with(start) || !name.ends_with(".xml") || !(rest.starts_with(directory) || (rest.starts_with("/regions/") && rest.contains(directory)))) continue;
+		const formats::XmlDocument document(files.read(entry));
+		for (const formats::XmlElement list : document.get_root().get_children())
+		{
+			for (const formats::XmlElement element : list.get_children())
+			{
+				if (element.find_attribute("RegionName")) function(element);
+			}
+		}
+	}
+}
 } // namespace world

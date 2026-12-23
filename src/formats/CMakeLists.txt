@@ -1,0 +1,23 @@
+include(FetchContent)
+set(LIBDEFLATE_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+set(LIBDEFLATE_BUILD_GZIP OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(libdeflate
+	GIT_REPOSITORY https://github.com/ebiggers/libdeflate.git
+	GIT_TAG d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3 # v1.27
+	SYSTEM
+)
+FetchContent_MakeAvailable(libdeflate)
+
+add_library(formats STATIC
+	byte_reader.cpp
+	byte_reader.hpp
+	error.hpp
+	game_files.cpp
+	game_files.hpp
+	gamebryo_file.cpp
+	gamebryo_file.hpp
+	xml_document.cpp
+	xml_document.hpp
+)
+target_include_directories(formats PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(formats PRIVATE libdeflate_static engine_options)

@@ -40,5 +40,13 @@ else()
 	endif()
 endif()
 
+add_subdirectory(src/formats)
 add_subdirectory(src/render)
 add_subdirectory(src/app)
+add_subdirectory(src/tools)
+
+option(ENGINE_TESTS "Build the tests" ON)
+if (ENGINE_TESTS)
+	enable_testing()
+	add_subdirectory(tests)
+endif()

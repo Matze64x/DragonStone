@@ -1,0 +1,23 @@
+include(FetchContent)
+FetchContent_Declare(Catch2
+	GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+	GIT_TAG 08092139210881f01a34e60c5f2fd6afa0ea4024 # v3.16.1
+	SYSTEM
+)
+FetchContent_MakeAvailable(Catch2)
+list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
+include(Catch)
+
+add_executable(formats_tests
+	formats/byte_writer.cpp
+	formats/byte_writer.hpp
+	formats/damage.hpp
+	formats/game_files_tests.cpp
+	formats/gamebryo_file_tests.cpp
+	formats/gamebryo_writer.cpp
+	formats/gamebryo_writer.hpp
+	formats/xml_document_tests.cpp
+)
+target_include_directories(formats_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(formats_tests PRIVATE formats libdeflate_static engine_options Catch2::Catch2WithMain)
+catch_discover_tests(formats_tests)

@@ -1,0 +1,9 @@
+add_executable(asset_tool
+	asset_tool.cpp
+	xml_names.cpp
+	xml_names.hpp
+)
+target_link_libraries(asset_tool PRIVATE formats engine_options)
+if (MSVC)
+	target_sources(asset_tool PRIVATE "${PROJECT_SOURCE_DIR}/src/utf8.manifest")
+endif()

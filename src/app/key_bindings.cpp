@@ -121,7 +121,8 @@ bool KeyBindings::dispatch_event(const SDL_Event& event)
 		chosen_key = key;
 		return true;
 	}
-	if (is_mouse ? ImGui::GetIO().WantCaptureMouse : ImGui::GetIO().WantCaptureKeyboard) return false;
+	// a window that has just been clicked takes all keys, but only needs them while somebody types
+	if (is_mouse ? ImGui::GetIO().WantCaptureMouse : ImGui::GetIO().WantTextInput) return false;
 	if (!std::ranges::contains(down_keys, key)) down_keys.push_back(key);
 	pressed_keys.push_back(key);
 	return false;

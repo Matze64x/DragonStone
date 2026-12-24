@@ -17,6 +17,8 @@ add_executable(engine
 	input_script.hpp
 	installation.cpp
 	installation.hpp
+	key_bindings.cpp
+	key_bindings.hpp
 	level_scene.cpp
 	level_scene.hpp
 	level_viewer.cpp
@@ -29,6 +31,8 @@ add_executable(engine
 	model_viewer.hpp
 	options.cpp
 	options.hpp
+	options_panel.cpp
+	options_panel.hpp
 	orbit_camera.cpp
 	orbit_camera.hpp
 	particle_scene.cpp
@@ -45,6 +49,8 @@ add_executable(engine
 	stage.hpp
 	updates.cpp
 	updates.hpp
+	version_note.cpp
+	version_note.hpp
 	video_player.cpp
 	video_player.hpp
 	viewer.hpp

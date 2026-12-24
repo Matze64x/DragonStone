@@ -31,11 +31,13 @@ constexpr ImU32 text_color = IM_COL32(255, 240, 210, 255);
 constexpr ImU32 shade_color = IM_COL32(0, 0, 0, 150);
 
 // The texts have names such as [JUMP] for keys.
-std::string insert_keys(std::string text)
+std::string insert_keys(const KeyBindings& bindings, std::string text)
 {
-	constexpr std::array<std::pair<std::string_view, std::string_view>, 7> keys{{{"[PLAYER_FORWARD]", "W"}, {"[PLAYER_BACKWARDS]", "S"}, {"[PLAYER_STRAFE_LEFT]", "A"}, {"[PLAYER_STRAFE_RIGHT]", "D"}, {"[JUMP]", "Space"}, {"[INTERACT_ITEM]", "E"}, {"[QUESTLOG_TOGGLE]", "L"}}};
-	for (const auto& [name, key] : keys)
+	constexpr std::array<std::pair<std::string_view, KeyAction>, 12> keys{{{"[PLAYER_FORWARD]", KeyAction::Forward}, {"[PLAYER_BACKWARDS]", KeyAction::Backward}, {"[PLAYER_STRAFE_LEFT]", KeyAction::Left}, {"[PLAYER_STRAFE_RIGHT]", KeyAction::Right}, {"[JUMP]", KeyAction::Jump}, {"[INTERACT_ITEM]", KeyAction::Interact},
+		{"[QUESTLOG_TOGGLE]", KeyAction::Quests}, {"[INVENTORY_TOGGLE]", KeyAction::Inventory}, {"[SKILLTREE_TOGGLE]", KeyAction::Skills}, {"[ATTACK]", KeyAction::Attack}, {"[PC_HUD_BOTTOM_0]", KeyAction::Skill1}, {"[PC_HUD_BOTTOM_7]", KeyAction::Skill8}}};
+	for (const auto& [name, action] : keys)
 	{
+		const std::string key = bindings.get_name(action);
 		for (std::size_t position = text.find(name); position != std::string::npos; position = text.find(name, position)) text.replace(position, name.size(), key);
 	}
 	return text;
@@ -190,11 +192,11 @@ void GameView::act(const MenuScreen::Action& action)
 	}
 }
 
-bool GameView::play_video(const vkte::EventHandler& event_handler, float seconds)
+bool GameView::play_video(float seconds)
 {
 	if (video.is_playing())
 	{
-		if (event_handler.was_key_pressed(vkte::Key::Escape) || event_handler.was_key_pressed(vkte::Key::Space)) video.stop();
+		if (context.keys.was_pressed(KeyAction::Menu) || context.keys.was_pressed(KeyAction::Continue)) video.stop();
 		else video.update(seconds);
 		if (!video.is_playing()) game->end_video();
 		return true;
@@ -264,8 +266,9 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	constexpr float radians_per_pixel = 0.0028f;
 	constexpr float min_pitch = -1.3f;
 	constexpr float max_pitch = 0.9f;
+	const KeyBindings& keys = context.keys;
 	// closes what is open first
-	if (event_handler.was_key_pressed(vkte::Key::Escape))
+	if (keys.was_pressed(KeyAction::Menu))
 	{
 		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
@@ -275,14 +278,14 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		else if (shows_quests) shows_quests = false;
 		else return open_menu(MenuScreen::Page::Pause);
 	}
-	if (event_handler.was_key_pressed(vkte::Key::F5)) save_game(context.saves.get_quick_path(), "Saved");
-	if (event_handler.was_key_pressed(vkte::Key::H)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
-	if (event_handler.was_key_pressed(vkte::Key::M)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
+	if (keys.was_pressed(KeyAction::QuickSave)) save_game(context.saves.get_quick_path(), "Saved");
+	if (keys.was_pressed(KeyAction::Health)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
+	if (keys.was_pressed(KeyAction::Mana)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
 	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->is_cutscene();
 	// one window at a time
-	for (const auto& [key, shows] : {std::pair(vkte::Key::I, &GameView::shows_inventory), std::pair(vkte::Key::K, &GameView::shows_skills), std::pair(vkte::Key::L, &GameView::shows_quests)})
+	for (const auto& [key, shows] : {std::pair(KeyAction::Inventory, &GameView::shows_inventory), std::pair(KeyAction::Skills, &GameView::shows_skills), std::pair(KeyAction::Quests, &GameView::shows_quests)})
 	{
-		if (!event_handler.was_key_pressed(key)) continue;
+		if (!keys.was_pressed(key)) continue;
 		const bool is_open = this->*shows;
 		shows_inventory = shows_skills = shows_quests = false;
 		this->*shows = !is_open;
@@ -290,23 +293,24 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	}
 	if (!is_free) shows_inventory = shows_skills = shows_quests = false;
 	if (!shows_inventory) book.reset();
-	if (event_handler.was_key_pressed(vkte::Key::R) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
-	if (event_handler.was_key_pressed(vkte::Key::Tab)) walks = !walks;
+	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
+	if (keys.was_pressed(KeyAction::Walk)) walks = !walks;
 	if (captures_mouse())
 	{
 		const vkte::MouseVector motion = event_handler.get_mouse_motion();
-		camera_yaw += motion.x * radians_per_pixel;
-		camera_pitch = std::clamp(camera_pitch - motion.y * radians_per_pixel, min_pitch, max_pitch);
+		const float speed = radians_per_pixel * context.settings.mouse_speed;
+		camera_yaw += motion.x * speed;
+		camera_pitch = std::clamp(camera_pitch - motion.y * speed * (context.settings.inverts_mouse ? -1.0f : 1.0f), min_pitch, max_pitch);
 	}
 	wanted_distance = std::clamp(wanted_distance - event_handler.get_mouse_wheel_motion().y * 0.5f, 1.5f, 9.0f);
-	const auto get_direction = [&](vkte::Key forwards, vkte::Key backwards) { return float(event_handler.is_key_down(forwards)) - float(event_handler.is_key_down(backwards)); };
-	const float right = get_direction(vkte::Key::D, vkte::Key::A);
-	const float forward = get_direction(vkte::Key::W, vkte::Key::S);
+	const auto get_direction = [&](KeyAction forwards, KeyAction backwards) { return float(keys.is_down(forwards)) - float(keys.is_down(backwards)); };
+	const float right = get_direction(KeyAction::Right, KeyAction::Left);
+	const float forward = get_direction(KeyAction::Forward, KeyAction::Backward);
 	input.movement.direction = glm::vec2(std::cos(camera_yaw), -std::sin(camera_yaw)) * right + glm::vec2(std::sin(camera_yaw), std::cos(camera_yaw)) * forward;
 	input.movement.walks = walks;
 	if (captures_mouse())
 	{
-		input.movement.attacks = input.movement.attacks || event_handler.is_key_down(vkte::Key::MouseLeft);
+		input.movement.attacks = input.movement.attacks || keys.is_down(KeyAction::Attack);
 		// what is in the middle of the picture, as seen from the shoulder
 		constexpr float far_away = 60.0f;
 		constexpr float shoulder_height = 1.35f;
@@ -316,13 +320,12 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		input.movement.aim = start + view * distance - (shown_position + glm::vec3(0.0f, 0.0f, shoulder_height));
 	}
 	// these last until the next tick
-	input.movement.jumps = input.movement.jumps || event_handler.was_key_pressed(vkte::Key::Space);
-	input.interacts = input.interacts || event_handler.was_key_pressed(vkte::Key::E);
-	input.skips = input.skips || event_handler.was_key_pressed(vkte::Key::Space) || event_handler.was_key_pressed(vkte::Key::MouseLeft);
-	constexpr std::array number_keys{vkte::Key::One, vkte::Key::Two, vkte::Key::Three, vkte::Key::Four, vkte::Key::Five, vkte::Key::Six, vkte::Key::Seven, vkte::Key::Eight, vkte::Key::Nine};
-	for (std::size_t i = 0; i < number_keys.size(); i++)
+	input.movement.jumps = input.movement.jumps || keys.was_pressed(KeyAction::Jump);
+	input.interacts = input.interacts || keys.was_pressed(KeyAction::Interact);
+	input.skips = input.skips || keys.was_pressed(KeyAction::Continue) || event_handler.was_key_pressed(vkte::Key::MouseLeft);
+	for (std::size_t i = 0; i < skill_key_count; i++)
 	{
-		if (!event_handler.was_key_pressed(number_keys[i])) continue;
+		if (!keys.was_pressed(KeyAction(std::size_t(KeyAction::Skill1) + i))) continue;
 		// in the window for skills, it puts one there
 		if (has_choices()) input.choice = uint32_t(i);
 		else if (!shows_skills) input.skill = uint32_t(i);
@@ -334,11 +337,17 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	// first, one sees what happens
 	constexpr float end_delay = 2.0f;
 	act(std::exchange(menu_action, {}));
-	if (event_handler.was_key_pressed(vkte::Key::F9))
+	if (context.keys.was_pressed(KeyAction::Fullscreen))
+	{
+		context.settings.is_fullscreen = !context.settings.is_fullscreen;
+		set_fullscreen(context.settings.is_fullscreen);
+		context.save_settings();
+	}
+	if (context.keys.was_pressed(KeyAction::QuickLoad))
 	{
 		if (const std::vector<std::filesystem::path> all = context.saves.find_all(); !all.empty()) load_game(all.front());
 	}
-	const bool shows_video = !wants_to_leave && play_video(event_handler, seconds);
+	const bool shows_video = !wants_to_leave && play_video(seconds);
 	context.sounds.set_paused(shows_video);
 	if (wants_to_leave || shows_video) return;
 	if (is_loading())
@@ -457,7 +466,9 @@ void GameView::place_camera(float seconds)
 render::View GameView::get_view(vk::Extent2D resolution) const
 {
 	if (!player_view) return {};
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = scene.get_environment(), .instances = instances, .particles = scene.get_particles()};
+	render::Environment environment = scene.get_environment();
+	environment.exposure *= context.settings.brightness;
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = environment, .instances = instances, .particles = scene.get_particles()};
 }
 
 void GameView::draw_debug_ui()
@@ -486,8 +497,8 @@ void GameView::draw_overlay()
 	if (shows_quests) return draw_quests();
 	draw_fight();
 	if (game->get_open_container()) draw_container();
-	draw_text(insert_keys(game->get_hint()), 0.05f, false, 0.8f);
-	draw_text(game->get_notice(), 0.6f, true, 0.8f);
+	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
+	draw_text(insert_keys(context.keys, game->get_notice()), 0.6f, true, 0.8f);
 	if (game->get_dialog() || game->get_message()) return;
 	std::string remark;
 	for (const std::unique_ptr<game::DialogPlayer>& player : game->get_remarks())
@@ -592,7 +603,7 @@ void GameView::draw_target()
 		name = item.title;
 		place = glm::vec3(game->get_item_transform(item)[3]) + glm::vec3(0.0f, 0.0f, item.type == "Door" ? 1.6f : 0.9f);
 	}
-	const std::string text = std::format("E: {}", name.empty() ? std::string(action) : name);
+	const std::string text = std::format("{}: {}", context.keys.get_name(KeyAction::Interact), name.empty() ? std::string(action) : name);
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
 	const float size = get_font_size() * 0.85f;
 	const float margin = size * 0.4f;

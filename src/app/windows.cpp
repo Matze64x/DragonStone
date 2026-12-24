@@ -334,7 +334,7 @@ void GameView::draw_inventory()
 	}
 	const rpg::Range damage = rpg::get_damage(hero, data);
 	const rpg::Armor armor = rpg::get_armor(hero, data);
-	std::vector<std::pair<std::string, std::string>> values{{"Health", std::format("{} / {}", int(std::ceil(hero.health)), rpg::get_max_health(hero))}, {"Mana", std::format("{} / {}", int(hero.mana), rpg::get_max_mana(hero))}, {"Damage", std::format("{} - {}", damage.min, damage.max)}, {"Armor", std::to_string(armor.melee)}, {"Points for stats", std::to_string(hero.stat_points)}, {"Points for skills (K)", std::to_string(hero.skill_points)}};
+	std::vector<std::pair<std::string, std::string>> values{{"Health", std::format("{} / {}", int(std::ceil(hero.health)), rpg::get_max_health(hero))}, {"Mana", std::format("{} / {}", int(hero.mana), rpg::get_max_mana(hero))}, {"Damage", std::format("{} - {}", damage.min, damage.max)}, {"Armor", std::to_string(armor.melee)}, {"Points for stats", std::to_string(hero.stat_points)}, {std::format("Points for skills ({})", context.keys.get_name(KeyAction::Skills)), std::to_string(hero.skill_points)}};
 	for (std::size_t i = 0; i < values.size(); i++)
 	{
 		const float y = 850.0f + 39.0f * float(i);
@@ -501,7 +501,7 @@ void GameView::draw_container()
 	draw_line(list, *ui.title, 32.0f * scale, stage.at(corner.x + 455.0f, corner.y + 90.0f), title_color, "Contents", Alignment::Middle);
 	const Selection selection = draw_items(list, container_view, contents, {.start = stage.at(corner.x + 126.0f, corner.y + 120.3f), .cell = {72.0f, 69.2f}, .columns = 9, .rows = 6, .has_lines = false}, scale, {});
 	if (selection.clicked) input.command = {.kind = Kind::Take, .number = uint32_t(*selection.clicked), .slot = {}};
-	if (draw_plate_button(list, "Take all (R)", stage.at(corner.x + 340.0f, corner.y + 585.0f), scale)) input.command = {.kind = Kind::TakeAll, .number = 0, .slot = {}};
+	if (draw_plate_button(list, std::format("Take all ({})", context.keys.get_name(KeyAction::TakeAll)), stage.at(corner.x + 340.0f, corner.y + 585.0f), scale)) input.command = {.kind = Kind::TakeAll, .number = 0, .slot = {}};
 	if (draw_close_button(list, stage.at(corner.x + 790.0f, corner.y + 90.0f), 14.0f * scale)) input.command = {.kind = Kind::CloseContainer, .number = 0, .slot = {}};
 	note_hover(selection.hovered ? std::format("container{}", *selection.hovered) : std::string());
 	if (selection.hovered) draw_item_description(contents[*selection.hovered], {});
@@ -745,8 +745,8 @@ void GameView::draw_hero_bars()
 		return sum;
 	};
 	const float y = corner.y + 40.0f * scale;
-	if (const int amount = count(rpg::restores_health); amount > 0) draw_line(list, *ui.text, 25.0f * scale, ImVec2(corner.x - 8.0f * scale, y), text_color, std::format("H: {}", amount), Alignment::Right);
-	if (const int amount = count(rpg::restores_mana); amount > 0) draw_line(list, *ui.text, 25.0f * scale, ImVec2(corner.x + (frame.width + 8.0f) * scale, y), text_color, std::format("M: {}", amount));
+	if (const int amount = count(rpg::restores_health); amount > 0) draw_line(list, *ui.text, 25.0f * scale, ImVec2(corner.x - 8.0f * scale, y), text_color, std::format("{}: {}", context.keys.get_name(KeyAction::Health), amount), Alignment::Right);
+	if (const int amount = count(rpg::restores_mana); amount > 0) draw_line(list, *ui.text, 25.0f * scale, ImVec2(corner.x + (frame.width + 8.0f) * scale, y), text_color, std::format("{}: {}", context.keys.get_name(KeyAction::Mana), amount));
 	// what works at the moment
 	std::string effects;
 	std::string_view last_source;

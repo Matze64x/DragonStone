@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "app/game_ui.hpp"
+#include "app/key_bindings.hpp"
+#include "app/options_panel.hpp"
 #include "app/save_list.hpp"
 #include "app/save_store.hpp"
 #include "app/settings.hpp"
@@ -27,6 +29,7 @@ struct MenuContext
 	Updates* updates = nullptr;
 	SoundPlayer& sounds;
 	render::Renderer& renderer;
+	KeyBindings& keys;
 
 	// what has been changed; if it can't be written, it only lasts until the end
 	void save_settings() const;
@@ -48,6 +51,9 @@ public:
 		Overwrite,
 		Delete,
 		Options,
+		// next to these, there is an OptionsPanel
+		Graphics,
+		Sound,
 		Controls
 	};
 	struct Action
@@ -71,7 +77,7 @@ public:
 		std::filesystem::path save;
 	};
 
-	explicit MenuScreen(MenuContext& context) : context(context), saves(context) {}
+	explicit MenuScreen(MenuContext& context) : context(context), saves(context), options(context) {}
 
 	void open(Page page);
 	// Once per frame, before it is drawn.
@@ -90,14 +96,12 @@ private:
 		// it is about the saved game that is selected
 		bool needs_save = false;
 		bool deletes = false;
-		// one of the settings that it turns on or off
-		bool Settings::* setting = nullptr;
-		// or one that it raises until it begins again at 0
-		float Settings::* volume = nullptr;
+		bool resets_keys = false;
 	};
 
 	MenuContext& context;
 	SaveList saves;
+	OptionsPanel options;
 	// the last one is shown, the others are where it goes back to
 	std::vector<Page> pages;
 	std::vector<Button> buttons;
@@ -110,8 +114,9 @@ private:
 	void show_page();
 	void go_back();
 	Action choose(const Button& button);
+	// whether an OptionsPanel is shown
+	bool shows_options() const;
 	void draw_backdrop() const;
-	void draw_controls() const;
 	std::optional<std::size_t> draw_buttons();
 };
 

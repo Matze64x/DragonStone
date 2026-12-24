@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <optional>
 
+#include "app/key_bindings.hpp"
+
 namespace app
 {
 // What the program remembers for the user, in a text file with a "name=value" per line.
@@ -16,6 +18,11 @@ struct Settings
 	float music_volume = 0.8f;
 	float speech_volume = 1.0f;
 	float effect_volume = 0.8f;
+	float brightness = 1.0f;
+	float mouse_speed = 1.0f;
+	// the mouse is moved like the stick of a plane
+	bool inverts_mouse = false;
+	KeyMap keys = get_usual_keys();
 };
 
 // the usual settings if there is no file yet; unknown lines are ignored

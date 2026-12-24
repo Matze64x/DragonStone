@@ -373,7 +373,7 @@ void Game::give_experience(int64_t amount)
 	if (const world::Skill::Level* const wisdom = rpg::find_skill_level(hero, skill_data, "wisdom")) amount += int64_t(double(amount) * double(wisdom->get(1)) / 100.0);
 	if (rpg::add_experience(hero, amount) == 0) return;
 	add_sound({.kind = Sound::Kind::Event, .name = "Level_Up", .other_name = {}, .object = {}});
-	show_notice(std::format("You have reached level {}. You can raise {} stats (I) and {} skills (K).", hero.level, hero.stat_points, hero.skill_points));
+	show_notice(std::format("You have reached level {}. You can raise {} stats ([INVENTORY_TOGGLE]) and {} skills ([SKILLTREE_TOGGLE]).", hero.level, hero.stat_points, hero.skill_points));
 }
 
 void Game::give_reward(const std::string& name)

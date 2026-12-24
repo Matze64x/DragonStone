@@ -10,7 +10,7 @@
 #include <SDL3/SDL.h>
 #include <spdlog/spdlog.h>
 
-#include "app/product.hpp"
+#include "app/version_note.hpp"
 #include "game/records.hpp"
 #include "world/episode.hpp"
 
@@ -69,6 +69,11 @@ bool MenuScreen::shows_saves() const
 	return !pages.empty() && (pages.back() == Page::Load || pages.back() == Page::Save || pages.back() == Page::Overwrite || pages.back() == Page::Delete);
 }
 
+bool MenuScreen::shows_options() const
+{
+	return pages.back() == Page::Graphics || pages.back() == Page::Sound || pages.back() == Page::Controls;
+}
+
 void MenuScreen::update()
 {
 	if (shows_saves()) saves.update();
@@ -101,7 +106,6 @@ void MenuScreen::show_page()
 			add("New Game - Flames of Vengeance", Kind::Begin).action.episode = world::Episode::FlamesOfVengeance;
 			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
 			add_page("Options", Page::Options);
-			if (context.updates && context.updates->get_status().can_install) add("Install the new version", Kind::InstallUpdate);
 			add("Exit game", Kind::Quit);
 			break;
 		case Page::Pause:
@@ -131,14 +135,13 @@ void MenuScreen::show_page()
 			buttons.back().deletes = true;
 			break;
 		case Page::Options:
-			add("Full screen", Kind::None).setting = &Settings::is_fullscreen;
-			add("Music", Kind::None).volume = &Settings::music_volume;
-			add("Speech", Kind::None).volume = &Settings::speech_volume;
-			add("Sounds", Kind::None).volume = &Settings::effect_volume;
-			if (context.updates) add("Update automatically", Kind::None).setting = &Settings::updates_automatically;
+			add_page("Graphics", Page::Graphics);
+			add_page("Sound", Page::Sound);
 			add_page("Controls", Page::Controls);
 			break;
-		case Page::Controls: break;
+		case Page::Graphics:
+		case Page::Sound: break;
+		case Page::Controls: add("The usual keys", Kind::None).resets_keys = true; break;
 	}
 	if (pages.size() > 1) add(pages.back() == Page::Overwrite || pages.back() == Page::Delete ? "No" : "Back", Kind::None);
 }
@@ -146,22 +149,9 @@ void MenuScreen::show_page()
 MenuScreen::Action MenuScreen::choose(const Button& button)
 {
 	context.sounds.post("buttonPressed");
-	if (button.volume)
+	if (button.resets_keys)
 	{
-		constexpr float step = 0.2f;
-		float& value = context.settings.*button.volume;
-		value = value > 0.99f ? 0.0f : std::min(value + step, 1.0f);
-		context.save_settings();
-		context.sounds.set_volumes(context.settings);
-		return {};
-	}
-	if (button.setting)
-	{
-		bool& value = context.settings.*button.setting;
-		value = !value;
-		context.save_settings();
-		if (button.setting == &Settings::is_fullscreen) set_fullscreen(value);
-		else if (context.updates) context.updates->set_automatic(value);
+		options.reset_keys();
 		return {};
 	}
 	if (button.page)
@@ -170,6 +160,9 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 		const bool had_saves = shows_saves();
 		pages.push_back(*button.page);
 		if (shows_saves() && !had_saves) saves.open();
+		if (*button.page == Page::Graphics) options.open(OptionsPanel::Page::Graphics);
+		if (*button.page == Page::Sound) options.open(OptionsPanel::Page::Sound);
+		if (*button.page == Page::Controls) options.open(OptionsPanel::Page::Controls);
 		show_page();
 		return {};
 	}
@@ -223,30 +216,6 @@ void MenuScreen::draw_backdrop() const
 		const ImVec2 extent = ui.title->CalcTextSizeA(size, screen.x, 0.0f, text);
 		list.AddText(ui.title, size, ImVec2((screen.x - extent.x) / 2.0f, 150.0f * scale), selected_color, text);
 	}
-	std::string version = std::format("{} {}", product_name, product_version);
-	if (const std::string status = context.updates ? context.updates->get_status().text : std::string(); is_main && !status.empty()) version += "   " + status;
-	const float size = 27.0f * scale;
-	const float width = ui.text->CalcTextSizeA(size, screen.x, 0.0f, version.c_str()).x;
-	list.AddText(ui.text, size, ImVec2(screen.x - 120.0f * scale - width, screen.y - 105.0f * scale), disabled_color, version.c_str());
-}
-
-void MenuScreen::draw_controls() const
-{
-	constexpr std::array<std::pair<const char*, const char*>, 15> controls{{{"W A S D", "Move"}, {"Mouse", "Look around"}, {"Mouse wheel", "Distance of the camera"}, {"Left mouse button", "Attack"}, {"Space", "Jump, go on in dialogs"}, {"E", "Talk, open and use"}, {"1 - 8", "Skills, answers in dialogs"}, {"K", "Skill tree"}, {"I", "Inventory"}, {"L", "Quests"}, {"H, M", "Restore health, mana"}, {"R", "Take all"}, {"Tab", "Walk or run"}, {"F5, F9", "Save, load the last game"}, {"Escape", "Menu, skip videos"}}};
-	ImDrawList& list = *ImGui::GetBackgroundDrawList();
-	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	const float scale = screen.y / stage_height;
-	const float size = 32.0f * scale;
-	const float line = 48.0f * scale;
-	const ImVec2 start(110.0f * scale, 330.0f * scale);
-	const float margin = 30.0f * scale;
-	list.AddRectFilled(ImVec2(start.x - margin, start.y - margin), ImVec2(start.x + 700.0f * scale, start.y + line * float(controls.size()) + margin), IM_COL32(0, 0, 0, 190), margin * 0.3f);
-	for (std::size_t i = 0; i < controls.size(); i++)
-	{
-		const float y = start.y + line * float(i);
-		list.AddText(context.ui.text, size, ImVec2(start.x, y), selected_color, controls[i].first);
-		list.AddText(context.ui.text, size, ImVec2(start.x + 270.0f * scale, y), label_color, controls[i].second);
-	}
 }
 
 std::optional<std::size_t> MenuScreen::draw_buttons()
@@ -283,8 +252,6 @@ std::optional<std::size_t> MenuScreen::draw_buttons()
 			list.AddRectFilledMultiColor(ImVec2(start.x + 34.0f * scale, start.y + 19.0f * scale), ImVec2(end.x, start.y + 49.0f * scale), bright, dark, dark, bright);
 		}
 		std::string text = button.text;
-		if (button.setting) text += context.settings.*button.setting ? ": on" : ": off";
-		if (button.volume) text += std::format(": {} %", std::lround(context.settings.*button.volume * 100.0f));
 		// long ones become smaller
 		const float width = end.x - start.x - (label_offset.x + 20.0f) * scale;
 		float size = label_size * scale;
@@ -302,13 +269,6 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 {
 	constexpr float max_step = 0.05f;
 	seconds += std::min(ImGui::GetIO().DeltaTime, max_step);
-	// it may be ready only now
-	if (pages.size() == 1 && pages.back() == Page::Main && context.updates && context.updates->get_status().can_install && std::ranges::none_of(buttons, [](const Button& button) { return button.action.kind == Action::Kind::InstallUpdate; }))
-	{
-		const float last_seconds = seconds;
-		show_page();
-		seconds = last_seconds;
-	}
 	for (Button& button : buttons)
 	{
 		const bool saves_game = button.action.kind == Action::Kind::Save || button.page == Page::Save || button.page == Page::Overwrite;
@@ -316,7 +276,21 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 		if (button.needs_save) button.is_enabled = saves.get_selected() && (!saves_game || can_save) && (button.action.kind != Action::Kind::Load || saves.can_load());
 	}
 	draw_backdrop();
-	if (pages.back() == Page::Controls) draw_controls();
+	const bool was_choosing_key = options.is_choosing_key();
+	const bool installs_update = draw_version_note(context, pages.front() == Page::Main);
+	if (shows_options())
+	{
+		const ImVec2 screen = ImGui::GetIO().DisplaySize;
+		const float scale = screen.y / stage_height;
+		options.draw(screen.x - (stage_width - panel.x - button_x.front() + 30.0f) * scale, scale);
+	}
+	if (installs_update) return {.kind = Action::Kind::InstallUpdate, .save = {}};
+	// everything that is pressed is for the options now
+	if (was_choosing_key)
+	{
+		draw_buttons();
+		return {};
+	}
 	const bool is_question = pages.back() == Page::Overwrite || pages.back() == Page::Delete;
 	bool is_save_chosen = false;
 	if (shows_saves())

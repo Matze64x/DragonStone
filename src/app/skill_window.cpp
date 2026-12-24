@@ -78,7 +78,7 @@ void GameView::draw_skill_description(const world::Skill& skill, ImVec2 start, f
 		case rpg::LearnResult::NoMoreLevels: write(ui.text, 27.0f, dark_color, "You can't get any better without a trainer."); break;
 		case rpg::LearnResult::NotThereYet: write(ui.text, 27.0f, bad_color, "This skill isn't possible in this version yet."); break;
 	}
-	if (level > 0 && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, "Press 1 to 8 to use it with that key.");
+	if (level > 0 && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, std::format("Press {} to {} to use it with that key.", context.keys.get_name(KeyAction::Skill1), context.keys.get_name(KeyAction::Skill8)));
 	write(ui.text, 24.0f, dark_color, skill.flavor);
 }
 
@@ -145,7 +145,7 @@ void GameView::draw_skills()
 	hovered_skill = hovered ? hovered->name : std::string();
 	if (!hovered)
 	{
-		draw_centered(list, *ui.text, 28.0f * scale, place(stage_width / 2.0f, 1000.0f), dark_color, "Point at a skill to read about it. K or Escape closes the window.");
+		draw_centered(list, *ui.text, 28.0f * scale, place(stage_width / 2.0f, 1000.0f), dark_color, "Point at a skill to read about it.");
 		return;
 	}
 	const bool has_video = skill_video.is_playing() && shown_skill == hovered->name;
@@ -162,7 +162,7 @@ void GameView::draw_skills()
 	if (rpg::get_skill_level(hero, hovered->name) == 0 || (hovered->levels.front().cost <= 0 && hovered->levels.front().cooldown <= 0.0f)) return;
 	for (uint32_t i = 0; i < hero.slots.size(); i++)
 	{
-		if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + int(i)), false)) input.command = {.kind = Kind::SetSlot, .number = i, .slot = hovered->name};
+		if (context.keys.was_pressed(KeyAction(std::size_t(KeyAction::Skill1) + i))) input.command = {.kind = Kind::SetSlot, .number = i, .slot = hovered->name};
 	}
 }
 

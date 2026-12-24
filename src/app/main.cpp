@@ -25,6 +25,7 @@
 #include "app/installation.hpp"
 #include "app/game_ui.hpp"
 #include "app/game_view.hpp"
+#include "app/key_bindings.hpp"
 #include "app/level_scene.hpp"
 #include "app/level_viewer.hpp"
 #include "app/main_menu.hpp"
@@ -198,7 +199,7 @@ std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
 class Shell
 {
 public:
-	Shell(const app::Options& options, render::Renderer& renderer, const app::GameUi& ui) : options(options), renderer(renderer), ui(ui), gpu_name(renderer.get_gpu_name())
+	Shell(const app::Options& options, render::Renderer& renderer, const app::GameUi& ui, app::KeyBindings& keys) : options(options), renderer(renderer), ui(ui), keys(keys), gpu_name(renderer.get_gpu_name())
 	{
 		if (options.input_path) input_script.emplace(*options.input_path);
 	}
@@ -207,6 +208,7 @@ public:
 	bool show(app::Viewer& viewer)
 	{
 		event_handler.begin_frame();
+		keys.begin_frame();
 		if (input_script) input_script->play(drawn_frames, [&](const std::string& path) { renderer.request_screenshot(path); });
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
@@ -216,8 +218,9 @@ public:
 			if (event.type == SDL_EVENT_WINDOW_MINIMIZED) is_minimized = true;
 			if (event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_MAXIMIZED) is_minimized = false;
 			event_handler.dispatch_event(event);
+			keys.dispatch_event(event);
 		}
-		if (event_handler.was_key_pressed(vkte::Key::F1)) show_debug_ui = !show_debug_ui;
+		if (keys.was_pressed(app::KeyAction::DebugWindow)) show_debug_ui = !show_debug_ui;
 		const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 		viewer.update(event_handler, std::chrono::duration<float>(time - last_time).count());
 		last_time = time;
@@ -237,6 +240,7 @@ private:
 	const app::Options& options;
 	render::Renderer& renderer;
 	const app::GameUi& ui;
+	app::KeyBindings& keys;
 	std::string gpu_name;
 	// needs the renderer's UI, which gets the events first
 	vkte::EventHandler event_handler;
@@ -258,7 +262,7 @@ private:
 		ImGui::Text("%s", gpu_name.c_str());
 		ImGui::Text("%u x %u, %.1f fps, %.2f ms for the game", resolution.width, resolution.height, double(ImGui::GetIO().Framerate), double(update_milliseconds));
 		viewer.draw_debug_ui();
-		ImGui::Text("F1 hides this window");
+		ImGui::Text("%s %s, %s hides this window", app::product_name, app::product_version, keys.get_name(app::KeyAction::DebugWindow).c_str());
 		viewer.draw_overlay();
 	}
 };
@@ -272,7 +276,8 @@ void run(const app::Options& options, app::Updates* updates)
 	const formats::GameFiles files(formats::find_archives(*game_directory));
 	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
 	const app::GameUi ui = app::GameUi::load(files, *renderer);
-	Shell shell(options, *renderer, ui);
+	app::KeyBindings keys(app::load_settings(get_settings_path(options)).keys);
+	Shell shell(options, *renderer, ui, keys);
 	if (!options.model_name.empty())
 	{
 		app::ModelViewer viewer(files, *renderer, options.model_name, options.animation_name, options.animation_time);
@@ -293,7 +298,7 @@ void run(const app::Options& options, app::Updates* updates)
 	app::SoundPlayer sounds(files, *game_directory, has_sound);
 	// automated checks only write into a directory of their own
 	const bool has_user_data = !options.is_automated() || options.user_directory;
-	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds, .renderer = *renderer};
+	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds, .renderer = *renderer, .keys = keys};
 	sounds.set_volumes(context.settings);
 	if (context.settings.is_fullscreen && !options.window_size) app::set_fullscreen(true);
 	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = has_sound};

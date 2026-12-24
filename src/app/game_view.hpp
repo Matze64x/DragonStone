@@ -162,7 +162,7 @@ private:
 	void open_menu(MenuScreen::Page page);
 	void act(const MenuScreen::Action& action);
 	// Whether a video is shown now. Begins the one that the story wants.
-	bool play_video(const vkte::EventHandler& event_handler, float seconds);
+	bool play_video(float seconds);
 	bool is_loading() const { return !game->get_simulation() || game->get_level_request(); }
 	// after the character has changed its clothes
 	void dress_player();

@@ -17,6 +17,8 @@ add_library(world STATIC
 	lighting.hpp
 	quests.cpp
 	quests.hpp
+	skills.cpp
+	skills.hpp
 	tree_builder.cpp
 	tree_builder.hpp
 	triggers.cpp

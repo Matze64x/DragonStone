@@ -1,0 +1,48 @@
+#pragma once
+
+#include <string>
+
+#include "rpg/hero.hpp"
+#include "world/skills.hpp"
+
+namespace rpg
+{
+// without a trainer
+constexpr int max_learned_level = 5;
+
+// with the ones that everybody has
+void begin_skills(Hero& hero, const world::SkillData& data);
+// 0 if the hero doesn't have it
+int get_skill_level(const Hero& hero, const std::string& name);
+// what the hero's level of it does; null if the hero doesn't have it
+const world::Skill::Level* find_skill_level(const Hero& hero, const world::SkillData& data, const std::string& name);
+
+enum class LearnResult
+{
+	Possible,
+	NoPoints,
+	LevelTooLow,
+	// more would need a trainer
+	NoMoreLevels
+};
+LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std::string& name);
+// for a point; an active one goes to the first free slot
+bool learn(Hero& hero, const world::SkillData& data, const std::string& name);
+// what the story teaches; 0 takes it away
+void set_skill_level(Hero& hero, const world::SkillData& data, const std::string& name, int level);
+
+enum class UseResult
+{
+	Possible,
+	Unknown,
+	NotReady,
+	NoMana
+};
+UseResult can_use(const Hero& hero, const world::SkillData& data, const std::string& name);
+// takes the mana and begins the cooldown
+bool use(Hero& hero, const world::SkillData& data, const std::string& name);
+int get_cost(const Hero& hero, const world::SkillData& data, const std::string& name);
+// from 1 right after it was used to 0
+float get_cooldown_part(const Hero& hero, const world::SkillData& data, const std::string& name);
+void tick_cooldowns(Hero& hero, float seconds);
+} // namespace rpg

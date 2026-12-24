@@ -29,6 +29,7 @@ void Game::begin_hero()
 			if (entry.is_worn) hero.inventory.wear(hero.inventory.get_bag().size() - 1, item_data);
 		}
 	}
+	rpg::begin_skills(hero, skill_data);
 	hero.health = float(rpg::get_max_health(hero));
 	hero.mana = float(rpg::get_max_mana(hero));
 }

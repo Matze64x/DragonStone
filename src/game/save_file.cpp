@@ -9,7 +9,6 @@
 #include "formats/byte_reader.hpp"
 #include "formats/error.hpp"
 #include "game/records.hpp"
-#include "game/save_version.hpp"
 
 // Every transfer() below is used for both directions, so that what is written is always what is read.
 namespace game
@@ -17,6 +16,10 @@ namespace game
 namespace
 {
 constexpr uint32_t magic = 0x56415344;
+// 2: heroes have skills. All since the first one can be read.
+constexpr uint32_t format_version = 2;
+constexpr uint32_t first_format_version = 1;
+constexpr uint32_t skill_version = 2;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -28,6 +31,7 @@ class Writer
 {
 public:
 	static constexpr bool is_reading = false;
+	static constexpr uint32_t version = format_version;
 	std::vector<std::byte> data;
 
 	void transfer_word(uint32_t& value)
@@ -53,7 +57,9 @@ class Reader
 public:
 	static constexpr bool is_reading = true;
 
-	explicit Reader(std::span<const std::byte> data) : reader(data) {}
+	const uint32_t version;
+
+	Reader(std::span<const std::byte> data, uint32_t version) : version(version), reader(data) {}
 
 	void transfer_word(uint32_t& value) { value = reader.read_u32(); }
 	void transfer_text(std::string& text) { text = std::string(reader.read_string()); }
@@ -297,6 +303,9 @@ void transfer(Archive& archive, rpg::Hero& value)
 	std::map<std::string, rpg::ItemStack> worn = value.inventory.get_worn();
 	transfer_all(archive, bag, worn);
 	if (Archive::is_reading) value.inventory = rpg::Inventory(std::move(bag), std::move(worn));
+	if (archive.version < skill_version) return;
+	transfer_all(archive, value.skills, value.cooldowns);
+	for (std::string& slot : value.slots) transfer(archive, slot);
 }
 
 template<class Archive>
@@ -329,7 +338,7 @@ std::vector<std::byte> write_save(const SaveData& data)
 	transfer(contents, copy);
 	Writer file;
 	uint32_t first = magic;
-	uint32_t version = uint32_t(save_version);
+	uint32_t version = format_version;
 	uint32_t checksum = get_checksum(contents.data);
 	uint32_t size = uint32_t(contents.data.size());
 	file.transfer_word(first);
@@ -344,12 +353,13 @@ SaveData read_save(std::span<const std::byte> file)
 {
 	formats::ByteReader header(file);
 	if (header.read_u32() != magic) throw formats::FormatError("This isn't a saved game");
-	if (const uint32_t version = header.read_u32(); version != save_version) throw formats::FormatError(std::format("The saved game is of version {}, but only {} can be continued", version, save_version));
+	const uint32_t version = header.read_u32();
+	if (version < first_format_version || version > format_version) throw formats::FormatError(std::format("The saved game is of version {}, but only {} to {} can be continued", version, first_format_version, format_version));
 	const uint32_t checksum = header.read_u32();
 	require(header.read_u32() == header.get_remaining());
 	const std::span<const std::byte> contents = file.subspan(header_size);
 	require(get_checksum(contents) == checksum);
-	Reader reader(contents);
+	Reader reader(contents, version);
 	SaveData data;
 	transfer(reader, data);
 	require(reader.is_at_end());

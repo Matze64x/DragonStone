@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -46,6 +48,12 @@ struct Hero
 	float health = 0.0f;
 	float mana = 0.0f;
 	Inventory inventory;
+	// their levels, by the name in lower case
+	std::map<std::string, int> skills;
+	// what the number keys use, by the name; empty for nothing
+	std::array<std::string, 8> slots;
+	// the seconds until they can be used again
+	std::map<std::string, float> cooldowns;
 	// these aren't saved
 	std::vector<ActiveEffect> effects;
 };

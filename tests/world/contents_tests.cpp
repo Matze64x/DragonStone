@@ -11,6 +11,7 @@
 #include "world/factions.hpp"
 #include "world/items.hpp"
 #include "world/quests.hpp"
+#include "world/skills.hpp"
 #include "world/triggers.hpp"
 
 namespace
@@ -263,4 +264,36 @@ TEST_CASE("groups think of others what their parents do")
 	CHECK(factions.get_attitude("Round", "Round") == world::Factions::friendly);
 	factions.set_attitude("Trolls", "Player", 100);
 	CHECK(factions.get_attitude("Trolls", "Player") == world::Factions::friendly);
+}
+
+TEST_CASE("skills have levels with numbers in their texts")
+{
+	const auto make_level = [](const std::string& level, const std::string& first, const std::string& cost) { return make_element("Level", {{"Level", level}, {"Description", "Burns for [2] seconds and [1] damage"}, {"EnduranceCost", cost}, {"CooldownTime", "1.5"}, {"RequiredLevel", level}}, {make_element("Parameters", {{"Param1", first}, {"Param2", "3"}, {"Param3", " "}})}); };
+	// from the highest one down; the fifth one can't be reached
+	const TestElement skills = make_element("root", {}, {make_element("Skills", {}, {make_element("Skill", {{"UUID", "Fire Ball"}}, {make_level("5", "9", "9"), make_level("2", "7.25", "20"), make_level("1", "5", "14")}), make_element("Skill", {{"UUID", "Empty"}})})});
+	const TestElement tree = make_element("root", {}, {make_element("SkillTree", {}, {make_element("Entry", {{"X", "2"}, {"Y", "3"}, {"SkillUUID", "fire ball"}}), make_element("Entry", {{"SkillUUID", "Nothing"}})})});
+	const TestElement defaults = make_element("DefaultSkills", {}, {make_element("Skill", {{"UUID", "Fire Ball"}, {"Level", "7"}})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode_directory + "rpgstats_skillprototypes.xml", to_file(skills)},
+		{episode_directory + "rpgstats_skilltree.xml", to_file(tree)},
+		{episode_directory + "DefaultSkills.xml", to_file(defaults)}
+	}))});
+	const world::SkillData data = world::load_skill_data(files, world::Episode::EgoDraconis);
+	CHECK(data.skills.size() == 1);
+	const world::Skill* const skill = data.find("FIRE BALL");
+	REQUIRE(skill);
+	CHECK(skill->icon == "skillbutton_FireBall_normal");
+	REQUIRE(skill->levels.size() == 2);
+	CHECK(skill->levels[1].description == "Burns for 3 seconds and 7.25 damage");
+	CHECK(skill->levels[1].cost == 20);
+	CHECK(skill->levels[1].cooldown == 1.5f);
+	CHECK(skill->levels[1].get(1) == 7.25f);
+	CHECK(skill->levels[1].parameters.size() == 3);
+	CHECK(skill->levels[1].get(3) == 0.0f);
+	CHECK(skill->levels[1].get(4) == 0.0f);
+	REQUIRE(skill->place);
+	CHECK(skill->place->column == 2);
+	CHECK(skill->first_level == 2);
+	CHECK_FALSE(data.find("empty"));
 }

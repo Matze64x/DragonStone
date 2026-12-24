@@ -374,6 +374,9 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	hero.level = 9;
 	hero.experience = -1;
 	hero.inventory = rpg::Inventory({{.prototype = "apple"}}, {{"torso", {.prototype = "coat"}}});
+	hero.skills = {{"fireball", 3}};
+	hero.slots[7] = "fireball";
+	hero.cooldowns = {{"fireball", 2.5f}};
 	data.characters = {{.name = "troll", .prototype = "weak", .memory = {.health = 0.5f, .start_position = glm::vec3(1.0f)}}};
 	const std::vector<std::byte> file = game::write_save(data);
 	const game::SaveData read = game::read_save(file);
@@ -383,6 +386,9 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.character_records.at("rose").goods.at(0).amount == 3);
 	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);
 	CHECK(read.heroes.at(0).inventory.get_worn().at("torso").prototype == "coat");
+	CHECK(read.heroes.at(0).skills == hero.skills);
+	CHECK(read.heroes.at(0).slots[7] == "fireball");
+	CHECK(read.heroes.at(0).cooldowns == hero.cooldowns);
 	CHECK(read.characters.at(0).memory.start_position == glm::vec3(1.0f));
 	CHECK(game::write_save(read) == file);
 	check_damaged(file, [](std::span<const std::byte> bytes) { game::read_save(bytes); });

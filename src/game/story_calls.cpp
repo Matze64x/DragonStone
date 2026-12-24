@@ -97,6 +97,7 @@ void Game::add_story_calls()
 		{"CharacterAddCharacterOpinion", &Game::call_add_opinion},
 		{"CharacterRemoveItemsOfPrototype", &Game::call_remove_items},
 		{"CharacterAddExperience", &Game::call_add_experience},
+		{"CharacterSetSkillLevel", &Game::call_set_skill_level},
 		{"CharacterAddStatPoints", &Game::call_add_stat_points},
 		{"CharacterAddSkillPoints", &Game::call_add_skill_points},
 		{"CharacterSetStatVitality", &Game::call_set_vitality},
@@ -187,8 +188,8 @@ bool Game::query(const std::string& name, std::span<story::Value> parameters)
 	else if (name == "CharacterGetStatFatigue") parameters.back() = int32_t(hero.stats.spirit);
 	else if (name == "CharacterGetLevel") parameters.back() = int32_t(hero.level);
 	else if (name == "CharacterGetXP") parameters.back() = int32_t(hero.experience);
-	// until there are skills
-	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(5);
+	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(rpg::max_learned_level);
+	else if (name == "CharacterGetSkillLevel") parameters.back() = int32_t(rpg::get_skill_level(hero, get_text(parameters, 1)));
 	else if (name.starts_with("CharacterGet")) parameters.back() = int32_t(0);
 	else
 	{
@@ -518,6 +519,11 @@ void Game::call_remove_items(Values parameters)
 void Game::call_add_experience(Values parameters)
 {
 	if (get_name(parameters, 0) == player_name) give_experience(get_integer(parameters, 1));
+}
+
+void Game::call_set_skill_level(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name) rpg::set_skill_level(heroes.front(), skill_data, get_text(parameters, 1), get_integer(parameters, 2));
 }
 
 void Game::call_add_stat_points(Values parameters)

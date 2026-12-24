@@ -8,6 +8,8 @@ add_library(rpg STATIC
 	inventory.cpp
 	inventory.hpp
 	random.hpp
+	skills.cpp
+	skills.hpp
 	treasure.cpp
 	treasure.hpp
 )

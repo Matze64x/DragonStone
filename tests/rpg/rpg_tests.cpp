@@ -7,6 +7,7 @@
 #include "rpg/equipment.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/inventory.hpp"
+#include "rpg/skills.hpp"
 #include "rpg/treasure.hpp"
 
 namespace
@@ -239,4 +240,46 @@ TEST_CASE("potions work over time and only for a while")
 	rpg::tick_effects(hero, 3.0f);
 	CHECK(rpg::get_stats(hero).strength == 1);
 	CHECK_FALSE(rpg::can_consume(data.prototypes["apple"]));
+}
+
+TEST_CASE("skills are learned for points and used for mana")
+{
+	world::SkillData data;
+	const world::Skill::Place place{.column = 0, .row = 0};
+	data.skills["fireball"] = {.name = "Fireball", .levels = {{.cost = 20, .cooldown = 2.0f, .required_level = 1}, {.cost = 30, .cooldown = 2.0f, .required_level = 3}}, .place = place};
+	data.skills["fatigue consumption"] = {.name = "Fatigue Consumption", .levels = {{.required_level = 1, .parameters = {50.0f}}}, .place = place};
+	data.skills["claw"] = {.name = "Claw", .levels = {{.cost = 1}}, .place = {}, .first_level = 1};
+	rpg::Hero hero;
+	rpg::begin_skills(hero, data);
+	CHECK(hero.skills.empty());
+	CHECK(rpg::can_learn(hero, data, "Fireball") == rpg::LearnResult::NoPoints);
+	CHECK(rpg::can_use(hero, data, "Fireball") == rpg::UseResult::Unknown);
+	hero.skill_points = 5;
+	CHECK(rpg::learn(hero, data, "Fireball"));
+	CHECK(hero.skill_points == 4);
+	CHECK(hero.slots[0] == "fireball");
+	// others can't be learned by players
+	CHECK_FALSE(rpg::learn(hero, data, "Claw"));
+	CHECK(rpg::can_learn(hero, data, "Fireball") == rpg::LearnResult::LevelTooLow);
+	hero.level = 3;
+	CHECK(rpg::learn(hero, data, "Fireball"));
+	CHECK(rpg::can_learn(hero, data, "Fireball") == rpg::LearnResult::NoMoreLevels);
+
+	hero.mana = 50.0f;
+	CHECK(rpg::use(hero, data, "Fireball"));
+	CHECK(hero.mana == 20.0f);
+	CHECK(rpg::can_use(hero, data, "fireball") == rpg::UseResult::NotReady);
+	rpg::tick_cooldowns(hero, 1.0f);
+	CHECK(rpg::get_cooldown_part(hero, data, "Fireball") == 0.5f);
+	rpg::tick_cooldowns(hero, 1.0f);
+	CHECK(rpg::can_use(hero, data, "fireball") == rpg::UseResult::NoMana);
+	// what always works has no slot and can't be used
+	CHECK(rpg::learn(hero, data, "Fatigue Consumption"));
+	CHECK(hero.slots[1].empty());
+	CHECK(rpg::can_use(hero, data, "Fatigue Consumption") == rpg::UseResult::Unknown);
+	CHECK(rpg::use(hero, data, "Fireball"));
+	CHECK(hero.mana == 5.0f);
+	rpg::set_skill_level(hero, data, "Fireball", 0);
+	CHECK(hero.slots[0].empty());
+	CHECK(rpg::get_skill_level(hero, "Fireball") == 0);
 }

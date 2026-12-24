@@ -24,6 +24,7 @@
 #include "model/loader.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/random.hpp"
+#include "rpg/skills.hpp"
 #include "sim/collision.hpp"
 #include "sim/navigation.hpp"
 #include "sim/simulation.hpp"
@@ -35,6 +36,7 @@
 #include "world/items.hpp"
 #include "world/level.hpp"
 #include "world/quests.hpp"
+#include "world/skills.hpp"
 #include "world/triggers.hpp"
 
 namespace game
@@ -185,6 +187,7 @@ public:
 	bool is_item_visible(const world::Item& item) const;
 	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
 	const world::ItemData& get_item_data() const { return item_data; }
+	const world::SkillData& get_skill_data() const { return skill_data; }
 	// what a player's character wears, for its model
 	model::Outfit get_outfit(std::size_t player, bool holds_weapons) const;
 	// the ending of the animations for what is in the hands
@@ -255,6 +258,7 @@ private:
 	std::unordered_map<std::string, world::Quest> quests;
 	std::unordered_map<std::string, std::string> hints;
 	world::ItemData item_data;
+	world::SkillData skill_data;
 	// the story changes them
 	world::Factions factions;
 	world::Factions original_factions;
@@ -434,6 +438,7 @@ private:
 	void call_add_opinion(Values parameters);
 	void call_remove_items(Values parameters);
 	void call_add_experience(Values parameters);
+	void call_set_skill_level(Values parameters);
 	void call_add_stat_points(Values parameters);
 	void call_add_skill_points(Values parameters);
 	void call_set_vitality(Values parameters);

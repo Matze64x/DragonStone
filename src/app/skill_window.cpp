@@ -84,7 +84,7 @@ void GameView::draw_skill_description(const world::Skill& skill, ImVec2 start, f
 
 void GameView::play_skill_video(float seconds)
 {
-	if (!shows_skills || shows_menu) hovered_skill.clear();
+	if (window != Window::Skills || shows_menu) hovered_skill.clear();
 	const bool is_new = std::exchange(shown_skill, hovered_skill) != hovered_skill;
 	if (is_new) skill_video.stop();
 	// one that can't be played isn't tried again all the time

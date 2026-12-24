@@ -22,6 +22,8 @@ add_library(formats STATIC
 	gamebryo_file.hpp
 	gfx_font.cpp
 	gfx_font.hpp
+	initial_save.cpp
+	initial_save.hpp
 	kfm.cpp
 	kfm.hpp
 	nif.cpp

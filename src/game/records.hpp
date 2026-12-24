@@ -118,6 +118,8 @@ struct SaveData
 	std::vector<LaterEvent> later_events;
 	std::vector<Registration> registrations;
 	std::vector<std::pair<std::string, std::string>> quest_log;
+	// on the map; nullopt in older saved games
+	std::optional<std::set<std::string>> known_markers;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

@@ -272,27 +272,20 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	{
 		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
-		else if (shows_skills) shows_skills = false;
 		else if (book) book.reset();
-		else if (shows_inventory) shows_inventory = false;
-		else if (shows_quests) shows_quests = false;
+		else if (window != Window::None) open_window(Window::None);
 		else return open_menu(MenuScreen::Page::Pause);
 	}
 	if (keys.was_pressed(KeyAction::QuickSave)) save_game(context.saves.get_quick_path(), "Saved");
 	if (keys.was_pressed(KeyAction::Health)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Mana)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
 	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->is_cutscene();
-	// one window at a time
-	for (const auto& [key, shows] : {std::pair(KeyAction::Inventory, &GameView::shows_inventory), std::pair(KeyAction::Skills, &GameView::shows_skills), std::pair(KeyAction::Quests, &GameView::shows_quests)})
+	for (const auto& [key, wanted] : {std::pair(KeyAction::Inventory, Window::Inventory), std::pair(KeyAction::Skills, Window::Skills), std::pair(KeyAction::Map, Window::Map), std::pair(KeyAction::Quests, Window::Quests)})
 	{
-		if (!keys.was_pressed(key)) continue;
-		const bool is_open = this->*shows;
-		shows_inventory = shows_skills = shows_quests = false;
-		this->*shows = !is_open;
-		if (!is_open && is_free) context.sounds.post("openMenu");
+		if (keys.was_pressed(key) && is_free) open_window(window == wanted ? Window::None : wanted);
 	}
-	if (!is_free) shows_inventory = shows_skills = shows_quests = false;
-	if (!shows_inventory) book.reset();
+	if (!is_free) window = Window::None;
+	if (window != Window::Inventory) book.reset();
 	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Walk)) walks = !walks;
 	if (captures_mouse())
@@ -328,7 +321,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		if (!keys.was_pressed(KeyAction(std::size_t(KeyAction::Skill1) + i))) continue;
 		// in the window for skills, it puts one there
 		if (has_choices()) input.choice = uint32_t(i);
-		else if (!shows_skills) input.skill = uint32_t(i);
+		else if (window != Window::Skills) input.skill = uint32_t(i);
 	}
 }
 
@@ -391,7 +384,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
 	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
 
-	const bool is_dialog_camera = place_story_camera() || (shows_inventory && place_inventory_camera());
+	const bool is_dialog_camera = place_story_camera() || (window == Window::Inventory && place_inventory_camera());
 	if (!is_dialog_camera) place_camera(seconds);
 	sounds.update(*game, is_dialog_camera ? camera.position : shown_position + glm::vec3(0.0f, 0.0f, eye_height), glm::vec3(std::cos(camera.yaw), -std::sin(camera.yaw), 0.0f));
 	scene.get_environment().seconds += seconds;
@@ -491,10 +484,18 @@ void GameView::draw_overlay()
 	if (game->get_trade()) return draw_trade();
 	draw_dialog();
 	draw_message();
-	if (shows_skills) return draw_skills();
-	if (shows_inventory && book) return draw_book();
-	if (shows_inventory) return draw_inventory();
-	if (shows_quests) return draw_quests();
+	if (window != Window::None)
+	{
+		switch (window)
+		{
+			case Window::None: break;
+			case Window::Inventory: book ? draw_book() : draw_inventory(); break;
+			case Window::Skills: draw_skills(); break;
+			case Window::Map: draw_map(); break;
+			case Window::Quests: draw_quests(); break;
+		}
+		return draw_window_tabs();
+	}
 	draw_fight();
 	if (game->get_open_container()) draw_container();
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
@@ -630,14 +631,19 @@ uint64_t GameView::find_icon(const std::string& name)
 
 void GameView::load_icons()
 {
-	for (const std::string& name : wanted_icons)
+	// a map has many, which come one after the other
+	constexpr int max_count = 8;
+	if (!old_pictures.empty()) renderer.remove_pictures(std::exchange(old_pictures, {}));
+	for (int i = 0; i < max_count && !wanted_icons.empty(); i++)
 	{
+		const std::string name = std::move(wanted_icons.extract(wanted_icons.begin()).value());
 		uint64_t& icon = icons[name];
 		model::Texture texture{.name = model::TextureCache::to_file_name(name + ".dds"), .pixels = nullptr};
 		texture.pixels = scene.get_textures().load(texture.name);
 		if (texture.pixels) icon = renderer.add_picture(texture);
 		else spdlog::warn("The game has no picture {}", name);
 	}
+	// whatever is still needed is wanted again
 	wanted_icons.clear();
 }
 } // namespace app

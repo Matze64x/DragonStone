@@ -33,6 +33,7 @@
 #include "world/episode.hpp"
 #include "world/factions.hpp"
 #include "world/item_data.hpp"
+#include "world/maps.hpp"
 #include "world/items.hpp"
 #include "world/level.hpp"
 #include "world/quests.hpp"
@@ -266,6 +267,8 @@ public:
 	};
 	// the newest one comes last
 	std::vector<QuestEntry> get_quests() const;
+	const world::MapData& get_map_data() const { return map_data; }
+	bool is_marker_known(const world::Marker& marker) const { return known_markers.contains(marker.name); }
 	bool has_event(const std::string& name) const { return global_events.contains(name); }
 	const story::StoryMachine& get_story() const { return *story_machine; }
 	// what isn't as it should be, for the log
@@ -294,6 +297,7 @@ private:
 	std::unordered_map<std::string, std::string> hints;
 	world::ItemData item_data;
 	world::SkillData skill_data;
+	world::MapData map_data;
 	// the story changes them
 	world::Factions factions;
 	world::Factions original_factions;
@@ -313,6 +317,8 @@ private:
 	std::vector<Registration> registrations;
 	// names of quests and statuses, in the order in which they changed
 	std::vector<std::pair<std::string, std::string>> quest_log;
+	// by name
+	std::set<std::string> known_markers;
 	// by player
 	std::vector<rpg::Hero> heroes{1};
 	uint64_t last_hit_tick = 0;
@@ -421,6 +427,9 @@ private:
 	std::optional<std::size_t> find_character(const std::string& name) const;
 	std::string get_dialog_name(std::size_t character) const;
 	const world::Point* find_point(const std::string& name) const;
+	// those that are known from the beginning
+	void reset_markers();
+	void discover_markers();
 	bool is_here(const std::string& level_directory) const;
 	// one that the story knows; the owner is a character, a container or nobody
 	void give_item(const std::string& item, const std::string& owner);
@@ -527,6 +536,9 @@ private:
 	void call_character_sound(Values parameters);
 	void call_item_sound(Values parameters);
 	void call_load_sound_bank(Values parameters);
+	void call_show_marker(Values parameters);
+	void call_hide_marker(Values parameters);
+	void call_forget_markers(Values parameters);
 	void call_unload_sound_bank(Values parameters);
 	void call_stop_sound_point(Values parameters);
 };

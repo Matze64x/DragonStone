@@ -85,7 +85,7 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 Renderer::~Renderer()
 {
 	engine.wait_idle();
-	for (const vkte::ImageHandle& picture : pictures) engine.get_memory_manager().destroy(picture);
+	for (const auto& [id, picture] : pictures) engine.get_memory_manager().destroy(picture);
 	if (moving_picture) engine.get_memory_manager().destroy(moving_picture->image);
 	shadow_map.destruct(engine.get_memory_manager());
 	engine.destruct_components();
@@ -94,9 +94,24 @@ Renderer::~Renderer()
 uint64_t Renderer::add_picture(const model::Texture& texture)
 {
 	// the window doesn't convert colors, so these have to stay as they are
-	pictures.push_back(add_texture(engine, "picture " + texture.name, texture, ColorSpace::Linear));
-	const vkte::Image& image = engine.get_memory_manager().get_image(pictures.back());
-	return uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)));
+	const vkte::ImageHandle handle = add_texture(engine, "picture " + texture.name, texture, ColorSpace::Linear);
+	const vkte::Image& image = engine.get_memory_manager().get_image(handle);
+	const uint64_t id = uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)));
+	pictures.emplace(id, handle);
+	return id;
+}
+
+void Renderer::remove_pictures(std::span<const uint64_t> ids)
+{
+	engine.wait_idle();
+	for (const uint64_t id : ids)
+	{
+		const auto picture = pictures.find(id);
+		if (picture == pictures.end()) continue;
+		ImGui_ImplVulkan_RemoveTexture(VkDescriptorSet(id));
+		engine.get_memory_manager().destroy(picture->second);
+		pictures.erase(picture);
+	}
 }
 
 uint64_t Renderer::show_moving_picture(uint32_t width, uint32_t height, std::span<const std::byte> pixels)

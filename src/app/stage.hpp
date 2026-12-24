@@ -12,11 +12,12 @@ struct Stage
 {
 	static constexpr float width = 1600.0f;
 	static constexpr float height = 1200.0f;
+	// some windows are a bit wider
+	static constexpr float wide_width = 1740.0f;
 
 	ImVec2 origin;
 	float scale = 1.0f;
 
-	// some windows are a bit wider than the stage
 	explicit Stage(ImVec2 screen, float needed_width = width) : scale(std::min(screen.y / height, screen.x / needed_width))
 	{
 		origin = ImVec2((screen.x - width * scale) / 2.0f, (screen.y - height * scale) / 2.0f);

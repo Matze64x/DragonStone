@@ -34,6 +34,7 @@
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
 #include "formats/gamebryo_file.hpp"
+#include "formats/initial_save.hpp"
 #include "formats/kfm.hpp"
 #include "formats/nif.hpp"
 #include "formats/osiris.hpp"
@@ -179,6 +180,7 @@ void parse(std::string_view name, std::span<const std::byte> data)
 	else if (name.ends_with(".osi")) formats::read_osiris(data);
 	else if (name.ends_with(".spt")) formats::read_spt(data);
 	else if (name.ends_with("/physics.nxb")) formats::read_physics_scene(data);
+	else if (name.ends_with("/init_savegame.dsg")) formats::read_map_markers(formats::unpack_initial_save(data));
 	else if (formats::is_gamebryo_file(data)) formats::read_nif(data);
 }
 

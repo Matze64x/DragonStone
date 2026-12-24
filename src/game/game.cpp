@@ -45,7 +45,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), original_factions(factions), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), original_factions(factions), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
@@ -55,6 +55,7 @@ Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), set
 	add_story_calls();
 	for (auto& [character_name, character] : all_characters) equip(character);
 	for (auto& [character_name, character] : character_prototypes) equip(character);
+	reset_markers();
 }
 
 Game::~Game() = default;
@@ -226,8 +227,31 @@ void Game::tick_timers()
 	raise("EngineSubtitleEnded", {std::string(engine_object), std::exchange(hint_name, {})});
 }
 
+void Game::reset_markers()
+{
+	known_markers.clear();
+	for (const world::Marker& marker : map_data.markers)
+	{
+		if (marker.is_known) known_markers.insert(marker.name);
+	}
+}
+
+void Game::discover_markers()
+{
+	constexpr float max_distance = 25.0f;
+	constexpr uint64_t interval = sim::ticks_per_second / 2;
+	if (tick_count % interval != 0) return;
+	const glm::vec2 position(simulation->get_player(0).position);
+	for (const world::Marker& marker : map_data.markers)
+	{
+		if (marker.belongs_to_story || glm::distance(marker.position, position) > max_distance || !is_here(marker.level_directory)) continue;
+		known_markers.insert(marker.name);
+	}
+}
+
 void Game::tick_areas()
 {
+	discover_markers();
 	// the feet may be a bit below the lower end of the area
 	constexpr glm::vec3 offset(0.0f, 0.0f, 0.5f);
 	std::vector<std::pair<std::string, story::Tuple>> events;

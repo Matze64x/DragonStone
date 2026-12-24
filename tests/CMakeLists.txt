@@ -20,6 +20,7 @@ add_executable(formats_tests
 	formats/gamebryo_writer.cpp
 	formats/gamebryo_writer.hpp
 	formats/gfx_tests.cpp
+	formats/initial_save_tests.cpp
 	formats/kfm_tests.cpp
 	formats/nif_tests.cpp
 	formats/nif_writer.cpp
@@ -68,6 +69,7 @@ add_executable(world_tests
 	formats/xml_writer.hpp
 	world/contents_tests.cpp
 	world/level_tests.cpp
+	world/map_tests.cpp
 	world/vegetation_tests.cpp
 )
 target_include_directories(world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

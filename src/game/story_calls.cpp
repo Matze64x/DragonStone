@@ -135,6 +135,10 @@ void Game::add_story_calls()
 		{"CharacterSoundEvent", &Game::call_character_sound},
 		{"ItemSoundEvent", &Game::call_item_sound},
 		{"EngineLoadSoundBank", &Game::call_load_sound_bank},
+		{"ShowMarker", &Game::call_show_marker},
+		{"HideMarker", &Game::call_hide_marker},
+		{"RemoveDiscoveredMarkers", &Game::call_forget_markers},
+		{"RemoveMainRegionDiscoveredMarkers", &Game::call_forget_markers},
 		{"EngineUnloadSoundBank", &Game::call_unload_sound_bank},
 		{"TriggerSoundPointDeactivate", &Game::call_stop_sound_point},
 		// what only makes sense for the original
@@ -694,6 +698,29 @@ void Game::call_character_sound(Values parameters)
 void Game::call_item_sound(Values parameters)
 {
 	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .other_name = {}, .object = get_name(parameters, 0), .is_item = true});
+}
+
+void Game::call_show_marker(Values parameters)
+{
+	const world::Marker* const marker = map_data.find_marker(get_text(skip_engine(parameters), 0));
+	if (marker) known_markers.insert(marker->name);
+}
+
+void Game::call_hide_marker(Values parameters)
+{
+	known_markers.erase(formats::to_lower(get_text(skip_engine(parameters), 0)));
+}
+
+void Game::call_forget_markers(Values parameters)
+{
+	// a region that isn't as it was before
+	const Values names = skip_engine(parameters);
+	if (names.empty()) return;
+	const std::string region = formats::to_lower(get_text(names, 0));
+	for (const world::Marker& marker : map_data.markers)
+	{
+		if (!marker.belongs_to_story && formats::to_lower(world::split_level(marker.level_directory).region) == region) known_markers.erase(marker.name);
+	}
 }
 
 void Game::call_load_sound_bank(Values parameters)

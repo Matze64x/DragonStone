@@ -17,9 +17,10 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 2;
+constexpr uint32_t format_version = 3;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
+constexpr uint32_t marker_version = 3;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -320,6 +321,7 @@ void transfer(Archive& archive, SaveData& value)
 	transfer_enum(archive, value.episode, world::Episode::FlamesOfVengeance);
 	transfer_all(archive, value.place, value.story.goals, value.story.facts, value.story.random, value.character_records, value.item_records, value.hidden_scenery, value.global_events, value.dialog_flags, value.faction_attitudes, value.timers, value.later_events, value.registrations, value.quest_log, value.heroes, value.characters, value.created_count, value.random, value.tick_count);
 	require(value.heroes.size() == 1);
+	if (archive.version >= marker_version) transfer(archive, value.known_markers);
 }
 
 // FNV-1a; against damage, not against cheating
@@ -356,7 +358,8 @@ SaveData read_save(std::span<const std::byte> file)
 	const uint32_t version = header.read_u32();
 	if (version < first_format_version || version > format_version) throw formats::FormatError(std::format("The saved game is of version {}, but only {} to {} can be continued", version, first_format_version, format_version));
 	const uint32_t checksum = header.read_u32();
-	require(header.read_u32() == header.get_remaining());
+	const uint32_t size = header.read_u32();
+	require(size == header.get_remaining());
 	const std::span<const std::byte> contents = file.subspan(header_size);
 	require(get_checksum(contents) == checksum);
 	Reader reader(contents, version);

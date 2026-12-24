@@ -28,8 +28,6 @@ constexpr ImU32 back_color = IM_COL32(6, 6, 9, 245);
 constexpr ImU32 line_color = IM_COL32(90, 86, 78, 110);
 
 constexpr float text_size = 28.0f;
-// with the wings at its corners
-constexpr float wide_window = 1740.0f;
 
 // Where one can wear something: on both sides of the character, on the plates that stick out of the frame.
 struct WornSlot
@@ -257,7 +255,7 @@ void GameView::draw_inventory()
 	const GameUi& ui = context.ui;
 	const rpg::Hero& hero = game->get_hero(own_player);
 	const world::ItemData& data = game->get_item_data();
-	const Stage stage(ImGui::GetIO().DisplaySize, wide_window);
+	const Stage stage(ImGui::GetIO().DisplaySize, Stage::wide_width);
 	const float scale = stage.scale;
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	std::string hovered;
@@ -358,7 +356,7 @@ void GameView::draw_inventory()
 		open_book(bag[*selection.clicked]);
 	}
 	// the red one is a part of the frame
-	if (is_mouse_in(stage.at(1536.0f, 60.0f), stage.at(1576.0f, 100.0f)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) shows_inventory = false;
+	if (is_mouse_in(stage.at(1536.0f, 60.0f), stage.at(1576.0f, 100.0f)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) open_window(Window::None);
 	note_hover(std::move(hovered));
 	if (described) draw_item_description(*described, {});
 }
@@ -461,7 +459,7 @@ bool GameView::place_inventory_camera()
 	const float slope = std::tan(glm::radians(angle_of_view) / 2.0f) * 0.75f;
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
 	if (screen.x <= 0.0f || screen.y <= 0.0f) return false;
-	const ImVec2 middle = Stage(screen, wide_window).at(hole.x, hole.y);
+	const ImVec2 middle = Stage(screen, Stage::wide_width).at(hole.x, hole.y);
 	const glm::vec3 body = shown_position + glm::vec3(0.0f, 0.0f, middle_height);
 	// from the front, or as near to that as something in the way allows
 	float best_yaw = shown_yaw;
@@ -512,7 +510,7 @@ void GameView::draw_trade()
 	const GameUi& ui = context.ui;
 	const game::Game::Trade trade = *game->get_trade();
 	const rpg::Hero& hero = game->get_hero(own_player);
-	const Stage stage(ImGui::GetIO().DisplaySize, wide_window);
+	const Stage stage(ImGui::GetIO().DisplaySize, Stage::wide_width);
 	const float scale = stage.scale;
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	list.AddRectFilled(stage.at(80.0f, 240.0f), stage.at(1520.0f, 1100.0f), back_color);
@@ -549,7 +547,7 @@ void GameView::draw_quests()
 	constexpr float bottom = 1070.0f;
 	constexpr float row_height = 46.0f;
 	const GameUi& ui = context.ui;
-	const Stage stage(ImGui::GetIO().DisplaySize, wide_window);
+	const Stage stage(ImGui::GetIO().DisplaySize, Stage::wide_width);
 	const float scale = stage.scale;
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	GameUi::draw(list, ui.find("questLog_I53"), stage.at(-100.0f, 0.0f), scale);

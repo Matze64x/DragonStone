@@ -25,6 +25,7 @@ add_executable(engine
 	level_viewer.hpp
 	main.cpp
 	main_menu.hpp
+	map_window.cpp
 	menu_screen.cpp
 	menu_screen.hpp
 	model_viewer.cpp

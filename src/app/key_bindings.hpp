@@ -35,6 +35,7 @@ enum class KeyAction : uint8_t
 	Skill8,
 	Inventory,
 	Skills,
+	Map,
 	Quests,
 	TakeAll,
 	Continue,

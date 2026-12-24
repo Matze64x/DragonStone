@@ -366,6 +366,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.character_records["rose"] = {.is_on_stage = false, .can_die = false, .faction_attitudes = {{"evil", 50}}, .place = game::LevelRequest{.level_directory = "World/Other/Main"}, .goods = {{.prototype = "apple", .amount = 3}}};
 	data.item_records["chest"] = {.is_locked = true, .position = glm::vec3(4.0f), .contents = {{.prototype = "ring", .name = "her_ring"}}};
 	data.hidden_scenery = {"rock"};
+	data.known_markers = {"cave"};
 	data.dialog_flags["talk"] = {"1;asked"};
 	data.faction_attitudes[{"evil", "player"}] = 0;
 	data.timers = {{.name = "Door", .end_tick = uint64_t(1) << 40u}};
@@ -386,6 +387,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.character_records.at("rose").goods.at(0).amount == 3);
 	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);
 	CHECK(read.heroes.at(0).inventory.get_worn().at("torso").prototype == "coat");
+	CHECK(read.known_markers == data.known_markers);
 	CHECK(read.heroes.at(0).skills == hero.skills);
 	CHECK(read.heroes.at(0).slots[7] == "fireball");
 	CHECK(read.heroes.at(0).cooldowns == hero.cooldowns);

@@ -56,7 +56,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading() && !shows_skills && !shows_quests; }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && window == Window::None && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
@@ -110,9 +110,31 @@ private:
 	game::PlayerInput input;
 	bool walks = false;
 	bool is_mouse_captured = true;
-	bool shows_quests = false;
-	bool shows_inventory = false;
-	bool shows_skills = false;
+	// one at a time; the player can go from each to the others
+	enum class Window
+	{
+		None,
+		Inventory,
+		Skills,
+		Map,
+		Quests
+	};
+	Window window = Window::None;
+	struct MapView
+	{
+		// in lower case; empty before the first one
+		std::string level;
+		// as a part of its size
+		glm::vec2 middle{0.5f};
+		// so large is one pixel of it on the stage
+		float zoom = 1.0f;
+		bool is_dragged = false;
+	};
+	MapView map_view;
+	// names of its pictures that were loaded
+	std::set<std::string> map_parts;
+	// these are given back before the next frame
+	std::vector<uint64_t> old_pictures;
 	ItemList bag_view;
 	ItemList container_view;
 	ItemList trader_view;
@@ -214,6 +236,12 @@ private:
 	// 0 if there is none, or not yet
 	uint64_t find_icon(const std::string& name);
 	void load_icons();
+	void open_window(Window next);
+	void draw_window_tabs();
+	void draw_map();
+	void draw_map_picture(ImDrawList& list, const world::Map& map, ImVec2 origin, float size, ImVec2 start, ImVec2 end);
+	void draw_marker(ImDrawList& list, const std::string& kind, ImVec2 middle, float size, ImU32 color = IM_COL32_WHITE);
+	void forget_map_pictures();
 	void draw_target();
 	// these are in skill_window.cpp
 	void draw_skills();

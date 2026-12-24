@@ -15,6 +15,8 @@ add_library(world STATIC
 	level.hpp
 	lighting.cpp
 	lighting.hpp
+	maps.cpp
+	maps.hpp
 	quests.cpp
 	quests.hpp
 	skills.cpp

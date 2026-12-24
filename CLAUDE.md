@@ -26,7 +26,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
   The third axis points up. Characters are in centimeters, everything else (by the scale of its root) is in meters, like the world.
   `ParticleCloud` moves flames, smoke and the like; the sources are parts of the models, `src/app/particle_scene` lets those near the camera burn.
-- `src/world`: the game's levels as they are at the beginning (`load_level`), with their items and doors (`items`), and their light (`load_lighting`). `tree_builder` grows trees. Without vkte.
+- `src/world`: the game's levels as they are at the beginning (`load_level`), with their items and doors (`items`), and their light (`load_lighting`). `maps` has their drawn maps and what is marked on them (docs/formats/maps.md). `tree_builder` grows trees. Without vkte.
 - `src/rpg`: rules without a world: inventories, treasures, levels and values of heroes, damage, what weapons look like, what potions do, learning skills. What skills do in the world is in `src/game/skills.cpp`;
   `is_supported` in `rpg/skills.cpp` lists those that work.
 - `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. The game's own Lua scripts tell the characters what to do
@@ -48,7 +48,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
   modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. It owns the window and draws the frames. Only this and `src/app` may use vkte.
 - `src/app`: the executable. It begins with the main menu (`main_menu`, `menu_screen`, with the pictures and fonts of the original from `game_ui`), then comes the game (`game_view`). With
-  `--level`, it goes there without the menu. The windows of the game are in `windows.cpp` and `skill_window.cpp`: they use the pictures of the original's Flash files (`GameUi`) at their places on its stage of 1600 x 1200 (`Stage`). Everything that a key does is a `KeyAction`, never a fixed key. What is ours, such as the version and updates (`version_note`), stays apart from the menus of the original. It flies through the levels with `--fly` (`level_viewer`), both with `--level <part of a name>`,
+  `--level`, it goes there without the menu. The windows of the game are in `windows.cpp`, `skill_window.cpp` and `map_window.cpp`, which also has the tabs above them: they use the pictures of the original's Flash files (`GameUi`) at their places on its stage of 1600 x 1200 (`Stage`). Everything that a key does is a `KeyAction`, never a fixed key. What is ours, such as the version and updates (`version_note`), stays apart from the menus of the original. It flies through the levels with `--fly` (`level_viewer`), both with `--level <part of a name>`,
   `--at <x>,<y>,<z>`, `--look <yaw>,<pitch>` and `--light night`, or shows models (`model_viewer`: `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`).
 - `dependencies/vkTurboEngine`: vkte, the Vulkan layer.
 

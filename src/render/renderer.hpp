@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "model/model.hpp"
@@ -58,6 +59,8 @@ public:
 	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, texture); }
 	// For ImGui, which calls it an ImTextureID. It stays until the end. Not to be called while a frame is drawn.
 	uint64_t add_picture(const model::Texture& texture);
+	// It isn't drawn anymore. Waits until the last frames are done, so it is only for many at once.
+	void remove_pictures(std::span<const uint64_t> ids);
 	// The same for a picture that changes all the time, with four bytes per pixel. There is only one of these.
 	uint64_t show_moving_picture(uint32_t width, uint32_t height, std::span<const std::byte> pixels);
 	// For the interface, from a TrueType file. Only before the first frame; the first one is the usual one.
@@ -97,7 +100,8 @@ private:
 	std::array<FrameResources, vkte::frames_in_flight> frames;
 	// per swapchain image, since presenting uses them until the image is acquired again
 	std::vector<vkte::SemaphoreHandle> render_finished;
-	std::vector<vkte::ImageHandle> pictures;
+	// by what ImGui knows them as
+	std::unordered_map<uint64_t, vkte::ImageHandle> pictures;
 	struct MovingPicture
 	{
 		vkte::ImageHandle image;

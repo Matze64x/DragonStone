@@ -2,6 +2,8 @@ add_library(render STATIC
 	frustum.hpp
 	model_renderer.cpp
 	model_renderer.hpp
+	particle_renderer.cpp
+	particle_renderer.hpp
 	renderer.cpp
 	renderer.hpp
 	screen_renderer.cpp

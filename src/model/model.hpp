@@ -15,6 +15,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "formats/nif.hpp"
+#include "model/particles.hpp"
 
 // What the game's models are for the engine, whatever files they come from. The third axis points up. Characters are in centimeters,
 // everything else is in meters.
@@ -36,6 +37,8 @@ struct Node
 	// comes before this one; none for a root
 	std::optional<uint32_t> parent;
 	Pose pose;
+	// Its third axis always points towards the camera, whatever the pose is, and the second one up.
+	bool is_billboard = false;
 };
 
 struct Texture
@@ -87,6 +90,8 @@ struct Material
 	std::optional<Texture> specular;
 	std::optional<Texture> glow;
 	Blend blend = Blend::None;
+	// of Additive: its alpha doesn't matter
+	bool ignores_alpha = false;
 	// what is less opaque isn't drawn; 0 draws everything
 	float alpha_threshold = 0.0f;
 	bool is_two_sided = false;
@@ -143,10 +148,17 @@ struct Mesh
 	Material material;
 };
 
+struct ParticleSystem
+{
+	ParticleSource source;
+	Material material;
+};
+
 struct Model
 {
 	std::vector<Node> nodes;
 	std::vector<Mesh> meshes;
+	std::vector<ParticleSystem> particles;
 
 	std::optional<uint32_t> find_node(std::string_view name) const;
 	std::vector<Pose> get_poses() const;

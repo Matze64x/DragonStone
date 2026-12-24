@@ -6,6 +6,8 @@
 
 #include <glm/glm.hpp>
 
+#include "model/particles.hpp"
+
 namespace render
 {
 // a model somewhere in the world
@@ -21,6 +23,18 @@ struct ModelInstance
 	bool casts_shadow = true;
 	// how much its edges glow, from 0 to 1, to point it out
 	float highlight = 0.0f;
+};
+
+// Particles that look the same.
+struct ParticleBatch
+{
+	// what Renderer::add_particle_texture() returned
+	uint32_t texture = 0;
+	// they only add light
+	bool is_additive = false;
+	bool ignores_alpha = false;
+	// have to exist until the frame is recorded
+	std::span<const model::ParticleSprite> sprites;
 };
 
 struct Camera
@@ -68,5 +82,6 @@ struct View
 	Environment environment;
 	// has to exist until the frame is recorded
 	std::span<const ModelInstance> instances;
+	std::span<const ParticleBatch> particles;
 };
 } // namespace render

@@ -123,6 +123,20 @@ GpuTransform to_gpu(const glm::mat4& matrix)
 	return {rows[0], rows[1], rows[2]};
 }
 
+// what a node in the world, and everything below it, has to be multiplied with so that it faces the camera without leaning over
+glm::mat4 turn_to_camera(const glm::mat4& node, glm::vec3 camera_position)
+{
+	const glm::vec3 position(node[3]);
+	const glm::vec2 way(camera_position - position);
+	const float distance = glm::length(way);
+	const float scale = glm::length(glm::vec3(node[0]));
+	if (distance < 0.0001f || scale <= 0.0f) return glm::mat4(1.0f);
+	const glm::vec3 up(0.0f, 0.0f, 1.0f);
+	const glm::vec3 front(way / distance, 0.0f);
+	const glm::mat4 turned(glm::vec4(glm::cross(up, front) * scale, 0.0f), glm::vec4(up * scale, 0.0f), glm::vec4(front * scale, 0.0f), glm::vec4(position, 1.0f));
+	return turned * glm::inverse(node);
+}
+
 uint32_t pack_color(glm::vec4 color)
 {
 	const glm::uvec4 bytes(glm::round(glm::clamp(color, 0.0f, 1.0f) * 255.0f));
@@ -262,6 +276,10 @@ uint32_t ModelRenderer::add_model(vkte::Engine& engine, const model::Model& sour
 		}
 		mesh.node = source_mesh.node;
 		mesh.bones = source_mesh.bones;
+		for (std::optional<uint32_t> node = source_mesh.node; node && source_mesh.bones.empty(); node = source.nodes[*node].parent)
+		{
+			if (source.nodes[*node].is_billboard) mesh.billboard = node;
+		}
 		const model::Material& material = source_mesh.material;
 		mesh.material = material.ground ? add_ground(engine, *material.ground) : add_material(engine, material);
 		if (material.ground) mesh.pass = Pass::Ground;
@@ -327,7 +345,7 @@ void ModelRenderer::write_frame_data(vkte::Engine& engine)
 	}
 }
 
-std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collection, const Frustum& frustum, float min_radius, bool only_solid) const
+std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, float min_radius, bool only_solid) const
 {
 	std::vector<Draw> collected;
 	for (std::size_t i = 0; i < models.size(); i++)
@@ -341,7 +359,8 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 			{
 				if (only_solid && !instance->casts_shadow) continue;
 				// bones already lead from the mesh into the model
-				const glm::mat4 transform = mesh.bones.empty() ? instance->transform * instance->nodes[mesh.node] : instance->transform;
+				glm::mat4 transform = mesh.bones.empty() ? instance->transform * instance->nodes[mesh.node] : instance->transform;
+				if (mesh.billboard) transform = turn_to_camera(instance->transform * instance->nodes[*mesh.billboard], camera_position) * transform;
 				// how large something with bones is depends on its pose
 				if (mesh.bones.empty())
 				{
@@ -377,14 +396,14 @@ void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::a
 	{
 		if (glm::distance(glm::vec3(instance.transform[3]), view.camera.position) <= instance.max_distance) collection.instances_by_model.at(instance.model).push_back(&instance);
 	}
-	draws = collect_draws(collection, Frustum(view.camera.view_projection), 0.0f, false);
+	draws = collect_draws(collection, view.camera.position, Frustum(view.camera.view_projection), 0.0f, false);
 	const bool has_shadows = view.environment.shadow_distance > 0.0f && view.environment.sun_color != glm::vec3(0.0f);
 	for (std::size_t i = 0; i < cascade_count; i++)
 	{
 		// what is smaller than a texel or two would only cost time
 		constexpr float min_radius_in_texels = 1.5f;
 		shadow_draws[i].clear();
-		if (has_shadows) shadow_draws[i] = collect_draws(collection, Frustum(cascades[i].view_projection), cascades[i].texel_size * min_radius_in_texels, true);
+		if (has_shadows) shadow_draws[i] = collect_draws(collection, view.camera.position, Frustum(cascades[i].view_projection), cascades[i].texel_size * min_radius_in_texels, true);
 	}
 
 	// those that are closest, of those that can be seen

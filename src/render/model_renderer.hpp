@@ -79,6 +79,8 @@ private:
 		vkte::BufferHandle indices;
 		uint32_t index_count = 0;
 		uint32_t node = 0;
+		// the node above it (or itself) that turns towards the camera
+		std::optional<uint32_t> billboard;
 		std::vector<model::Bone> bones;
 		// around all vertices, within the mesh
 		glm::vec3 center{0.0f};
@@ -146,7 +148,7 @@ private:
 		std::vector<GpuInstance> instances;
 		std::vector<GpuTransform> bones;
 	};
-	std::vector<Draw> collect_draws(Collection& collection, const Frustum& frustum, float min_radius, bool only_solid) const;
+	std::vector<Draw> collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, float min_radius, bool only_solid) const;
 	// into a part of the shadows, if there is one
 	void draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const Draw& draw, vkte::PipelineHandle pipeline, std::optional<std::size_t> cascade) const;
 

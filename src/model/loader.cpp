@@ -66,9 +66,12 @@ public:
 		file_name = new_file_name;
 		nodes.clear();
 		pending_skins.clear();
+		pending_particles.clear();
 		add_object(root, carrier, {}, 0);
 		// bones may come after the mesh
 		for (const auto& [mesh, skin] : pending_skins) connect(model.meshes[mesh], *skin);
+		// and so may the nodes that pull at particles
+		for (const PendingParticles& particles : pending_particles) add_particles(particles);
 	}
 
 private:
@@ -83,6 +86,13 @@ private:
 	// from the file's blocks to the model's nodes
 	std::unordered_map<uint32_t, uint32_t> nodes;
 	std::vector<std::pair<std::size_t, const formats::NifSkin*>> pending_skins;
+	struct PendingParticles
+	{
+		const formats::NifParticles* source = nullptr;
+		uint32_t node = 0;
+		Properties properties;
+	};
+	std::vector<PendingParticles> pending_particles;
 
 	void add_object(uint32_t index, std::optional<uint32_t> parent, const Properties& inherited, int depth)
 	{
@@ -98,6 +108,7 @@ private:
 			if (node->is_hidden() || nodes.contains(index)) return;
 			const uint32_t added = add_node(*node, parent);
 			nodes.emplace(index, added);
+			if (node->kind == formats::NifNode::Kind::Billboard) model.nodes[added].is_billboard = true;
 			const Properties properties = collect_properties(*node);
 			if (node->kind == formats::NifNode::Kind::Lod)
 			{
@@ -112,6 +123,10 @@ private:
 		else if (const formats::NifMesh* const mesh = file->find<formats::NifMesh>(index))
 		{
 			if (!mesh->is_hidden() && find_detail_level(*file, *mesh) == 0) add_mesh(*mesh, parent, collect_properties(*mesh));
+		}
+		else if (const formats::NifParticles* const particles = file->find<formats::NifParticles>(index))
+		{
+			if (!particles->is_hidden()) pending_particles.push_back({.source = particles, .node = add_node(*particles, parent), .properties = collect_properties(*particles)});
 		}
 	}
 
@@ -197,6 +212,137 @@ private:
 		// its own place is like that of a node
 		else mesh.node = add_node(source, parent);
 		model.meshes.push_back(std::move(mesh));
+	}
+
+	// The interpolator of a value that changes. If the file is an animated effect, the controller only has a placeholder, and the sequence has the real one.
+	uint32_t find_interpolator(uint32_t usual, const std::string& name, std::string_view controller, std::string_view id) const
+	{
+		if (usual != formats::no_block && !std::holds_alternative<std::monostate>(file->blocks[usual])) return usual;
+		for (const formats::NifBlock& block : file->blocks)
+		{
+			const formats::NifSequence* const sequence = std::get_if<formats::NifSequence>(&block);
+			if (!sequence) continue;
+			const auto track = std::ranges::find_if(sequence->tracks, [&](const formats::NifSequence::Track& candidate) { return candidate.node == name && candidate.controller_type == controller && candidate.interpolator_id == id; });
+			if (track != sequence->tracks.end()) return track->interpolator;
+		}
+		return formats::no_block;
+	}
+
+	std::optional<Curve> read_curve(uint32_t interpolator, const formats::NifController& controller) const
+	{
+		Curve curve{.keys = {}, .repeats = controller.get_cycle() != formats::NifCycle::Clamp, .start_time = controller.start_time, .stop_time = controller.stop_time};
+		if (const auto* const number = file->find<formats::NifNumberInterpolator>(interpolator))
+		{
+			curve.value = number->value;
+			if (const auto* const keys = file->find<formats::NifNumberKeys>(number->keys))
+			{
+				curve.has_steps = keys->keys.kind == formats::NifTransformKeys::Kind::Constant;
+				for (const auto& key : keys->keys.keys) curve.keys.push_back({.time = key.time, .value = key.value});
+			}
+			return curve;
+		}
+		if (const auto* const activity = file->find<formats::NifSwitchInterpolator>(interpolator))
+		{
+			curve.value = activity->value ? 1.0f : 0.0f;
+			curve.has_steps = true;
+			if (const auto* const keys = file->find<formats::NifSwitchKeys>(activity->keys))
+			{
+				for (const formats::NifSwitchKeys::Key& key : keys->keys) curve.keys.push_back({.time = key.time, .value = key.value ? 1.0f : 0.0f});
+			}
+			return curve;
+		}
+		if (const auto* const spline = file->find<formats::NifNumberSpline>(interpolator); spline && spline->value.size() == 1)
+		{
+			// a few points of it are enough
+			const auto* const points = file->find<formats::NifSplinePoints>(spline->points);
+			const auto* const basis = file->find<formats::NifSplineBasis>(spline->basis);
+			curve.value = spline->value[0];
+			if (!spline->curve || !points || !basis || basis->point_count == 0 || points->points.size() < std::size_t(spline->curve->first_point) + basis->point_count) return curve;
+			for (uint32_t i = 0; i < basis->point_count; i++)
+			{
+				const float part = basis->point_count > 1 ? float(i) / float(basis->point_count - 1) : 0.0f;
+				curve.keys.push_back({.time = spline->start_time + (spline->stop_time - spline->start_time) * part, .value = spline->curve->offset + float(points->points[spline->curve->first_point + i]) / 32767.0f * spline->curve->half_range});
+			}
+			return curve;
+		}
+		return std::nullopt;
+	}
+
+	void add_particles(const PendingParticles& particles)
+	{
+		using Modifier = formats::NifParticleModifier;
+		ParticleSystem system{.source = {.name = particles.source->name, .node = particles.node, .emitter_node = particles.node, .points = {}, .is_in_world = particles.source->is_in_world}, .material = read_material(particles.properties)};
+		ParticleSource& source = system.source;
+		const auto find_node = [&](uint32_t block)
+		{
+			const auto node = nodes.find(block);
+			return node == nodes.end() ? particles.node : node->second;
+		};
+		bool has_emitter = false;
+		for (const uint32_t index : particles.source->modifiers)
+		{
+			const Modifier* const modifier = file->find<Modifier>(index);
+			if (!modifier) continue;
+			if (const auto* const emitter = std::get_if<Modifier::Emitter>(&modifier->what))
+			{
+				// those with several are rare, and the first one tells what they look like
+				if (std::exchange(has_emitter, true)) continue;
+				source.emitter_node = find_node(emitter->object);
+				source.shape = ParticleSource::Shape(emitter->shape);
+				source.size = glm::make_vec3(emitter->size.data());
+				source.speed = glm::make_vec2(emitter->speed.data());
+				source.declination = glm::make_vec2(emitter->declination.data());
+				source.planar_angle = glm::make_vec2(emitter->planar_angle.data());
+				source.radius = glm::make_vec2(emitter->radius.data());
+				source.seconds = glm::make_vec2(emitter->seconds.data());
+				source.color = glm::make_vec4(emitter->color.data());
+				for (const uint32_t mesh_index : emitter->meshes)
+				{
+					const formats::NifMesh* const mesh = file->find<formats::NifMesh>(mesh_index);
+					const formats::NifMeshData* const mesh_data = mesh ? file->find<formats::NifMeshData>(mesh->data) : nullptr;
+					if (!mesh_data) continue;
+					const glm::mat4 place = to_matrix(to_pose(mesh->transform));
+					for (const formats::Float3& point : mesh_data->positions) source.points.push_back(glm::vec3(place * glm::vec4(glm::make_vec3(point.data()), 1.0f)));
+				}
+			}
+			else if (!modifier->is_active) continue;
+			else if (const auto* const color = std::get_if<Modifier::Color>(&modifier->what))
+			{
+				const auto* const keys = file->find<formats::NifColorKeys>(color->keys);
+				if (!keys) continue;
+				for (const auto& key : keys->keys.keys) source.color_keys.push_back({.time = key.time, .color = glm::make_vec4(key.value.data())});
+			}
+			else if (const auto* const change = std::get_if<Modifier::GrowFade>(&modifier->what))
+			{
+				source.grow_seconds = change->grow;
+				source.fade_seconds = change->fade;
+			}
+			else if (const auto* const rotation = std::get_if<Modifier::Rotation>(&modifier->what))
+			{
+				source.angle = glm::make_vec2(rotation->angle.data());
+				source.spin = glm::make_vec2(rotation->speed.data());
+				source.has_random_spin = rotation->has_random_sign;
+			}
+			else if (const auto* const gravity = std::get_if<Modifier::Gravity>(&modifier->what)) source.gravities.push_back({.node = find_node(gravity->object), .axis = glm::make_vec3(gravity->axis.data()), .strength = gravity->strength, .decay = gravity->decay, .is_spherical = gravity->is_spherical, .turbulence = gravity->turbulence});
+			else if (const auto* const drag = std::get_if<Modifier::Drag>(&modifier->what)) source.drags.push_back({.node = find_node(drag->object), .axis = glm::make_vec3(drag->axis.data()), .part = drag->part});
+		}
+		if (!has_emitter) return;
+		// a file could have a circle of them
+		uint32_t index = particles.source->controller;
+		for (int i = 0; i < max_depth && index != formats::no_block; i++)
+		{
+			const formats::NifController* const controller = file->find<formats::NifController>(index);
+			if (!controller) break;
+			index = controller->next;
+			if (controller->kind != formats::NifController::Kind::Emitter) continue;
+			constexpr std::string_view type = "NiPSysEmitterCtlr";
+			if (std::optional<Curve> rate = read_curve(find_interpolator(controller->interpolator, source.name, type, "BirthRate"), *controller)) source.rate = std::move(*rate);
+			if (std::optional<Curve> activity = read_curve(find_interpolator(controller->visibility, source.name, type, "EmitterActive"), *controller)) source.activity = std::move(*activity);
+			break;
+		}
+		std::ranges::stable_sort(source.color_keys, {}, &ParticleSource::ColorKey::time);
+		for (Curve* const curve : {&source.rate, &source.activity}) std::ranges::stable_sort(curve->keys, {}, &Curve::Key::time);
+		model.particles.push_back(std::move(system));
 	}
 
 	void connect(Mesh& mesh, const formats::NifSkin& skin) const
@@ -299,6 +445,7 @@ private:
 		if (const auto* const alpha = find_property.template operator()<formats::NifAlpha>())
 		{
 			if (alpha->is_blended()) material.blend = alpha->is_additive() ? Material::Blend::Additive : Material::Blend::Alpha;
+			material.ignores_alpha = !alpha->uses_alpha();
 			if (alpha->is_tested()) material.alpha_threshold = float(alpha->threshold) / 255.0f;
 		}
 		if (const auto* const stencil = find_property.template operator()<formats::NifStencil>()) material.is_two_sided = stencil->is_two_sided();

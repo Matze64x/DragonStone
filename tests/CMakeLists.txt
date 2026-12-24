@@ -46,6 +46,7 @@ add_executable(model_tests
 	formats/nif_writer.cpp
 	formats/nif_writer.hpp
 	model/model_tests.cpp
+	model/particle_tests.cpp
 )
 target_include_directories(model_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(model_tests PRIVATE model libdeflate_static engine_options Catch2::Catch2WithMain)

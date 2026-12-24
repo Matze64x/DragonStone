@@ -394,6 +394,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
+	scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all, get_index(game::Target::Kind::Character));
 	sounds.update_characters(*game, characters, *player_view, shown_position);
@@ -456,7 +457,7 @@ void GameView::place_camera(float seconds)
 render::View GameView::get_view(vk::Extent2D resolution) const
 {
 	if (!player_view) return {};
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = scene.get_environment(), .instances = instances};
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = scene.get_environment(), .instances = instances, .particles = scene.get_particles()};
 }
 
 void GameView::draw_debug_ui()
@@ -494,7 +495,8 @@ void GameView::draw_overlay()
 		const world::Dialog::Line& line = player->get_line();
 		if (!line.text.empty()) remark += std::format("{}{}: {}", remark.empty() ? "" : "\n", line.speaker, line.text);
 	}
-	draw_text(remark, 0.95f, true, 0.9f);
+	// above the health
+	draw_text(remark, 0.84f, true, 0.9f);
 	draw_target();
 }
 

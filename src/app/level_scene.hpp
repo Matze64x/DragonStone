@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "app/particle_scene.hpp"
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
 #include "model/texture_cache.hpp"
@@ -40,9 +42,14 @@ public:
 	// everything that is there, with the grass around the camera; valid until the next call or the next level
 	std::vector<render::ModelInstance>& collect_instances(glm::vec3 camera_position, std::optional<std::size_t> highlighted_item = std::nullopt);
 
+	// Lets fires burn. Once per frame, after collect_instances().
+	void update_particles(glm::vec3 camera_position, float seconds) { particles.update(std::span(instances).first(lasting_count), camera_position, seconds); }
+	std::span<const render::ParticleBatch> get_particles() const { return particles.get_batches(); }
+
 private:
 	const formats::GameFiles& files;
 	render::Renderer& renderer;
+	ParticleScene particles;
 	formats::CharacterCatalog catalog;
 	model::TextureCache textures;
 	world::Level level;

@@ -11,6 +11,7 @@
 
 #include "model/model.hpp"
 #include "render/model_renderer.hpp"
+#include "render/particle_renderer.hpp"
 #include "render/screen_renderer.hpp"
 #include "render/shadow_map.hpp"
 #include "render/view.hpp"
@@ -46,7 +47,13 @@ public:
 	bool draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window);
 	// returns what ModelInstance::model refers to
 	uint32_t add_model(const model::Model& model) { return model_renderer.add_model(engine, model); }
-	void clear_models() { model_renderer.clear_models(engine.get_memory_manager()); }
+	// for ParticleBatch::texture; cleared with the models
+	uint32_t add_particle_texture(const model::Texture& texture) { return particle_renderer.add_texture(engine, texture); }
+	void clear_models()
+	{
+		model_renderer.clear_models(engine.get_memory_manager());
+		particle_renderer.clear_textures(engine.get_memory_manager());
+	}
 	// The picture of the sky, a panorama of what is above the horizon. The models' textures and this one are cleared together.
 	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, texture); }
 	// For ImGui, which calls it an ImTextureID. It stays until the end. Not to be called while a frame is drawn.
@@ -83,6 +90,7 @@ private:
 
 	// before the engine, which they have to outlive
 	ModelRenderer model_renderer;
+	ParticleRenderer particle_renderer;
 	ScreenRenderer screen_renderer;
 	ShadowMap shadow_map;
 	vkte::Engine engine;

@@ -72,11 +72,12 @@ void LevelViewer::update(const vkte::EventHandler& event_handler, float seconds)
 	camera.move(direction * speed * (event_handler.is_key_down(vkte::Key::Shift) ? fast_factor : 1.0f) * seconds);
 	scene.get_environment().seconds += seconds;
 	instances = scene.collect_instances(camera.position);
+	scene.update_particles(camera.position, seconds);
 }
 
 render::View LevelViewer::get_view(vk::Extent2D resolution) const
 {
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height)), .position = camera.position}, .environment = scene.get_environment(), .instances = instances};
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height)), .position = camera.position}, .environment = scene.get_environment(), .instances = instances, .particles = scene.get_particles()};
 }
 
 void LevelViewer::draw_debug_ui()

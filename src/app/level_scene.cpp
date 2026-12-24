@@ -51,7 +51,7 @@ float find_exposure(float light, float min_light)
 }
 } // namespace
 
-LevelScene::LevelScene(const formats::GameFiles& files, render::Renderer& renderer) : files(files), renderer(renderer), catalog(model::load_character_catalog(files)), textures(files) {}
+LevelScene::LevelScene(const formats::GameFiles& files, render::Renderer& renderer) : files(files), renderer(renderer), particles(renderer), catalog(model::load_character_catalog(files)), textures(files) {}
 
 std::optional<std::string> LevelScene::load(world::Episode episode, const std::string& directory, const std::string& lighting_name)
 {
@@ -62,6 +62,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	item_instances.clear();
 	node_places.clear();
 	models.clear();
+	particles.clear();
 	level = {};
 	renderer.clear_models();
 	try
@@ -78,6 +79,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	for (const model::Model& model : level.models)
 	{
 		models.push_back(renderer.add_model(model));
+		particles.add_model(models.back(), model);
 		node_places.push_back(model.place_nodes(model.get_poses()));
 	}
 	filter([](const std::string&) { return true; }, [](const world::Item& item) { return std::optional(item.transform); });

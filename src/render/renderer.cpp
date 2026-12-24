@@ -72,6 +72,7 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 	ensure_render_finished_semaphores();
 
 	engine.register_component(model_renderer);
+	engine.register_component(particle_renderer);
 	engine.register_component(screen_renderer);
 	vkte::FrameSettings frame_settings;
 	frame_settings.color_format = engine.get_swapchain().get_color_format();
@@ -137,8 +138,10 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 	const FrameResources& frame = frames[engine.get_current_frame()];
 	shadow_map.update(view);
 	model_renderer.prepare(engine, view, shadow_map.get_cascades());
+	particle_renderer.prepare(engine, view);
 	engine.begin_frame();
 	model_renderer.write_frame_data(engine);
+	particle_renderer.write_frame_data(engine);
 	const std::optional<uint32_t> image_idx = acquire_image(frame);
 	if (!image_idx)
 	{
@@ -281,6 +284,7 @@ void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 	model_renderer.draw_solid(engine, cb);
 	screen_renderer.draw_sky(engine, cb, view.camera, model_renderer.get_scene(engine));
 	model_renderer.draw_transparent(engine, cb);
+	particle_renderer.draw(engine, cb, model_renderer.get_scene(engine));
 	cb.endRendering();
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
 		.image = image.get_image(),

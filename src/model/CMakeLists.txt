@@ -7,6 +7,8 @@ add_library(model STATIC
 	loader.hpp
 	model.cpp
 	model.hpp
+	particles.cpp
+	particles.hpp
 	texture_cache.cpp
 	texture_cache.hpp
 )

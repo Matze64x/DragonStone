@@ -37,6 +37,8 @@ struct ItemPrototype
 	std::string mesh;
 	// the picture for windows, among the textures
 	std::string icon;
+	// what the names of its sounds begin with
+	std::string sound_tag;
 	// where one can wear it, such as "torso", "handL" and "handR"
 	std::vector<std::string> slots;
 	bool can_pick_up = false;

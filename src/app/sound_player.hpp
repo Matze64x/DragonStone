@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -40,6 +41,8 @@ public:
 	void unload_bank(std::string_view name);
 	// Those of banks that are still being loaded are played as soon as possible. Nothing happens if there is no such event.
 	void post(std::string_view event, Object object = audio::Mixer::no_object);
+	// the first one that there is
+	void post(std::span<const std::string> events, Object object);
 	void stop(Object object, float seconds);
 	void stop_all(float seconds);
 	// in meters
@@ -64,7 +67,7 @@ private:
 	};
 	struct Event
 	{
-		uint32_t id = 0;
+		std::vector<uint32_t> ids;
 		Object object = audio::Mixer::no_object;
 	};
 	struct Stop

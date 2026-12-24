@@ -106,9 +106,17 @@ void SoundPlayer::unload_bank(std::string_view name)
 
 void SoundPlayer::post(std::string_view event, Object object)
 {
+	const std::string name(event);
+	post(std::span(&name, 1), object);
+}
+
+void SoundPlayer::post(std::span<const std::string> events, Object object)
+{
 	if (!has_sound) return;
+	Event event{.object = object};
+	for (const std::string& name : events) event.ids.push_back(formats::get_sound_id(name));
 	const std::scoped_lock lock(mutex);
-	commands.push_back(Event{.id = formats::get_sound_id(event), .object = object});
+	commands.push_back(std::move(event));
 	if (object != audio::Mixer::no_object) playing.insert(object);
 }
 
@@ -268,7 +276,7 @@ void SoundPlayer::play(const std::stop_token& stop, const std::filesystem::path&
 		{
 			std::visit(handle, command);
 			// in the order that they were given in
-			std::erase_if(waiting, [&](const Event& event) { return mixer.post(event.id, event.object); });
+			std::erase_if(waiting, [&](const Event& event) { return std::ranges::any_of(event.ids, [&](uint32_t id) { return mixer.post(id, event.object); }); });
 		}
 		if (!may_come) waiting.clear();
 

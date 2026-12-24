@@ -74,6 +74,10 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 	}
 	if (!simulation->begin_cast(0, get_animation(name), rush_distance)) return false;
 	rpg::use(hero, skill_data, name);
+	// such as "Skill_MagicMissile_Cast"
+	std::string sound = "Skill_" + name;
+	std::erase(sound, ' ');
+	add_sound({.kind = Sound::Kind::Event, .name = sound + "_Cast", .other_name = sound, .object = "player"});
 	cast_skill = name;
 	cast_aim = aim;
 	if (glm::length(glm::vec2(aim)) > 0.01f) simulation->turn_player(0, std::atan2(aim.x, aim.y));

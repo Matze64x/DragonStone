@@ -48,6 +48,7 @@ void Game::equip(world::Character& character) const
 	}
 	if (inventory.get_worn().empty()) return;
 	character.weapon = rpg::get_weapon_name(inventory, item_data);
+	character.weapon_sound = rpg::get_weapon_sound(inventory, item_data);
 	character.held_weapons = rpg::get_worn_meshes(inventory, item_data, true);
 	character.stowed_weapons = rpg::get_worn_meshes(inventory, item_data, false);
 }
@@ -90,6 +91,13 @@ void Game::handle_blow(const sim::Characters::Report& report)
 	const auto get_prototype = [&](sim::CharacterId id) { return is_player(id) ? std::string("CHARACTERPROTOTYPE_Player") : "CHARACTERPROTOTYPE_" + characters.get_source(std::size_t(id - sim::first_character_id)).prototype; };
 	const std::string attacker = get_object(report.attacker);
 	const std::string victim = get_object(report.victim);
+	if (report.blow.damage > 0.0f)
+	{
+		const std::string tag = is_player(report.victim) ? "Player" : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
+		const std::string object = is_player(report.victim) ? std::string("player") : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
+		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? "HumanMale_Hit" : "", .object = object});
+		if (report.blow.is_critical) add_sound({.kind = Sound::Kind::Event, .name = "CriticalHit", .other_name = {}, .object = object});
+	}
 	if (is_player(report.attacker)) simulation->alert_player(std::size_t(report.attacker));
 	if (is_player(report.victim) && !is_dead(0) && !dialog && !cutscene && !camera_shot)
 	{

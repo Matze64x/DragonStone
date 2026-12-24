@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -42,6 +43,14 @@ public:
 	CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model);
 
 	void update(const Motion& motion, float seconds);
+	// what should be heard: an animation that has begun, or a sound that belongs to its moment
+	struct Cue
+	{
+		std::string name;
+		bool is_animation = false;
+	};
+	// since the last call
+	std::vector<Cue> take_cues() { return std::exchange(cues, {}); }
 	// of the feet; valid until the next update
 	render::ModelInstance get_instance(glm::vec3 position, float yaw) const;
 
@@ -58,6 +67,7 @@ private:
 	std::unordered_map<std::string, Clip> clips;
 	std::string current;
 	uint64_t current_start = 0;
+	std::vector<Cue> cues;
 	float current_seconds = 0.0f;
 	// what is being left, and how far
 	std::vector<model::Pose> last_poses;
@@ -69,6 +79,8 @@ private:
 	std::vector<glm::mat4> node_places;
 
 	const Clip& get_clip(const std::string& name);
+	// those that belong to moments since then
+	void add_sounds(const model::Animation& animation, float last_seconds, bool is_dead);
 	// returns whether there is such an animation
 	bool play(const std::string& name, uint64_t start = 0);
 	// the one for the weapon if there is one

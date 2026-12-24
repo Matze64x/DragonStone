@@ -683,35 +683,35 @@ void Game::add_sound(Sound sound)
 
 void Game::call_sound(Values parameters)
 {
-	add_sound({.kind = Sound::Kind::Event, .name = get_text(skip_engine(parameters), 0), .object = {}});
+	add_sound({.kind = Sound::Kind::Event, .name = get_text(skip_engine(parameters), 0), .other_name = {}, .object = {}});
 }
 
 void Game::call_character_sound(Values parameters)
 {
-	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .object = get_name(parameters, 0)});
+	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .other_name = {}, .object = get_name(parameters, 0)});
 }
 
 void Game::call_item_sound(Values parameters)
 {
-	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .object = get_name(parameters, 0), .is_item = true});
+	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .other_name = {}, .object = get_name(parameters, 0), .is_item = true});
 }
 
 void Game::call_load_sound_bank(Values parameters)
 {
 	const std::string& bank = get_text(skip_engine(parameters), 0);
-	add_sound({.kind = Sound::Kind::LoadBank, .name = bank, .object = {}});
+	add_sound({.kind = Sound::Kind::LoadBank, .name = bank, .other_name = {}, .object = {}});
 	// what is played before it is there waits for it, so the story doesn't have to
 	later_events.push_back({.tick = tick_count + 1, .name = "EngineSoundbankLoaded", .parameters = {std::string(engine_object), bank}});
 }
 
 void Game::call_unload_sound_bank(Values parameters)
 {
-	add_sound({.kind = Sound::Kind::UnloadBank, .name = get_text(skip_engine(parameters), 0), .object = {}});
+	add_sound({.kind = Sound::Kind::UnloadBank, .name = get_text(skip_engine(parameters), 0), .other_name = {}, .object = {}});
 }
 
 void Game::call_stop_sound_point(Values parameters)
 {
-	add_sound({.kind = Sound::Kind::StopPoint, .name = get_name(parameters, 0), .object = {}});
+	add_sound({.kind = Sound::Kind::StopPoint, .name = get_name(parameters, 0), .other_name = {}, .object = {}});
 }
 
 void Game::call_play_video(Values parameters)

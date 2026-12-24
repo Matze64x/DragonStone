@@ -1,6 +1,8 @@
 #include "app/character_view.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <string_view>
 #include <numbers>
 #include <utility>
 
@@ -21,6 +23,7 @@ CharacterView::CharacterView(std::shared_ptr<const model::CharacterModel> source
 {
 	update({}, 0.0f);
 	was_alive = false;
+	cues.clear();
 }
 
 const CharacterView::Clip& CharacterView::get_clip(const std::string& name)
@@ -37,6 +40,7 @@ bool CharacterView::play(const std::string& name, uint64_t start)
 	current = name;
 	current_start = start;
 	current_seconds = 0.0f;
+	cues.push_back({.name = name, .is_animation = true});
 	fade_poses = last_poses;
 	fade_seconds = 0.0f;
 	return true;
@@ -57,7 +61,11 @@ float CharacterView::choose(const Motion& motion)
 {
 	if (motion.is_dead)
 	{
-		if (play(motion.animation, motion.animation_start) && !was_alive) current_seconds = get_clip(current).animation->get_duration();
+		if (play(motion.animation, motion.animation_start) && !was_alive)
+		{
+			current_seconds = get_clip(current).animation->get_duration();
+			cues.clear();
+		}
 		return 1.0f;
 	}
 	was_alive = true;
@@ -88,7 +96,9 @@ void CharacterView::update(const Motion& motion, float seconds)
 {
 	const float rate = choose(motion);
 	was_on_ground = motion.is_on_ground;
+	const float last_seconds = current_seconds;
 	current_seconds += seconds * rate;
+	if (const Clip& clip = get_clip(current); clip.animation) add_sounds(*clip.animation, last_seconds, motion.is_dead);
 	fade_seconds += seconds;
 	std::vector<model::Pose> poses = source->model.get_poses();
 	if (const Clip& clip = get_clip(current); clip.animation && motion.is_dead) current_seconds = std::min(current_seconds, std::max(clip.animation->get_duration() - 0.001f, 0.0f));
@@ -105,6 +115,20 @@ void CharacterView::update(const Motion& motion, float seconds)
 	}
 	last_poses = poses;
 	node_places = source->model.place_nodes(poses);
+}
+
+void CharacterView::add_sounds(const model::Animation& animation, float last_seconds, bool is_dead)
+{
+	constexpr std::string_view sound_start = "s=";
+	const float duration = animation.get_duration();
+	if (duration <= 0.0f || (is_dead && last_seconds >= duration)) return;
+	for (const model::Animation::Event& event : animation.get_events())
+	{
+		if (!event.text.starts_with(sound_start)) continue;
+		// how often its moment has come, as the animation is repeated
+		const auto count = [&](float time) { return std::floor((time - event.time) / duration); };
+		if (count(current_seconds) > count(last_seconds)) cues.push_back({.name = event.text.substr(sound_start.size()), .is_animation = false});
+	}
 }
 
 render::ModelInstance CharacterView::get_instance(glm::vec3 position, float yaw) const

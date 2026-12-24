@@ -372,6 +372,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all, get_index(game::Target::Kind::Character));
+	sounds.update_characters(*game, characters, *player_view, shown_position);
 	instances = all;
 }
 

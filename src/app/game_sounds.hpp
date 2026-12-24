@@ -2,12 +2,15 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "app/character_scene.hpp"
+#include "app/character_view.hpp"
 #include "app/sound_player.hpp"
 #include "formats/game_files.hpp"
 #include "game/game.hpp"
@@ -21,7 +24,7 @@ class GameSounds
 {
 public:
 	// they have to outlive it
-	GameSounds(const formats::GameFiles& files, SoundPlayer& player) : files(files), player(player) {}
+	GameSounds(const formats::GameFiles& files, SoundPlayer& player);
 	~GameSounds();
 	GameSounds(const GameSounds&) = delete;
 	GameSounds& operator=(const GameSounds&) = delete;
@@ -31,6 +34,8 @@ public:
 	void enter(world::Episode episode, const world::Level& level);
 	// Once per frame. The listener is where the camera looks at, or the camera itself in dialogs.
 	void update(game::Game& game, glm::vec3 listener, glm::vec3 right);
+	// what the models do; the player's one is at the given place
+	void update_characters(game::Game& game, CharacterScene& characters, CharacterView& player_view, glm::vec3 player_position);
 
 private:
 	struct Voice
@@ -53,6 +58,10 @@ private:
 	std::vector<std::string> level_banks;
 	// loaded by the story
 	std::vector<std::string> story_banks;
+	// of the characters that are or were in the level
+	std::set<std::string> character_banks;
+	std::size_t known_character_count = 0;
+	std::unordered_map<std::string, std::string> ground_names;
 	// for each of the level's music areas, whether the player is in it
 	std::vector<bool> is_in_music;
 	// by what is being talked
@@ -62,6 +71,7 @@ private:
 	void leave();
 	void update_talk(const game::DialogPlayer& dialog, bool is_near, const game::Game& game);
 	void end_talk(Talk& talk);
+	void play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision);
 	void perform(const game::Game::Sound& sound, const game::Game& game);
 };
 } // namespace app

@@ -17,6 +17,8 @@ struct SolidMesh
 	std::vector<glm::vec3> vertices;
 	// three for each triangle
 	std::vector<uint32_t> indices;
+	// for each triangle what it looks like, among the textures of the geometry; may be empty
+	std::vector<uint32_t> textures;
 };
 
 struct SolidPlacement
@@ -36,6 +38,8 @@ struct Geometry
 {
 	std::vector<SolidMesh> meshes;
 	std::vector<SolidPlacement> placements;
+	// Their names in lower case, without the end of the file's name. The first one is empty.
+	std::vector<std::string> textures{std::string()};
 	// Where something is that matters. Ways are only prepared around these places, as levels have kilometers of mountains around them; everywhere if there are none.
 	std::vector<glm::vec3> places;
 };

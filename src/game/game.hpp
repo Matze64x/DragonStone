@@ -201,6 +201,8 @@ public:
 
 		Kind kind = Kind::Event;
 		std::string name;
+		// if there is no such event; may be empty
+		std::string other_name;
 		// the character or the item that it comes from, in lower case; empty if it is everywhere
 		std::string object;
 		bool is_item = false;
@@ -223,6 +225,8 @@ public:
 	model::Outfit get_outfit(std::size_t player, bool holds_weapons) const;
 	// the ending of the animations for what is in the hands
 	std::string get_weapon_name(std::size_t player) const;
+	// see rpg::get_weapon_sound()
+	std::string get_weapon_sound(std::size_t player) const;
 	bool is_dead(std::size_t player) const { return heroes.at(player).health <= 0.0f; }
 	// what is left of a character that has died
 	bool has_loot(std::size_t character) const;
@@ -517,6 +521,8 @@ private:
 	void call_autosave(Values) { wants_autosave = true; }
 	void call_nothing(Values) {}
 	void add_sound(Sound sound);
+	// one of an item, everywhere or at its place
+	void add_item_sound(const std::string& prototype, std::string_view what, const std::string& item = {});
 	void call_sound(Values parameters);
 	void call_character_sound(Values parameters);
 	void call_item_sound(Values parameters);

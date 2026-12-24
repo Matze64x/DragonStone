@@ -121,6 +121,21 @@ LevelSounds load_level_sounds(const formats::GameFiles& files, Episode episode, 
 	return sounds;
 }
 
+std::unordered_map<std::string, std::string> load_ground_names(const formats::GameFiles& files)
+{
+	std::unordered_map<std::string, std::string> names;
+	const std::optional<formats::XmlDocument> document = read_xml(files, "rpgstats_soundmaterials.xml");
+	const std::optional<formats::XmlElement> list = document ? document->get_root().find_child("Materials") : std::nullopt;
+	if (!list) return names;
+	for (const formats::XmlElement material : list->get_children())
+	{
+		const std::optional<formats::XmlElement> patterns = material.find_child("Patterns");
+		if (!patterns) continue;
+		for (const formats::XmlElement pattern : patterns->get_children()) names.try_emplace(formats::to_lower(pattern.find_attribute("TextureFilename").value_or("")), material.find_attribute("SoundEvent").value_or(""));
+	}
+	return names;
+}
+
 glm::vec3 find_closest(const Area& area, glm::vec3 position)
 {
 	const float height = std::clamp(position.z, std::min(area.bottom, area.top), std::max(area.bottom, area.top));

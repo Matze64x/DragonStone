@@ -33,6 +33,21 @@ std::string get_weapon_name(const Inventory& inventory, const world::ItemData& d
 	return "ua";
 }
 
+std::string get_weapon_sound(const Inventory& inventory, const world::ItemData& data)
+{
+	std::string weapon;
+	std::string shield;
+	for (const char* const slot : {right_hand, left_hand})
+	{
+		const auto stack = inventory.get_worn().find(slot);
+		const world::ItemPrototype* const prototype = stack == inventory.get_worn().end() ? nullptr : data.find(stack->second.prototype);
+		if (!prototype) continue;
+		if (prototype->sub_type == "WeaponShield") shield = "_" + prototype->sub_type;
+		else if (weapon.empty() && prototype->type == "Weapon") weapon = "_" + prototype->sub_type;
+	}
+	return weapon + shield;
+}
+
 std::map<std::string, std::string> get_worn_meshes(const Inventory& inventory, const world::ItemData& data, bool holds_weapons)
 {
 	std::map<std::string, std::string> meshes;

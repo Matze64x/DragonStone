@@ -59,9 +59,11 @@ JPH::Ref<JPH::Shape> build_shape(const SolidMesh& mesh, float scale)
 	for (const glm::vec3& vertex : mesh.vertices) vertices.push_back(JPH::Float3(vertex.x * scale, vertex.y * scale, vertex.z * scale));
 	JPH::IndexedTriangleList triangles;
 	triangles.reserve(mesh.indices.size() / 3);
-	for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) triangles.push_back(JPH::IndexedTriangle(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]));
+	for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) triangles.push_back(JPH::IndexedTriangle(mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2], 0, i / 3 < mesh.textures.size() ? mesh.textures[i / 3] : 0));
 	JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
 	settings.SetEmbedded();
+	// the texture
+	settings.mPerTriangleUserData = true;
 	// triangles without an area are left out by it
 	const JPH::ShapeSettings::ShapeResult result = settings.Create();
 	return result.IsValid() ? result.Get() : nullptr;
@@ -88,7 +90,7 @@ struct Collision::Layers
 	}
 };
 
-Collision::Collision(const Geometry& geometry) : library(use_library()), layers(std::make_unique<Layers>()), system(std::make_unique<JPH::PhysicsSystem>())
+Collision::Collision(const Geometry& geometry) : library(use_library()), layers(std::make_unique<Layers>()), system(std::make_unique<JPH::PhysicsSystem>()), textures(geometry.textures)
 {
 	// each mesh is only built once for each scale
 	std::map<std::pair<std::size_t, float>, std::size_t> indices;
@@ -169,6 +171,20 @@ std::optional<float> Collision::cast_ray(glm::vec3 start, glm::vec3 direction, f
 	JPH::RayCastResult hit;
 	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit)) return std::nullopt;
 	return hit.mFraction * max_distance;
+}
+
+const std::string& Collision::find_ground_texture(glm::vec3 position) const
+{
+	constexpr float depth = 1.0f;
+	constexpr float height = 0.5f;
+	static const std::string none;
+	const JPH::RRayCast ray(to_jolt(position + glm::vec3(0.0f, 0.0f, height)), to_jolt(glm::vec3(0.0f, 0.0f, -height - depth)));
+	JPH::RayCastResult hit;
+	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit)) return none;
+	const JPH::RefConst<JPH::Shape> shape = system->GetBodyInterface().GetShape(hit.mBodyID);
+	if (!shape || shape->GetSubType() != JPH::EShapeSubType::Mesh) return none;
+	const std::size_t texture = static_cast<const JPH::MeshShape*>(shape.GetPtr())->GetTriangleUserData(hit.mSubShapeID2);
+	return texture < textures.size() ? textures[texture] : none;
 }
 
 std::optional<float> Collision::cast_sphere(glm::vec3 start, float radius, glm::vec3 direction, float max_distance) const

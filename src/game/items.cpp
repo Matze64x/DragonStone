@@ -34,6 +34,17 @@ void Game::begin_hero()
 	hero.mana = float(rpg::get_max_mana(hero));
 }
 
+std::string Game::get_weapon_sound(std::size_t player) const
+{
+	return rpg::get_weapon_sound(heroes.at(player).inventory, item_data);
+}
+
+void Game::add_item_sound(const std::string& prototype, std::string_view what, const std::string& item)
+{
+	const world::ItemPrototype* const source = item_data.find(prototype);
+	if (source && !source->sound_tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = std::format("{}_{}", source->sound_tag, what), .other_name = {}, .object = item, .is_item = !item.empty()});
+}
+
 model::Outfit Game::get_outfit(std::size_t player, bool holds_weapons) const
 {
 	return rpg::get_worn_meshes(heroes.at(player).inventory, item_data, holds_weapons);
@@ -74,6 +85,7 @@ void Game::use_door(const world::Item& door)
 	if (door.destination.empty())
 	{
 		// it stays open
+		add_item_sound(door.prototype, "opening", door.id);
 		item_records[door.id].is_open = true;
 		visibility_version++;
 		if (collision) collision->set_solid("item/" + door.id, false);
@@ -101,6 +113,7 @@ void Game::open(const world::Item& container)
 	}
 	if (record.contents.empty()) return show_notice("It is empty.");
 	open_container = container.id;
+	add_item_sound(container.prototype, "Open", container.id);
 	open_container_position = glm::vec3(container.transform[3]);
 }
 
@@ -136,7 +149,13 @@ void Game::run_command(const PlayerInput::Command& command)
 			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 			const world::ItemPrototype* const prototype = command.number < bag.size() ? item_data.find(bag[command.number].prototype) : nullptr;
 			if (prototype && rpg::can_consume(*prototype)) consume(command.number);
-			else if (hero.inventory.wear(command.number, item_data)) outfit_version++;
+			else
+			{
+				const std::string worn = prototype ? bag[command.number].prototype : std::string();
+				if (!hero.inventory.wear(command.number, item_data)) break;
+				outfit_version++;
+				add_item_sound(worn, "ItemEquipSucces");
+			}
 			break;
 		}
 		case Kind::RestoreHealth:
@@ -189,6 +208,7 @@ void Game::consume(std::size_t number)
 	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
 	if (!prototype || !rpg::can_consume(*prototype)) return;
 	rpg::consume(hero, *prototype);
+	add_item_sound(stack.prototype, "ConsumeItem");
 	if (const world::Skill::Level* const efficiency = rpg::find_skill_level(hero, skill_data, "potion efficiency"))
 	{
 		for (rpg::ActiveEffect& effect : hero.effects)
@@ -303,9 +323,11 @@ void Game::receive(rpg::ItemStack stack)
 	if (prototype == gold_prototype)
 	{
 		hero.gold += amount;
+		add_sound({.kind = Sound::Kind::Event, .name = "GoldReceived", .other_name = {}, .object = {}});
 		return;
 	}
 	hero.inventory.add(std::move(stack), item_data);
+	add_item_sound(prototype, "AddItemToInventory");
 	if (!name.empty()) raise("CharacterItemAddedToInventory", {std::string(player_object), "ITEM_" + name});
 	raise("CharacterItemPrototypeAddedToInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(hero.inventory.count(prototype))});
 }
@@ -342,7 +364,9 @@ void Game::give_experience(int64_t amount)
 {
 	rpg::Hero& hero = heroes.front();
 	if (const world::Skill::Level* const wisdom = rpg::find_skill_level(hero, skill_data, "wisdom")) amount += int64_t(double(amount) * double(wisdom->get(1)) / 100.0);
-	if (rpg::add_experience(hero, amount) > 0) show_notice(std::format("You have reached level {}. You can raise {} stats (I) and {} skills (K).", hero.level, hero.stat_points, hero.skill_points));
+	if (rpg::add_experience(hero, amount) == 0) return;
+	add_sound({.kind = Sound::Kind::Event, .name = "Level_Up", .other_name = {}, .object = {}});
+	show_notice(std::format("You have reached level {}. You can raise {} stats (I) and {} skills (K).", hero.level, hero.stat_points, hero.skill_points));
 }
 
 void Game::give_reward(const std::string& name)

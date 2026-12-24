@@ -69,6 +69,11 @@ struct Character
 	// that decides who are its friends
 	std::string faction;
 	CombatValues combat;
+	// What the names of its sounds begin with, and the banks that have them. See docs/formats/sounds.md.
+	std::string sound_tag;
+	std::vector<std::string> sound_banks;
+	// what the names of the sounds of its weapons end with; may be empty
+	std::string weapon_sound;
 	// The ending of the animations for its weapon, such as "1h"; empty if it isn't known. Its meshes by the slot of the model, while it fights and while it doesn't. Whoever knows the
 	// items fills them in.
 	std::string weapon;

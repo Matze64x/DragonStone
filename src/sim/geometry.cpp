@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -11,9 +13,23 @@
 
 namespace sim
 {
+namespace
+{
+std::string find_texture(const model::Material& material)
+{
+	// of the painted ground, the layer that is everywhere
+	const model::Texture* const texture = material.ground && !material.ground->layers.empty() ? &material.ground->layers.front().color : material.color ? &*material.color : nullptr;
+	if (!texture) return {};
+	std::string name = formats::to_lower(texture->name);
+	name.erase(0, name.find_last_of("/\\") + 1);
+	return name.substr(0, name.rfind('.'));
+}
+} // namespace
+
 Geometry build_geometry(const world::Level& level)
 {
 	Geometry geometry;
+	std::unordered_map<std::string, uint32_t> textures{{std::string(), 0}};
 	std::vector<SolidMesh>& meshes = geometry.meshes;
 	meshes.resize(level.models.size());
 	for (std::size_t i = 0; i < meshes.size(); i++)
@@ -28,6 +44,9 @@ Geometry build_geometry(const world::Level& level)
 			const glm::mat4& place = node_places[mesh.node];
 			for (const model::Vertex& vertex : mesh.vertices) meshes[i].vertices.push_back(glm::vec3(place * glm::vec4(vertex.position, 1.0f)));
 			for (const uint32_t index : mesh.indices) meshes[i].indices.push_back(first + index);
+			const auto [texture, is_new] = textures.try_emplace(find_texture(material), uint32_t(geometry.textures.size()));
+			if (is_new) geometry.textures.push_back(texture->first);
+			meshes[i].textures.resize(meshes[i].indices.size() / 3, texture->second);
 		}
 	}
 	const auto add_placement = [&](std::size_t model, const glm::mat4& transform, bool is_door, std::string name)

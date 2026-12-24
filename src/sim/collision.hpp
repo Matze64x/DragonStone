@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -32,6 +33,8 @@ public:
 	std::optional<float> cast_ray(glm::vec3 start, glm::vec3 direction, float max_distance) const;
 	// the same for a ball
 	std::optional<float> cast_sphere(glm::vec3 start, float radius, glm::vec3 direction, float max_distance) const;
+	// The texture of what is below, among those of the geometry; empty if there is nothing.
+	const std::string& find_ground_texture(glm::vec3 position) const;
 	// the lowest place that there is
 	float get_lowest_height() const { return lowest_height; }
 	JPH::PhysicsSystem& get_system() { return *system; }
@@ -44,6 +47,7 @@ private:
 	std::unique_ptr<Layers> layers;
 	std::unique_ptr<JPH::PhysicsSystem> system;
 	float lowest_height = 0.0f;
+	std::vector<std::string> textures;
 	// the numbers of the bodies in the library
 	std::unordered_multimap<std::string, uint32_t> named_bodies;
 };

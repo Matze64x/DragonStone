@@ -107,7 +107,7 @@ std::unordered_map<std::string, ItemEffect> read_effects(const formats::GameFile
 
 ItemPrototype read_prototype(const formats::XmlElement& source)
 {
-	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .icon = {}, .slots = {}};
+	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .icon = {}, .sound_tag = get_text(source, "SoundTag"), .slots = {}};
 	prototype.can_pick_up = get_integer(source, "CanPickUp") != 0;
 	prototype.can_be_used = get_integer(source, "CanInteract") != 0;
 	prototype.gold = get_integer(source, "GoldValue");

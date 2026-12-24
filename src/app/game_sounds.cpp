@@ -1,14 +1,21 @@
 #include "app/game_sounds.hpp"
 
 #include <algorithm>
+#include <array>
+#include <format>
 #include <functional>
 #include <utility>
+
+#include "formats/text.hpp"
 
 namespace app
 {
 namespace
 {
 constexpr float fade_seconds = 0.1f;
+constexpr const char* player_tag = "Player";
+// what the player's character does, and other people
+constexpr std::array<const char*, 2> player_banks{"Player_General_01", "HumanMale"};
 
 // Characters, items and places are told apart by the first letter.
 SoundPlayer::Object make_object(char kind, const std::string& name)
@@ -17,9 +24,15 @@ SoundPlayer::Object make_object(char kind, const std::string& name)
 }
 } // namespace
 
+GameSounds::GameSounds(const formats::GameFiles& files, SoundPlayer& player) : files(files), player(player), ground_names(world::load_ground_names(files))
+{
+	for (const char* const bank : player_banks) player.load_bank(bank);
+}
+
 GameSounds::~GameSounds()
 {
 	clear();
+	for (const char* const bank : player_banks) player.unload_bank(bank);
 }
 
 void GameSounds::clear()
@@ -37,6 +50,9 @@ void GameSounds::leave()
 	for (const std::string& bank : level_banks) player.unload_bank(bank);
 	for (const world::LevelSounds::Point& point : sounds.points) player.forget(make_object('p', point.name));
 	for (const world::LevelSounds::Noise& noise : sounds.noises) player.forget(make_object('p', noise.name));
+	for (const std::string& bank : character_banks) player.unload_bank(bank);
+	character_banks.clear();
+	known_character_count = 0;
 	level_banks.clear();
 	is_in_music.clear();
 	sounds = {};
@@ -106,7 +122,7 @@ void GameSounds::perform(const game::Game::Sound& sound, const game::Game& game)
 			}
 			const SoundPlayer::Object object = make_object(sound.is_item ? 'i' : 'c', sound.object);
 			if (const std::optional<glm::vec3> position = game.find_place(sound)) player.set_position(object, *position);
-			player.post(sound.name, object);
+			player.post(std::array{sound.name, sound.other_name}, object);
 			break;
 		}
 		case Kind::LoadBank:
@@ -118,6 +134,54 @@ void GameSounds::perform(const game::Game::Sound& sound, const game::Game& game)
 			if (std::erase(story_banks, sound.name) > 0) player.unload_bank(sound.name);
 			break;
 		case Kind::StopPoint: player.stop(make_object('p', sound.name), fade_seconds); break;
+	}
+}
+
+void GameSounds::play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision)
+{
+	if (cues.empty() || tag.empty()) return;
+	const SoundPlayer::Object object = make_object('c', name);
+	player.set_position(object, position);
+	for (const CharacterView::Cue& cue : cues)
+	{
+		std::vector<std::string> events{std::format("{}_{}", tag, cue.name)};
+		// the more exact one comes first
+		if (cue.is_animation && !weapon.empty()) events.insert(events.begin(), events.front() + weapon);
+		if (!cue.is_animation)
+		{
+			const auto ground = ground_names.find(collision.find_ground_texture(position));
+			if (ground != ground_names.end()) events.insert(events.begin(), std::format("{}_{}", events.front(), ground->second));
+		}
+		// the player's character has the voice of the others
+		if (tag == player_tag) events.push_back(std::format("HumanMale_{}", cue.name));
+		player.post(events, object);
+	}
+}
+
+void GameSounds::update_characters(game::Game& game, CharacterScene& characters, CharacterView& player_view, glm::vec3 player_position)
+{
+	// further away, nothing can be heard
+	constexpr float max_distance = 60.0f;
+	const sim::Collision& collision = *game.get_collision();
+	play_cues(player_view.take_cues(), player_tag, game.get_weapon_sound(0), "player", player_position, collision);
+	player.set_position(make_object('c', "player"), player_position);
+	const sim::Characters& all = *game.get_simulation()->get_characters();
+	for (; known_character_count < all.get_count(); known_character_count++)
+	{
+		for (const std::string& bank : all.get_source(known_character_count).sound_banks)
+		{
+			if (character_banks.insert(formats::to_lower(bank)).second) player.load_bank(bank);
+		}
+	}
+	for (std::size_t i = 0; i < all.get_count(); i++)
+	{
+		const std::vector<CharacterView::Cue> cues = characters.take_cues(i);
+		const glm::vec3 position = all.get_state(i).position;
+		if (glm::distance(position, player_position) > max_distance) continue;
+		const world::Character& source = all.get_source(i);
+		const std::string name = formats::to_lower(source.name);
+		player.set_position(make_object('c', name), position);
+		play_cues(cues, source.sound_tag, source.weapon_sound, name, position, collision);
 	}
 }
 

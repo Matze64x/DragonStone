@@ -32,6 +32,8 @@ struct Prototype
 	float sight = 30.0f;
 	bool flies = false;
 	CombatValues combat;
+	std::string sound_tag;
+	std::vector<std::string> sound_banks;
 };
 
 struct Size
@@ -77,6 +79,14 @@ std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFi
 		Prototype prototype{.visual = std::string(get_text(source, "VisualUUID")), .script = std::string(get_text(source, "DefaultScript")), .faction = std::string(get_text(source, "FactionName")), .physics = std::string(get_text(source, "PhysicsPrototypeName")), .inventory = formats::to_lower(get_text(source, "InventoryPrototype"))};
 		prototype.flies = get_text(source, "IsFlying") == "1";
 		prototype.combat = read_combat_values(source);
+		prototype.sound_tag = get_text(source, "SoundTag");
+		if (const std::optional<formats::XmlElement> banks = source.find_child("Soundbanks"))
+		{
+			for (const formats::XmlElement bank : banks->get_children())
+			{
+				if (!bank.get_text().empty()) prototype.sound_banks.emplace_back(bank.get_text());
+			}
+		}
 		CombatValues& combat = prototype.combat;
 		const std::unordered_map<std::string_view, float*> stat_values{{"WalkingSpeed", &prototype.walking_speed}, {"RunningSpeed", &prototype.running_speed}, {"Sight", &prototype.sight}, {"Vitality", &combat.vitality}, {"Strength", &combat.strength}, {"Dexterity", &combat.dexterity}, {"Intelligence", &combat.intelligence}, {"HPFlatMods", &combat.extra_health}, {"HPPercentileMods", &combat.extra_health_percent}, {"HPRegeneration", &combat.regeneration}, {"CritChance", &combat.critical_chance}};
 		if (const std::optional<formats::XmlElement> stats = source.find_child("BaseStats"))
@@ -184,6 +194,8 @@ private:
 	{
 		character.faction = prototype.faction;
 		character.combat = prototype.combat;
+		character.sound_tag = prototype.sound_tag;
+		character.sound_banks = prototype.sound_banks;
 		character.walking_speed = prototype.walking_speed;
 		character.running_speed = prototype.running_speed;
 		character.sight = prototype.sight;

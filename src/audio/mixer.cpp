@@ -131,6 +131,8 @@ void Mixer::act(const formats::SoundAction& action, Object object)
 		case Kind::Play:
 		{
 			auto voice = std::make_unique<Voice>();
+			// what never ends doesn't have to begin twice, such as the noises of somebody who stands still again
+			if (object != no_object && std::ranges::any_of(voices, [&](const std::unique_ptr<Voice>& other) { return other->object == object && other->root == action.target && !other->ends_after_fade && std::ranges::any_of(other->levels, &Level::is_endless); })) break;
 			voice->root = action.target;
 			voice->object = object;
 			voice->delay_frames = uint64_t(action.delay_milliseconds) * sample_rate / 1000;

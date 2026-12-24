@@ -313,3 +313,33 @@ TEST_CASE("the closest place of a river is at its bank or below whoever listens"
 	CHECK(behind_corner.x == Approx(0.0f));
 	CHECK(behind_corner.y == Approx(0.0f));
 }
+
+TEST_CASE("a level has its own sounds")
+{
+	const auto make_trigger = [&](const std::string& name, const std::string& region, const Attributes& attributes, const std::vector<TestElement>& contents)
+	{
+		std::vector<TestElement> all = contents;
+		all.push_back(make_element("Trigger_base", {{"Region", region}, {"SubRegion", "Main"}, {"Active", "1"}}));
+		return make_element("Trigger", {{"UUID", name}, {"Type", "4"}}, {make_element("Trigger", attributes, all)});
+	};
+	std::vector<TestElement> corners;
+	for (const auto& [x, y] : {std::pair("0", "0"), std::pair("4", "0"), std::pair("4", "4")}) corners.push_back(make_element("AreaPoint", {}, {make_vector(x, y, "0")}));
+	const TestElement area = make_element("Trigger_area", {}, {make_element("PolyArea", {{"Top", "3"}, {"Bottom", "-1"}}, {make_element("Points", {}, corners)})});
+	const TestElement frog = make_element("Trigger_PointSound", {{"SoundEventName", "Frog"}}, {make_vector("7", "8", "9")});
+	const TestElement music = make_element("Trigger_SoundArea", {}, {make_element("Soundbanks", {}, {make_element("Soundbank", {{"filename", "MU_Goblins"}})})});
+	const TestElement triggers = make_element("root", {}, {make_element("CRpgStats_V2_TriggerManager", {}, {make_trigger("Frog1", "Valley", {}, {frog}), make_trigger("Frog2", "Elsewhere", {}, {frog}), make_trigger("Creek", "Valley", {{"SoundEvent", "River"}}, {area}), make_trigger("MusicArea_Camp", "Valley", {}, {music, area})})});
+	const TestElement regions = make_element("root", {}, {make_element("Regions", {}, {make_element("Region", {{"RegionName", "Valley"}}, {make_element("SubRegion", {{"SubRegionName", "Main"}}, {make_element("Soundbanks", {}, {make_element("Soundbank", {{"FileName", "RS_Valley"}})})})})})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "Triggers\\a.xml", to_file(triggers)}, {"soundbanks_win32_regions.xml", to_file(regions)}}))});
+	const world::LevelSounds sounds = world::load_level_sounds(files, world::Episode::EgoDraconis, world::make_level_directory("Valley", "Main"));
+	CHECK(sounds.event == "MusicRegion_Valley_Main");
+	CHECK(sounds.banks == std::vector<std::string>{"rs_valley", "mu_goblins"});
+	REQUIRE(sounds.points.size() == 1);
+	CHECK(sounds.points[0].event == "Frog");
+	CHECK(sounds.points[0].position.y == 8.0f);
+	REQUIRE(sounds.noises.size() == 1);
+	CHECK(sounds.noises[0].event == "River");
+	REQUIRE(sounds.music.size() == 1);
+	CHECK(sounds.music[0].name == "musicarea_camp");
+	CHECK(sounds.music[0].area.contains({3.0f, 1.0f, 0.0f}));
+}

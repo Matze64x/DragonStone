@@ -60,6 +60,7 @@ void Game::tick_heroes()
 	rpg::Hero& hero = heroes.front();
 	// only a saved game helps then
 	if (is_dead(0)) return;
+	rpg::tick_effects(hero, sim::seconds_per_tick);
 	const rpg::Fighter fighter = rpg::make_fighter(hero, item_data);
 	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);

@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include "rpg/inventory.hpp"
 #include "world/item_data.hpp"
@@ -18,6 +22,17 @@ struct Stats
 	int spirit = 1;
 };
 
+// something that has been drunk or eaten and still works
+struct ActiveEffect
+{
+	// as in world::ItemEffect
+	std::string type;
+	float value = 0.0f;
+	// all of it, and what is left
+	float duration = 0.0f;
+	float seconds = 0.0f;
+};
+
 // A player's character.
 struct Hero
 {
@@ -31,6 +46,8 @@ struct Hero
 	float health = 0.0f;
 	float mana = 0.0f;
 	Inventory inventory;
+	// these aren't saved
+	std::vector<ActiveEffect> effects;
 };
 
 struct Range
@@ -46,11 +63,25 @@ struct Armor
 	int magic = 0;
 };
 
+// with what works at the moment
+Stats get_stats(const Hero& hero);
 int get_max_health(const Hero& hero);
 int get_max_mana(const Hero& hero);
 Range get_damage(const Hero& hero, const world::ItemData& data);
 Range get_magic_damage(const Hero& hero, const world::ItemData& data);
 Armor get_armor(const Hero& hero, const world::ItemData& data);
+
+// Whether it can be used up by drinking or eating it. The same kind of effect doesn't add up, it begins again.
+bool can_consume(const world::ItemPrototype& prototype);
+void consume(Hero& hero, const world::ItemPrototype& prototype);
+// as time goes by
+void tick_effects(Hero& hero, float seconds);
+// whether the item gives back health or mana
+bool restores_health(const world::ItemPrototype& prototype);
+bool restores_mana(const world::ItemPrototype& prototype);
+// The one in the bag that is best now: the weakest that gives back all that is missing, or else the strongest. None if there is none or nothing is missing.
+std::optional<std::size_t> find_health_item(const Hero& hero, const world::ItemData& data);
+std::optional<std::size_t> find_mana_item(const Hero& hero, const world::ItemData& data);
 
 // what an enemy of this level is worth
 int get_kill_experience(int level);

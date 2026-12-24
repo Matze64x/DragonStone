@@ -58,8 +58,11 @@ struct PlayerInput
 			Take,
 			TakeAll,
 			CloseContainer,
-			// what has this number in the bag
+			// what has this number in the bag; food and potions are used up
 			Wear,
+			// the best thing in the bag that gives back health or mana
+			RestoreHealth,
+			RestoreMana,
 			// what is in this slot
 			TakeOff,
 			// one of the stats, in the order of rpg::Stats
@@ -367,6 +370,7 @@ private:
 	void use_door(const world::Item& door);
 	void open(const world::Item& container);
 	void run_command(const PlayerInput::Command& command);
+	void consume(std::size_t number);
 	void begin_hero();
 	// with what it has at the beginning
 	CharacterRecord& stock_trader(const std::string& name);

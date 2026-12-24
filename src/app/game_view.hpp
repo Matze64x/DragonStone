@@ -137,8 +137,8 @@ private:
 	void draw_trade();
 	// a line with the name and picture of an item, and more about it while the mouse is on it; returns whether it was clicked
 	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix = {});
-	// Pictures of items in rows. Returns the one that was clicked.
-	std::optional<std::size_t> draw_items(const std::vector<rpg::ItemStack>& stacks);
+	// Pictures of items in rows. The name has to be another one for each call in a window. Returns the one that was clicked.
+	std::optional<std::size_t> draw_items(const char* name, const std::vector<rpg::ItemStack>& stacks);
 	bool draw_picture(const rpg::ItemStack& stack, float size);
 	void draw_tooltip(const rpg::ItemStack& stack) const;
 	// 0 if there is none, or not yet

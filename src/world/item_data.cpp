@@ -86,6 +86,25 @@ int get_value(const std::optional<formats::XmlElement>& list, std::string_view n
 	return child ? get_integer(*child, "value") : 0;
 }
 
+// by the name in lower case
+std::unordered_map<std::string, ItemEffect> read_effects(const formats::GameFiles& files, Episode episode)
+{
+	std::unordered_map<std::string, ItemEffect> effects;
+	const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_itemenchantments");
+	if (!document) return effects;
+	visit(document->get_root(), "enchantment", [&](const formats::XmlElement& source)
+	{
+		ItemEffect effect{.type = get_key(source, "EnchantmentType"), .value = get_integer(source, "Value"), .seconds = get_integer(source, "Duration"), .description = get_text(source, "Description")};
+		// the text has places for the numbers
+		for (const auto& [place, number] : {std::pair("[1]", effect.value), std::pair("[2]", effect.seconds)})
+		{
+			if (const std::size_t position = effect.description.find(place); position != std::string::npos) effect.description.replace(position, 3, std::to_string(number));
+		}
+		effects.try_emplace(get_key(source, "EnchantmentUUID"), std::move(effect));
+	});
+	return effects;
+}
+
 ItemPrototype read_prototype(const formats::XmlElement& source)
 {
 	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .icon = {}, .slots = {}};
@@ -142,6 +161,7 @@ std::unordered_map<std::string, ItemPrototype> load_item_prototypes(const format
 	const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_itemprototypes");
 	if (!document) return prototypes;
 	const std::unordered_map<std::string, Visual> visuals = read_visuals(files, episode);
+	const std::unordered_map<std::string, ItemEffect> effects = read_effects(files, episode);
 	for (const formats::XmlElement group : document->get_root().get_children())
 	{
 		for (const formats::XmlElement source : group.get_children())
@@ -153,6 +173,13 @@ std::unordered_map<std::string, ItemPrototype> load_item_prototypes(const format
 				prototype.model_file = visual->second.model_file;
 				prototype.mesh = visual->second.mesh;
 				prototype.icon = visual->second.icon;
+			}
+			if (prototype.type == "Consumable")
+			{
+				visit(source, "Enchantment", [&](const formats::XmlElement& enchantment)
+				{
+					if (const auto effect = effects.find(get_key(enchantment, "Name")); effect != effects.end()) prototype.effects.push_back(effect->second);
+				});
 			}
 			prototypes.try_emplace(formats::to_lower(prototype.name), std::move(prototype));
 		}

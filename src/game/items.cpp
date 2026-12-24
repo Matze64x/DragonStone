@@ -131,8 +131,22 @@ void Game::run_command(const PlayerInput::Command& command)
 		}
 		case Kind::CloseContainer: open_container.reset(); break;
 		case Kind::Wear:
-			if (hero.inventory.wear(command.number, item_data)) outfit_version++;
+		{
+			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
+			const world::ItemPrototype* const prototype = command.number < bag.size() ? item_data.find(bag[command.number].prototype) : nullptr;
+			if (prototype && rpg::can_consume(*prototype)) consume(command.number);
+			else if (hero.inventory.wear(command.number, item_data)) outfit_version++;
 			break;
+		}
+		case Kind::RestoreHealth:
+		case Kind::RestoreMana:
+		{
+			const bool is_health = command.kind == Kind::RestoreHealth;
+			if (is_dead(0)) return;
+			if (const std::optional<std::size_t> number = is_health ? rpg::find_health_item(hero, item_data) : rpg::find_mana_item(hero, item_data)) consume(*number);
+			else if (is_health ? hero.health < float(rpg::get_max_health(hero)) - 1.0f : hero.mana < float(rpg::get_max_mana(hero)) - 1.0f) show_notice(is_health ? "You have nothing that heals you." : "You have nothing that gives back mana.");
+			break;
+		}
 		case Kind::TakeOff:
 			hero.inventory.take_off(command.slot, item_data);
 			outfit_version++;
@@ -154,6 +168,27 @@ void Game::run_command(const PlayerInput::Command& command)
 			break;
 		}
 	}
+}
+
+void Game::consume(std::size_t number)
+{
+	rpg::Hero& hero = heroes.front();
+	if (number >= hero.inventory.get_bag().size() || is_dead(0)) return;
+	const rpg::ItemStack stack = hero.inventory.get_bag()[number];
+	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+	if (!prototype || !rpg::can_consume(*prototype)) return;
+	rpg::consume(hero, *prototype);
+	show_notice("- " + get_title({.prototype = stack.prototype, .name = {}, .amount = 1}));
+	if (stack.name.empty())
+	{
+		rpg::ItemStack rest = hero.inventory.take(number);
+		rest.amount--;
+		if (rest.amount > 0) hero.inventory.add(std::move(rest), item_data);
+		raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(hero.inventory.count(stack.prototype))});
+	}
+	// one that the story knows is gone everywhere
+	else give_item(stack.name, "nobody");
+	raise("CharacterItemPrototypeUsed", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype});
 }
 
 CharacterRecord& Game::stock_trader(const std::string& name)

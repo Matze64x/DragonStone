@@ -224,6 +224,8 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	}
 	if (event_handler.was_key_pressed(vkte::Key::F5) && !asks_for_start) wish = Wish::Save;
 	if (event_handler.was_key_pressed(vkte::Key::F9) && !saves.find_all().empty()) wish = Wish::Load;
+	if (event_handler.was_key_pressed(vkte::Key::H)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
+	if (event_handler.was_key_pressed(vkte::Key::M)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::I)) shows_inventory = !shows_inventory;
 	if (event_handler.was_key_pressed(vkte::Key::R) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::Tab)) walks = !walks;
@@ -384,7 +386,7 @@ void GameView::draw_debug_ui()
 	const sim::PlayerState& state = game->get_simulation()->get_player(own_player);
 	ImGui::Text("%s", scene.get_level().name.c_str());
 	ImGui::Text("At %.1f, %.1f, %.1f, %.1f m/s, %s", double(state.position.x), double(state.position.y), double(state.position.z), double(glm::length(state.velocity)), state.is_on_ground ? "on the ground" : "in the air");
-	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to talk and to use things, left mouse button to fight, I for the inventory, L for quests, F5 to save, F9 to load", walks ? "run" : "walk");
+	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to talk and to use things, left mouse button to fight, I for the inventory, L for quests, H to heal, M for mana, F5 to save, F9 to load", walks ? "run" : "walk");
 	ImGui::Text("Escape %s", is_mouse_captured ? "releases the mouse" : "gives the mouse to the camera");
 }
 
@@ -551,6 +553,23 @@ void GameView::draw_fight() const
 	const ImVec2 start(unit, screen.y - unit * 3.0f);
 	draw_bar(start, size, hero.health / float(rpg::get_max_health(hero)), health_color);
 	draw_bar(ImVec2(start.x, start.y + unit), size, hero.mana / float(rpg::get_max_mana(hero)), mana_color);
+	// how many things there are that help, and what works
+	const auto count = [&](bool (*restores)(const world::ItemPrototype&))
+	{
+		int sum = 0;
+		for (const rpg::ItemStack& stack : hero.inventory.get_bag())
+		{
+			const world::ItemPrototype* const prototype = game->get_item_data().find(stack.prototype);
+			if (prototype && restores(*prototype)) sum += stack.amount;
+		}
+		return sum;
+	};
+	const auto draw_label = [&](float line, const std::string& text) { list->AddText(ImGui::GetFont(), unit * 0.7f, ImVec2(start.x + size.x + unit * 0.5f, start.y + unit * line), text_color, text.c_str()); };
+	if (const int amount = count(rpg::restores_health); amount > 0) draw_label(0.0f, std::format("H: {}", amount));
+	if (const int amount = count(rpg::restores_mana); amount > 0) draw_label(1.0f, std::format("M: {}", amount));
+	std::string effects;
+	for (const rpg::ActiveEffect& effect : hero.effects) effects += std::format("{}{} {:.0f} s", effects.empty() ? "" : ", ", effect.type == "mmr" ? "armor" : effect.type, std::ceil(effect.seconds));
+	list->AddText(ImGui::GetFont(), unit * 0.7f, ImVec2(start.x, start.y - unit), text_color, effects.c_str());
 	if (weapon_ending == "_bow" && holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
 	// a red shade for a moment after a blow
 	constexpr float shade_ticks = 20.0f;
@@ -631,6 +650,7 @@ void GameView::draw_tooltip(const rpg::ItemStack& stack) const
 		if (prototype->max_magic_damage > 0) ImGui::Text("Magic damage %d-%d", prototype->min_magic_damage, prototype->max_magic_damage);
 		if (prototype->melee_armor + prototype->ranged_armor + prototype->magic_armor > 0) ImGui::Text("Armor %d, against arrows %d, against magic %d", prototype->melee_armor, prototype->ranged_armor, prototype->magic_armor);
 		if (!prototype->slots.empty()) ImGui::Text("From level %d", prototype->min_level);
+		for (const world::ItemEffect& effect : prototype->effects) ImGui::TextUnformatted(effect.description.c_str());
 		ImGui::Text("Worth %d gold", prototype->gold);
 		if (!prototype->description.empty())
 		{
@@ -667,8 +687,9 @@ bool GameView::draw_picture(const rpg::ItemStack& stack, float size)
 	return is_clicked;
 }
 
-std::optional<std::size_t> GameView::draw_items(const std::vector<rpg::ItemStack>& stacks)
+std::optional<std::size_t> GameView::draw_items(const char* name, const std::vector<rpg::ItemStack>& stacks)
 {
+	ImGui::PushID(name);
 	const float size = get_font_size() * 2.6f;
 	const float gap = ImGui::GetStyle().ItemSpacing.x;
 	const std::size_t columns = std::size_t(std::max((ImGui::GetContentRegionAvail().x + gap) / (size + gap), 1.0f));
@@ -681,6 +702,7 @@ std::optional<std::size_t> GameView::draw_items(const std::vector<rpg::ItemStack
 		draw_tooltip(stacks[i]);
 		ImGui::PopID();
 	}
+	ImGui::PopID();
 	return clicked;
 }
 
@@ -718,10 +740,13 @@ void GameView::draw_inventory()
 	const rpg::Armor armor = rpg::get_armor(hero, data);
 	ImGui::Text("Damage %d-%d, armor %d", damage.min, damage.max, armor.melee);
 	const std::array<std::pair<const char*, int>, 5> stats{{{"Vitality", hero.stats.vitality}, {"Strength", hero.stats.strength}, {"Dexterity", hero.stats.dexterity}, {"Intelligence", hero.stats.intelligence}, {"Spirit", hero.stats.spirit}}};
+	const rpg::Stats current = rpg::get_stats(hero);
+	const std::array<int, 5> current_stats{current.vitality, current.strength, current.dexterity, current.intelligence, current.spirit};
 	if (hero.stat_points > 0) ImGui::TextColored(title_color, "%d points for your stats", hero.stat_points);
 	for (std::size_t i = 0; i < stats.size(); i++)
 	{
-		ImGui::Text("%s %d", stats[i].first, stats[i].second);
+		if (current_stats[i] == stats[i].second) ImGui::Text("%s %d", stats[i].first, stats[i].second);
+		else ImGui::Text("%s %d (%d now)", stats[i].first, stats[i].second, current_stats[i]);
 		if (hero.stat_points <= 0) continue;
 		ImGui::SameLine();
 		ImGui::PushID(int(i));
@@ -737,10 +762,10 @@ void GameView::draw_inventory()
 		slots.push_back(slot);
 		worn.push_back(stack);
 	}
-	if (const std::optional<std::size_t> clicked = draw_items(worn)) input.command = {.kind = Kind::TakeOff, .number = 0, .slot = slots[*clicked]};
+	if (const std::optional<std::size_t> clicked = draw_items("worn", worn)) input.command = {.kind = Kind::TakeOff, .number = 0, .slot = slots[*clicked]};
 	ImGui::Separator();
-	ImGui::TextColored(title_color, "Bag (click to wear)");
-	if (const std::optional<std::size_t> clicked = draw_items(hero.inventory.get_bag())) input.command = {.kind = Kind::Wear, .number = uint32_t(*clicked), .slot = {}};
+	ImGui::TextColored(title_color, "Bag (click to wear or use)");
+	if (const std::optional<std::size_t> clicked = draw_items("bag", hero.inventory.get_bag())) input.command = {.kind = Kind::Wear, .number = uint32_t(*clicked), .slot = {}};
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -755,7 +780,7 @@ void GameView::draw_container()
 	ImGui::Begin("Container", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 	set_font_size(get_font_size() * 0.8f);
 	const std::vector<rpg::ItemStack>& contents = *game->get_open_container();
-	if (const std::optional<std::size_t> clicked = draw_items(contents)) input.command = {.kind = Kind::Take, .number = uint32_t(*clicked), .slot = {}};
+	if (const std::optional<std::size_t> clicked = draw_items("contents", contents)) input.command = {.kind = Kind::Take, .number = uint32_t(*clicked), .slot = {}};
 	if (ImGui::Button("Take all (R)")) input.command = {.kind = Kind::TakeAll, .number = 0, .slot = {}};
 	ImGui::SameLine();
 	if (ImGui::Button("Close (Esc)")) input.command = {.kind = Kind::CloseContainer, .number = 0, .slot = {}};

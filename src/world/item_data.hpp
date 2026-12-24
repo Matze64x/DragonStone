@@ -10,6 +10,17 @@
 
 namespace world
 {
+// what it does to whoever drinks or eats it
+struct ItemEffect
+{
+	// in lower case, such as "healing" or "strength"; src/rpg knows what they mean
+	std::string type;
+	int value = 0;
+	int seconds = 0;
+	// for the player
+	std::string description;
+};
+
 // a kind of item
 struct ItemPrototype
 {
@@ -40,6 +51,8 @@ struct ItemPrototype
 	int melee_armor = 0;
 	int ranged_armor = 0;
 	int magic_armor = 0;
+	// only of what is used up that way
+	std::vector<ItemEffect> effects;
 	// what is in it: the names of a treasure and an inventory; may be empty
 	std::string treasure;
 	std::string inventory;

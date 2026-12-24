@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -194,4 +195,48 @@ TEST_CASE("weapons are in the hands or on the back")
 	inventory.add({.prototype = "bow"}, data);
 	REQUIRE(inventory.wear(0, data));
 	CHECK(rpg::get_weapon_name(inventory, data) == "bow");
+}
+
+TEST_CASE("potions work over time and only for a while")
+{
+	world::ItemData data = make_data();
+	data.prototypes["small"] = {.name = "small", .type = "Consumable", .effects = {{.type = "healing", .value = 20, .seconds = 5, .description = {}}}};
+	data.prototypes["large"] = {.name = "large", .type = "Consumable", .effects = {{.type = "healing", .value = 50, .seconds = 5, .description = {}}}};
+	data.prototypes["tonic"] = {.name = "tonic", .type = "Consumable", .effects = {{.type = "strength", .value = 10, .seconds = 3, .description = {}}}};
+	rpg::Hero hero;
+	const float full = float(rpg::get_max_health(hero));
+	for (const char* const name : {"apple", "large", "small", "tonic"}) hero.inventory.add({.prototype = name}, data);
+	hero.health = full;
+	CHECK_FALSE(rpg::find_health_item(hero, data));
+	const auto find = [&](float missing)
+	{
+		hero.health = full - missing;
+		const std::optional<std::size_t> item = rpg::find_health_item(hero, data);
+		return item ? hero.inventory.get_bag()[*item].prototype : std::string();
+	};
+	// not more than is needed, but as much as possible
+	CHECK(find(10.0f) == "small");
+	CHECK(find(30.0f) == "large");
+	CHECK(find(60.0f) == "large");
+	CHECK_FALSE(rpg::find_mana_item(hero, data));
+
+	rpg::consume(hero, data.prototypes["large"]);
+	rpg::tick_effects(hero, 2.5f);
+	CHECK(std::abs(hero.health - (full - 35.0f)) < 0.01f);
+	// the last tick doesn't give more than there is
+	rpg::tick_effects(hero, 10.0f);
+	CHECK(std::abs(hero.health - (full - 10.0f)) < 0.01f);
+	CHECK(hero.effects.empty());
+	rpg::consume(hero, data.prototypes["small"]);
+	rpg::tick_effects(hero, 5.0f);
+	CHECK(hero.health == full);
+
+	const int damage = rpg::get_damage(hero, data).min;
+	rpg::consume(hero, data.prototypes["tonic"]);
+	rpg::consume(hero, data.prototypes["tonic"]);
+	CHECK(rpg::get_stats(hero).strength == 11);
+	CHECK(rpg::get_damage(hero, data).min == damage + 5);
+	rpg::tick_effects(hero, 3.0f);
+	CHECK(rpg::get_stats(hero).strength == 1);
+	CHECK_FALSE(rpg::can_consume(data.prototypes["apple"]));
 }

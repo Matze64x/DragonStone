@@ -64,6 +64,9 @@ The names of items for the player are in `rpgstats_itemprototypenames.xml`. `Mod
 `Win32/Characters/Attachables`; it replaces the usual mesh in the slot of the same name as the item's `PreferredSlot`. Weapons are on the back in the slots `weaponSlotBack` (right hand),
 `weaponSlotBack2` (left hand), `weaponSlotBack3` (shield) and `weaponSlotBack4` (bow).
 
+What a potion or food does is in its `EnchantmentList`; `rpgstats_itemenchantments.xml` has the `EnchantmentType` (`Healing`, `Revitalising` for mana, `Rejuvenation` for both, `Strength`..., `MMR` for
+all armor), `Value`, `Duration` in seconds and a `Description` with places for both numbers: `[1]` and `[2]`.
+
 A container has an `InventoryPrototype` (`rpgstats_inventoryprototypes.xml`: `A` is the amount, `E` whether it is worn) and a `TreasureID` (`rpgstats_treasures.xml`). A treasure gives `MinAmount` to
 `MaxAmount` times one of its groups, by their frequencies; `DUMMY` is nothing, and a negative frequency is an amount that is always there. The groups are in `rpgstats_itemtypegroups.xml`;
 `Gold` there is the item `IT_Gold`. Item names are only unique for those of the story.

@@ -1,7 +1,10 @@
 #include "rpg/hero.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <span>
+#include <string_view>
 
 namespace rpg
 {
@@ -28,7 +31,101 @@ Range add_bonus(Range damage, int stat)
 	const int bonus = int(std::lround(float(std::max(stat - 1, 0)) * damage_per_stat));
 	return {.min = damage.min + bonus, .max = damage.max + bonus};
 }
+
+constexpr std::array<std::string_view, 3> health_types{"healing", "rejuvenation", "food"};
+constexpr std::array<std::string_view, 3> mana_types{"revitalising", "rejuvenation", "drink"};
+
+// how much of it the item gives back
+int get_restored(const world::ItemPrototype& prototype, std::span<const std::string_view> types)
+{
+	int sum = 0;
+	for (const world::ItemEffect& effect : prototype.effects)
+	{
+		if (std::ranges::contains(types, effect.type)) sum += effect.value;
+	}
+	return sum;
+}
+
+std::optional<std::size_t> find_item(const Hero& hero, const world::ItemData& data, std::span<const std::string_view> types, float missing)
+{
+	std::optional<std::size_t> best;
+	int best_amount = 0;
+	if (missing < 1.0f) return best;
+	const std::vector<ItemStack>& bag = hero.inventory.get_bag();
+	for (std::size_t i = 0; i < bag.size(); i++)
+	{
+		const world::ItemPrototype* const prototype = data.find(bag[i].prototype);
+		// the story may still need those with a name
+		const int amount = prototype && bag[i].name.empty() ? get_restored(*prototype, types) : 0;
+		if (amount <= 0) continue;
+		const bool is_enough = float(amount) >= missing;
+		const bool was_enough = float(best_amount) >= missing;
+		if (best && (is_enough != was_enough ? was_enough : is_enough ? amount >= best_amount : amount <= best_amount)) continue;
+		best = i;
+		best_amount = amount;
+	}
+	return best;
+}
 } // namespace
+
+Stats get_stats(const Hero& hero)
+{
+	Stats stats = hero.stats;
+	for (const ActiveEffect& effect : hero.effects)
+	{
+		if (effect.type == "strength") stats.strength += int(effect.value);
+		else if (effect.type == "dexterity") stats.dexterity += int(effect.value);
+		else if (effect.type == "intelligence") stats.intelligence += int(effect.value);
+	}
+	return stats;
+}
+
+bool can_consume(const world::ItemPrototype& prototype)
+{
+	return !prototype.effects.empty();
+}
+
+void consume(Hero& hero, const world::ItemPrototype& prototype)
+{
+	for (const world::ItemEffect& effect : prototype.effects)
+	{
+		std::erase_if(hero.effects, [&](const ActiveEffect& other) { return other.type == effect.type; });
+		const float duration = float(std::max(effect.seconds, 1));
+		hero.effects.push_back({.type = effect.type, .value = float(effect.value), .duration = duration, .seconds = duration});
+	}
+}
+
+void tick_effects(Hero& hero, float seconds)
+{
+	for (ActiveEffect& effect : hero.effects)
+	{
+		const float amount = effect.value * std::min(seconds, effect.seconds) / effect.duration;
+		if (std::ranges::contains(health_types, effect.type)) hero.health = std::min(hero.health + amount, float(get_max_health(hero)));
+		if (std::ranges::contains(mana_types, effect.type)) hero.mana = std::min(hero.mana + amount, float(get_max_mana(hero)));
+		effect.seconds -= seconds;
+	}
+	std::erase_if(hero.effects, [](const ActiveEffect& effect) { return effect.seconds <= 0.0f; });
+}
+
+bool restores_health(const world::ItemPrototype& prototype)
+{
+	return get_restored(prototype, health_types) > 0;
+}
+
+bool restores_mana(const world::ItemPrototype& prototype)
+{
+	return get_restored(prototype, mana_types) > 0;
+}
+
+std::optional<std::size_t> find_health_item(const Hero& hero, const world::ItemData& data)
+{
+	return find_item(hero, data, health_types, float(get_max_health(hero)) - hero.health);
+}
+
+std::optional<std::size_t> find_mana_item(const Hero& hero, const world::ItemData& data)
+{
+	return find_item(hero, data, mana_types, float(get_max_mana(hero)) - hero.mana);
+}
 
 int get_max_health(const Hero& hero)
 {
@@ -56,7 +153,7 @@ Range get_damage(const Hero& hero, const world::ItemData& data)
 		damage.min += prototype->min_damage;
 		damage.max += prototype->max_damage;
 	}
-	return add_bonus(damage, is_bow ? hero.stats.dexterity : hero.stats.strength);
+	return add_bonus(damage, is_bow ? get_stats(hero).dexterity : get_stats(hero).strength);
 }
 
 Range get_magic_damage(const Hero& hero, const world::ItemData& data)
@@ -69,7 +166,7 @@ Range get_magic_damage(const Hero& hero, const world::ItemData& data)
 		damage.min += prototype->min_magic_damage;
 		damage.max += prototype->max_magic_damage;
 	}
-	return add_bonus(damage, hero.stats.intelligence);
+	return add_bonus(damage, get_stats(hero).intelligence);
 }
 
 Armor get_armor(const Hero& hero, const world::ItemData& data)
@@ -82,6 +179,13 @@ Armor get_armor(const Hero& hero, const world::ItemData& data)
 		armor.melee += prototype->melee_armor;
 		armor.ranged += prototype->ranged_armor;
 		armor.magic += prototype->magic_armor;
+	}
+	for (const ActiveEffect& effect : hero.effects)
+	{
+		if (effect.type != "mmr") continue;
+		armor.melee += int(effect.value);
+		armor.ranged += int(effect.value);
+		armor.magic += int(effect.value);
 	}
 	return armor;
 }

@@ -8,12 +8,15 @@
 #include "formats/byte_reader.hpp"
 #include "formats/error.hpp"
 #include "formats/gamebryo_file.hpp"
+#include "formats/text.hpp"
 
 namespace formats
 {
 namespace
 {
 constexpr std::string_view slot_type = "CSlot";
+constexpr std::string_view mesh_type = "CMesh";
+constexpr std::string_view entry_type = "CMeshEntry";
 constexpr std::string_view prototype_type = "CModelPrototype";
 constexpr std::string_view template_type = "CModelTemplate";
 constexpr std::string_view property_type = "CPropertyGroup";
@@ -109,6 +112,26 @@ CharacterCatalog::Prototype read_prototype(const GamebryoFile& file, ByteReader 
 	return prototype;
 }
 
+void read_mesh(const GamebryoFile& file, ByteReader reader, CharacterCatalog& catalog)
+{
+	// the original's own file of it
+	reader.read_u32();
+	const std::string shape = get_string(file, reader.read_u32());
+	// a byte, and the hash of the slot
+	reader.read_bytes(1 + sizeof(uint32_t));
+	const uint32_t count = reader.read_count(2 * sizeof(uint32_t));
+	for (uint32_t i = 0; i < count; i++)
+	{
+		reader.read_u32();
+		ByteReader entry(get_block(file, reader.read_u32(), entry_type).data);
+		std::string name = formats::to_lower(get_string(file, entry.read_u32()));
+		std::string texture = get_string(file, entry.read_u32());
+		// each kind of character has the same ones
+		if (!name.empty()) catalog.meshes.try_emplace(std::move(name), CharacterCatalog::Mesh{.shape = shape, .texture = std::move(texture)});
+	}
+	check_end(reader);
+}
+
 bool equals_ignoring_case(std::string_view a, std::string_view b)
 {
 	const auto to_lower = [](char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; };
@@ -135,6 +158,7 @@ CharacterCatalog read_character_catalog(std::span<const std::byte> data)
 	}
 	for (const GamebryoFile::Block& block : file.blocks)
 	{
+		if (block.type == mesh_type) read_mesh(file, ByteReader(block.data), catalog);
 		if (block.type != template_type) continue;
 		ByteReader reader(block.data);
 		CharacterCatalog::Template character;

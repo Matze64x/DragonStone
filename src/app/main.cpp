@@ -319,6 +319,7 @@ void run(const app::Options& options, app::Updates* updates)
 			start.episode = action.episode;
 			start.save = action.save;
 			start.place = action.place;
+			start.creates_hero = action.kind == app::MenuScreen::Action::Kind::Begin && !action.place;
 			// these are only for the first game
 			start.level_name.clear();
 			start.position.reset();

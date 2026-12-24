@@ -130,7 +130,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 	{
 		const std::string tag = is_player(report.victim) ? (is_dragon() ? "PlayerDragon" : "Player") : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
 		const std::string object = is_player(report.victim) ? std::string("player") : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
-		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? "HumanMale_Hit" : "", .object = object});
+		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? (heroes.front().is_female ? "HumanFemale_Hit" : "HumanMale_Hit") : "", .object = object});
 		add_blood(report);
 		if (report.blow.is_critical) add_sound({.kind = Sound::Kind::Event, .name = "CriticalHit", .other_name = {}, .object = object});
 	}

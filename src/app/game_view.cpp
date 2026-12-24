@@ -21,12 +21,24 @@ namespace app
 {
 namespace
 {
-constexpr const char* character_file = "Win32/Characters/Templates/PlayerHumanMale.cat";
-constexpr const char* character_animations = "Win32/Characters/HumanMale/Player_M_Base.kfm";
-constexpr const char* swimming_animations = "Win32/Characters/HumanMale/Human_M_Swim.kfm";
-constexpr const char* dragon_file = "Win32/Characters/Templates/Player_DragonMale.cat";
-constexpr const char* dragon_animations = "Win32/Characters/DragonMale/Player_Male_Dragon.kfm";
-constexpr const char* death_animations = "Win32/Characters/HumanMale/Human_M_Die.kfm";
+
+// the files of a hero, of both kinds
+struct Body
+{
+	const char* character;
+	// with the ending of the weapon
+	const char* base_animations;
+	std::array<const char*, 3> animations;
+	const char* dragon;
+	const char* dragon_animations;
+};
+constexpr Body male_body{"Win32/Characters/Templates/PlayerHumanMale.cat", "Win32/Characters/HumanMale/Player_M_Base_", {"Win32/Characters/HumanMale/Player_M_Base.kfm", "Win32/Characters/HumanMale/Human_M_Die.kfm", "Win32/Characters/HumanMale/Human_M_Swim.kfm"}, "Win32/Characters/Templates/Player_DragonMale.cat", "Win32/Characters/DragonMale/Player_Male_Dragon.kfm"};
+constexpr Body female_body{"Win32/Characters/Templates/PlayerHumanFemale.cat", "Win32/Characters/HumanFemale/Player_F_Base_", {"Win32/Characters/HumanFemale/Player_F_Base.kfm", "Win32/Characters/HumanFemale/Human_F_Die.kfm", "Win32/Characters/HumanFemale/Human_F_Swim.kfm"}, "Win32/Characters/Templates/Player_DragonFemale.cat", "Win32/Characters/DragonFemale/Player_Female_Dragon.kfm"};
+
+const Body& get_body(const rpg::Hero& hero)
+{
+	return hero.is_female ? female_body : male_body;
+}
 constexpr const char* player_speaker = "Player";
 // what the camera looks at, above the feet
 constexpr float eye_height = 1.55f;
@@ -108,6 +120,7 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 	if (start.direction) first_pitch = glm::radians((*start.direction)[1]);
 	begin_game();
 	if (!start.save.empty()) load_game(start.save);
+	else if (start.creates_hero) begin_creation();
 }
 
 void GameView::begin_game()
@@ -250,7 +263,8 @@ std::vector<std::string> GameView::get_player_animation_files(const std::string&
 {
 	std::string name = weapon;
 	std::ranges::transform(name, name.begin(), [](unsigned char letter) { return char(std::toupper(letter)); });
-	return {std::format("Win32/Characters/HumanMale/Player_M_Base_{}.kfm", name), character_animations, death_animations, swimming_animations};
+	const Body& body = get_body(game->get_hero(own_player));
+	return {std::format("{}{}.kfm", body.base_animations, name), body.animations[0], body.animations[1], body.animations[2]};
 }
 
 void GameView::dress_player()
@@ -259,7 +273,8 @@ void GameView::dress_player()
 	const std::string weapon = game->get_weapon_name(own_player);
 	weapon_ending = "_" + weapon;
 	const bool is_dragon = game->is_dragon();
-	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(dragon_file, {dragon_animations}, game->get_outfit(own_player, false)) : library.load(character_file, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
+	const Body& body = get_body(game->get_hero(own_player));
+	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(body.dragon, {body.dragon_animations}, game->get_outfit(own_player, false)) : library.load(body.character, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
 	const auto [renderer_model, is_new] = player_models.try_emplace(source.get());
 	if (is_new) renderer_model->second = renderer.add_model(source->model);
 	player_view.emplace(source, renderer_model->second);
@@ -409,12 +424,12 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		seconds = 0.0f;
 	}
 	if (shows_menu) menu.update();
-	else read_input(event_handler);
+	else if (!creation) read_input(event_handler);
 	play_skill_video(seconds);
 	seconds = std::min(seconds, max_seconds_per_frame);
 	dead_seconds = game->is_dead(own_player) ? dead_seconds + seconds : 0.0f;
 	if (dead_seconds > end_delay && !shows_menu) open_menu(MenuScreen::Page::End);
-	if (!shows_menu) remaining_seconds += seconds;
+	if (!shows_menu && !creation) remaining_seconds += seconds;
 	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video())
 	{
 		last_state = game->get_simulation()->get_player(own_player);
@@ -443,7 +458,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	const auto get_part = [&](glm::vec2 direction) { return speed > 0.1f ? glm::dot(glm::vec2(state.velocity), direction) / speed : 0.0f; };
 	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .is_dragon = state.is_dragon, .forwards = get_part(glm::vec2(std::sin(state.yaw), std::cos(state.yaw))), .sideways = get_part(glm::vec2(std::cos(state.yaw), -std::sin(state.yaw))), .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
 
-	const bool is_dialog_camera = place_story_camera() || (window == Window::Inventory && place_inventory_camera());
+	const bool is_dialog_camera = place_story_camera() || ((window == Window::Inventory || creation) && place_inventory_camera());
 	if (!is_dialog_camera) place_camera(seconds);
 	sounds.update(*game, is_dialog_camera ? camera.position : shown_position + glm::vec3(0.0f, 0.0f, eye_height), glm::vec3(std::cos(camera.yaw), -std::sin(camera.yaw), 0.0f));
 	scene.get_environment().seconds += seconds;
@@ -643,6 +658,7 @@ void GameView::draw_game_overlay()
 		menu_action = menu.draw(game->can_save());
 		return;
 	}
+	if (creation) return draw_creation();
 	if (game->get_trade()) return draw_trade();
 	draw_dialog();
 	draw_message();

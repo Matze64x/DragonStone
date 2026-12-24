@@ -495,9 +495,10 @@ bool GameView::place_inventory_camera()
 	// what the frame leaves open, on its stage
 	constexpr ImVec2 hole(401.0f, 500.0f);
 	const bool is_dragon = game->is_dragon();
-	const float distance = is_dragon ? 14.0f : 3.7f;
+	// the face counts while the hero is made
+	const float distance = creation ? 2.0f : is_dragon ? 14.0f : 3.7f;
 	constexpr float angle_of_view = 60.0f;
-	const float middle_height = is_dragon ? 1.9f : 0.98f;
+	const float middle_height = creation ? 1.4f : is_dragon ? 1.9f : 0.98f;
 	// as FlyCamera makes the vertical one out of it
 	const float slope = std::tan(glm::radians(angle_of_view) / 2.0f) * 0.75f;
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;

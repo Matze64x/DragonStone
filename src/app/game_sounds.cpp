@@ -16,7 +16,7 @@ constexpr float fade_seconds = 0.1f;
 constexpr const char* player_tag = "Player";
 constexpr const char* dragon_tag = "PlayerDragon";
 // what the player's character does, and other people
-constexpr std::array<const char*, 3> player_banks{"Player_General_01", "HumanMale", "Player_Dragon"};
+constexpr std::array<const char*, 4> player_banks{"Player_General_01", "HumanMale", "HumanFemale", "Player_Dragon"};
 
 // Characters, items and places are told apart by the first letter.
 SoundPlayer::Object make_object(char kind, const std::string& name)
@@ -154,7 +154,7 @@ void GameSounds::play_cues(const std::vector<CharacterView::Cue>& cues, const st
 			if (ground != ground_names.end()) events.insert(events.begin(), std::format("{}_{}", events.front(), ground->second));
 		}
 		// the player's character has the voice of the others
-		if (tag == player_tag) events.push_back(std::format("HumanMale_{}", cue.name));
+		if (tag == player_tag) events.push_back(std::format("{}_{}", is_female ? "HumanFemale" : "HumanMale", cue.name));
 		player.post(events, object);
 	}
 }
@@ -164,6 +164,7 @@ void GameSounds::update_characters(game::Game& game, CharacterScene& characters,
 	// further away, nothing can be heard
 	constexpr float max_distance = 60.0f;
 	const sim::Collision& collision = *game.get_collision();
+	is_female = game.get_hero(0).is_female;
 	play_cues(player_view.take_cues(), game.is_dragon() ? dragon_tag : player_tag, game.is_dragon() ? std::string() : game.get_weapon_sound(0), "player", player_position, collision);
 	player.set_position(make_object('c', "player"), player_position);
 	const sim::Characters& all = *game.get_simulation()->get_characters();

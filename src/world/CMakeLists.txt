@@ -13,6 +13,8 @@ add_library(world STATIC
 	episode.hpp
 	factions.cpp
 	factions.hpp
+	hero_presets.cpp
+	hero_presets.hpp
 	item_data.cpp
 	item_data.hpp
 	items.cpp

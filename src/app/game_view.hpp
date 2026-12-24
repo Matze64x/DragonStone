@@ -48,6 +48,8 @@ public:
 		std::optional<game::LevelRequest> place;
 		// goes on with this game instead of a new one; may be empty
 		std::filesystem::path save;
+		// whether the player chooses how the hero looks first
+		bool creates_hero = false;
 		std::filesystem::path video_directory;
 		bool has_sound = true;
 	};
@@ -59,7 +61,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !game->get_open_container() && !game->get_open_shrine() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container() && !game->get_open_shrine() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
@@ -97,6 +99,19 @@ private:
 	VideoPlayer video;
 	// of the skill that the mouse points at, by its name; it begins again and again
 	VideoPlayer skill_video;
+	// what the player can choose before a new game begins, and has chosen
+	struct Creation
+	{
+		// for men and women: names of meshes; the empty one is the usual one
+		std::array<std::vector<std::string>, 2> heads;
+		std::array<std::vector<std::string>, 2> hairs;
+		std::vector<world::HeroPreset> presets;
+		bool is_female = false;
+		std::size_t head = 0;
+		std::size_t hair = 0;
+		std::size_t preset = 0;
+	};
+	std::optional<Creation> creation;
 	// in the window for skills
 	bool shows_dragon_skills = false;
 	// in the inventory
@@ -251,6 +266,8 @@ private:
 	// 0 if there is none, or not yet
 	uint64_t find_icon(const std::string& name);
 	void load_icons();
+	void begin_creation();
+	void draw_creation();
 	void turn_weapons();
 	void update_effects(float seconds);
 	void open_window(Window next);

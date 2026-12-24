@@ -29,6 +29,7 @@
 #include "sim/navigation.hpp"
 #include "sim/simulation.hpp"
 #include "story/story_machine.hpp"
+#include "world/hero_presets.hpp"
 #include "world/characters.hpp"
 #include "world/episode.hpp"
 #include "world/factions.hpp"
@@ -192,6 +193,10 @@ public:
 	// leaves everything that goes on; a level is requested
 	void travel(LevelRequest place);
 	void set_hero(rpg::Hero hero);
+	// For a new game, before the first tick. The names are those of meshes, see rpg::Hero.
+	void set_hero_look(bool is_female, std::string head, std::string hair);
+	// lets the hero begin with everything that belongs to the preset
+	void begin_as(const world::HeroPreset& preset);
 	void set_hero_level(int new_level);
 	void add_to_hero(int stat_points, int skill_points, int gold);
 	void heal_hero();

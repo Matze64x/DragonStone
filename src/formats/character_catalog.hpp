@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace formats
@@ -52,8 +53,19 @@ struct CharacterCatalog
 		uint64_t sub_classes = 0;
 	};
 
+	// what can be put into a slot; some look different although they have the same shape
+	struct Mesh
+	{
+		// the name of the file with it, without directory and ending
+		std::string shape;
+		// what the names of its textures begin with
+		std::string texture;
+	};
+
 	std::vector<Prototype> prototypes;
 	std::vector<Template> templates;
+	// by their names in lower case
+	std::unordered_map<std::string, Mesh> meshes;
 
 	// ignores the case of ASCII letters; nullptr if there is none
 	const Template* find_template(std::string_view name) const;

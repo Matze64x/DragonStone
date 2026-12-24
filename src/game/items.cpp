@@ -34,6 +34,36 @@ void Game::begin_hero()
 	hero.mana = float(rpg::get_max_mana(hero));
 }
 
+void Game::set_hero_look(bool is_female, std::string head, std::string hair)
+{
+	rpg::Hero& hero = heroes.front();
+	hero.is_female = is_female;
+	hero.head = std::move(head);
+	hero.hair = std::move(hair);
+	outfit_version++;
+}
+
+void Game::begin_as(const world::HeroPreset& preset)
+{
+	// the points of the presets are those of this level
+	constexpr int first_level = 35;
+	constexpr int first_gold = 5000;
+	rpg::Hero& hero = heroes.front();
+	set_hero_level(first_level);
+	hero.stats = {.vitality = preset.vitality, .strength = preset.strength, .dexterity = preset.dexterity, .intelligence = preset.intelligence, .spirit = preset.spirit};
+	hero.stat_points = 0;
+	hero.skill_points = 0;
+	hero.gold = first_gold;
+	for (const auto& [name, skill_level] : preset.skills) rpg::set_skill_level(hero, skill_data, name, skill_level);
+	equip_hero();
+	const char* const weapon = preset.name == "ranger" ? "WeaponBow" : preset.name == "warrior" ? "WeaponSword2H" : "";
+	const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
+	const auto found = std::ranges::find_if(bag, [&](const rpg::ItemStack& stack) { const world::ItemPrototype* const item = item_data.find(stack.prototype); return item && item->sub_type == weapon; });
+	if (found != bag.end()) hero.inventory.wear(std::size_t(found - bag.begin()), item_data);
+	outfit_version++;
+	heal_hero();
+}
+
 std::string Game::get_weapon_sound(std::size_t player) const
 {
 	return rpg::get_weapon_sound(heroes.at(player).inventory, item_data);
@@ -48,7 +78,13 @@ void Game::add_item_sound(const std::string& prototype, std::string_view what, c
 model::Outfit Game::get_outfit(std::size_t player, bool holds_weapons) const
 {
 	const rpg::Inventory& inventory = heroes.at(player).inventory;
-	return is_dragon() ? rpg::get_dragon_meshes(inventory, item_data) : rpg::get_worn_meshes(inventory, item_data, holds_weapons);
+	if (is_dragon()) return rpg::get_dragon_meshes(inventory, item_data);
+	model::Outfit outfit = rpg::get_worn_meshes(inventory, item_data, holds_weapons);
+	const rpg::Hero& hero = heroes.at(player);
+	if (!hero.head.empty()) outfit.try_emplace("head", hero.head);
+	// below a helmet, there is no hair
+	if (!hero.hair.empty()) outfit.try_emplace("helmet", hero.hair);
+	return outfit;
 }
 
 std::string Game::get_title(const rpg::ItemStack& stack) const

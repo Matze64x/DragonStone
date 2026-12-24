@@ -52,6 +52,7 @@ void Game::add_to_hero(int stat_points, int skill_points, int gold)
 void Game::heal_hero()
 {
 	rpg::Hero& hero = heroes.front();
+	rpg::update_bonuses(hero, item_data);
 	hero.health = float(rpg::get_max_health(hero));
 	hero.mana = float(rpg::get_max_mana(hero));
 	hero.cooldowns.clear();

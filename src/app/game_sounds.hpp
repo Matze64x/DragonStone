@@ -58,6 +58,8 @@ private:
 	std::vector<std::string> level_banks;
 	// loaded by the story
 	std::vector<std::string> story_banks;
+	// the voice of the player's character
+	bool is_female = false;
 	// of the characters that are or were in the level
 	std::set<std::string> character_banks;
 	std::size_t known_character_count = 0;

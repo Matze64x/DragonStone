@@ -643,9 +643,10 @@ public:
 		for (const auto& [slot_name, mesh] : outfit)
 		{
 			const auto slot = std::ranges::find(prototype.slots, slot_name, &formats::CharacterCatalog::Slot::name);
-			const std::string file = find_file(files, prototype.name, mesh);
-			if (slot == prototype.slots.end() || file.empty()) continue;
-			pieces.push_back({.file = file, .bone = slot->bone});
+			Piece piece = find_piece(files, catalog, prototype.name, mesh);
+			if (slot == prototype.slots.end() || piece.file.empty()) continue;
+			piece.bone = slot->bone;
+			pieces.push_back(std::move(piece));
 			for (const formats::CharacterCatalog::Template::Part& part : character->parts)
 			{
 				if (part.slot == slot_name && !part.mesh.empty()) replaced.push_back(formats::to_lower(part.mesh));
@@ -655,14 +656,16 @@ public:
 
 	bool replaces(std::string_view mesh) const { return std::ranges::contains(replaced, formats::to_lower(get_stem(mesh))); }
 
-	void add_to(const formats::GameFiles& files, const Model& model, Builder& builder) const
+	void add_to(const formats::GameFiles& files, TextureCache& textures, Model& model, Builder& builder) const
 	{
 		for (const Piece& piece : pieces)
 		{
 			const std::optional<uint32_t> carrier = piece.bone.empty() ? std::nullopt : model.find_node(piece.bone);
 			if (!piece.bone.empty() && !carrier) continue;
 			const formats::NifFile file = read_file(files, piece.file);
+			const std::size_t first = model.meshes.size();
 			for (const uint32_t root : file.roots) builder.add(file, piece.file, root, carrier);
+			for (std::size_t i = first; i < model.meshes.size() && !piece.texture.empty(); i++) change_textures(model.meshes[i].material, piece, textures);
 		}
 	}
 
@@ -672,6 +675,9 @@ private:
 		std::string file;
 		// that carries it; empty if it moves with its own bones
 		std::string bone;
+		// If it has other textures than its shape: what the names of the usual ones and of its own begin with. Empty otherwise.
+		std::string shape;
+		std::string texture;
 	};
 
 	std::vector<Piece> pieces;
@@ -679,20 +685,43 @@ private:
 
 	static std::string find_file(const formats::GameFiles& files, const std::string& prototype, const std::string& mesh)
 	{
-		const std::string_view prefix = prototype.ends_with("Female") ? "F_" : "M_";
-		// those for dragons have it in the middle
-		constexpr std::string_view dragon_start = "DragonArmor_";
-		if (mesh.starts_with(dragon_start))
-		{
-			const std::string path = formats::to_lower(std::format("win32/characters/{}/meshes/{}{}{}.nif", prototype, dragon_start, prefix, mesh.substr(dragon_start.size())));
-			if (files.find(path)) return path;
-		}
-		for (const std::string& path : {std::format("win32/characters/{}/meshes/{}{}.nif", formats::to_lower(prototype), prefix, mesh), std::format("win32/characters/{}/meshes/{}.nif", formats::to_lower(prototype), mesh), std::format("win32/characters/attachables/{}.nif", mesh)})
+		for (const std::string& path : {std::format("win32/characters/{}/meshes/{}.nif", prototype, mesh), std::format("win32/characters/attachables/{}.nif", mesh)})
 		{
 			if (!mesh.empty() && files.find(path)) return formats::to_lower(path);
 		}
 		return {};
 	}
+
+	static Piece find_piece(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, const std::string& prototype, const std::string& mesh)
+	{
+		const std::string_view prefix = prototype.ends_with("Female") ? "F_" : "M_";
+		for (const std::string& name : {std::string(prefix) + mesh, mesh})
+		{
+			if (std::string file = find_file(files, prototype, name); !file.empty()) return {.file = std::move(file), .bone = {}, .shape = {}, .texture = {}};
+			// some have the shape of another one
+			const auto known = catalog.meshes.find(formats::to_lower(name));
+			if (known == catalog.meshes.end()) continue;
+			if (std::string file = find_file(files, prototype, known->second.shape); !file.empty()) return {.file = std::move(file), .bone = {}, .shape = known->second.shape, .texture = known->second.texture};
+		}
+		return {};
+	}
+
+	// gives a mesh with the textures of its shape its own ones
+	static void change_textures(Material& material, const Piece& piece, TextureCache& textures)
+	{
+		const std::string usual = TextureCache::to_file_name(piece.shape + "_");
+		const std::string start = usual.substr(0, usual.rfind('.'));
+		for (std::optional<Texture>* const texture : {&material.color, &material.normal, &material.specular, &material.glow})
+		{
+			if (!*texture || !(*texture)->name.starts_with(start)) continue;
+			Texture other = **texture;
+			// the ending tells which one it is
+			other.name = TextureCache::to_file_name(piece.texture + "_" + other.name.substr(start.size()));
+			other.pixels = textures.load(other.name);
+			if (other.pixels) *texture = std::move(other);
+		}
+	}
+
 };
 
 // Those that the catalog has for the weapon or profession of the character. Its own one comes first; it is empty if the animations are in the file of the character.
@@ -752,7 +781,7 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 		if (carriers.empty()) builder.add(file, name, mesh->root);
 		for (const uint32_t carrier : carriers) builder.add(file, name, mesh->root, carrier);
 	}
-	clothes.add_to(files, result.model, builder);
+	clothes.add_to(files, textures, result.model, builder);
 	append_animations(result.animations, read_animations(file));
 	return result;
 }

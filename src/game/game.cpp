@@ -186,7 +186,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	{
 		end_hiding();
 		add_effect({.name = "WaterSplash", .position = {state.position.x, state.position.y, collision->find_water_height(state.position).value_or(state.position.z)}});
-		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = "HumanMale_FallInWater", .object = "player"});
+		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = heroes.front().is_female ? "HumanFemale_FallInWater" : "HumanMale_FallInWater", .object = "player"});
 	}
 	tick_magic();
 	tick_buildings();

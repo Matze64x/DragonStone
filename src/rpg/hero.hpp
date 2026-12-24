@@ -58,6 +58,9 @@ struct Bonuses
 struct Hero
 {
 	bool is_female = false;
+	// the meshes for these; the usual ones if they are empty
+	std::string head;
+	std::string hair;
 	int level = 1;
 	int64_t experience = 0;
 	int stat_points = 0;

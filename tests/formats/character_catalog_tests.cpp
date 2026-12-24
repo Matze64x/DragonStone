@@ -21,7 +21,7 @@ void append_text_with_end(std::vector<std::byte>& data, const std::string& text)
 std::vector<std::byte> make_catalog()
 {
 	constexpr uint32_t none = 0xffffffff;
-	const std::vector<std::string> strings{"HumanMale", "torso", "handR", "Bone_Weapon_01", "M_Bandit", "Human_M_Base.kfm", "Archer.kfm"};
+	const std::vector<std::string> strings{"HumanMale", "torso", "handR", "Bone_Weapon_01", "M_Bandit", "Human_M_Base.kfm", "Archer.kfm", "hero.nif", "M_Torso_Bandit", "M_Torso_Archer"};
 	std::vector<std::byte> prototype;
 	append_numbers(prototype, {0, none, 0, 4});
 	// one level of detail, two hashes of slots, one with its name, two files with animations, two slots
@@ -51,13 +51,25 @@ std::vector<std::byte> make_catalog()
 	constexpr uint32_t sub_class = 0xb148a560;
 	const std::vector<std::byte> for_all = make_block({2, 55, 8, 0, sub_class, 1, 0});
 	const std::vector<std::byte> for_archers = make_block({1, sub_class, 0, 2});
-	return make_gamebryo_file({{"CModelPrototype", prototype}, {"CSlot", torso}, {"CSlot", hand}, {"CModelTemplate", character}, {"CPropertyGroup", for_all}, {"CKFMDescriptor", make_block({5, 4})}, {"CKFMDescriptor", make_block({6, 7})}, {"CPropertyGroup", for_archers}}, strings);
+	// the shape of one mesh with the textures of another one
+	std::vector<std::byte> mesh;
+	append_numbers(mesh, {7, 8});
+	mesh.push_back(std::byte(1));
+	append_numbers(mesh, {111, 1, 444, 9});
+	std::vector<std::byte> entry;
+	append_numbers(entry, {9, 4, 3});
+	entry.push_back(std::byte(0));
+	append_numbers(entry, {444, 4});
+	return make_gamebryo_file({{"CModelPrototype", prototype}, {"CSlot", torso}, {"CSlot", hand}, {"CModelTemplate", character}, {"CPropertyGroup", for_all}, {"CKFMDescriptor", make_block({5, 4})}, {"CKFMDescriptor", make_block({6, 7})}, {"CPropertyGroup", for_archers}, {"CMesh", mesh}, {"CMeshEntry", entry}}, strings);
 }
 } // namespace
 
 TEST_CASE("the catalog has characters, their parts and what carries them")
 {
 	const formats::CharacterCatalog catalog = formats::read_character_catalog(make_catalog());
+	REQUIRE(catalog.meshes.contains("m_torso_archer"));
+	CHECK(catalog.meshes.at("m_torso_archer").shape == "M_Torso_Bandit");
+	CHECK(catalog.meshes.at("m_torso_archer").texture == "M_Bandit");
 	REQUIRE(catalog.prototypes.size() == 1);
 	CHECK(catalog.prototypes[0].name == "HumanMale");
 	REQUIRE(catalog.prototypes[0].slots.size() == 2);

@@ -9,6 +9,7 @@ add_executable(engine
 	console.hpp
 	fly_camera.cpp
 	fly_camera.hpp
+	creation_window.cpp
 	effect_scene.cpp
 	effect_scene.hpp
 	game_sounds.cpp

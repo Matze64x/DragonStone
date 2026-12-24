@@ -381,6 +381,8 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	hero.inventory = rpg::Inventory({{.prototype = "apple"}}, {{"torso", {.prototype = "coat"}}});
 	hero.skills = {{"fireball", 3}};
 	hero.slots[7] = "fireball";
+	hero.is_female = true;
+	hero.hair = "Hero_F_Hair_A";
 	hero.cooldowns = {{"fireball", 2.5f}};
 	data.characters = {{.name = "troll", .prototype = "weak", .memory = {.health = 0.5f, .start_position = glm::vec3(1.0f)}}};
 	const std::vector<std::byte> file = game::write_save(data);
@@ -399,6 +401,8 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.lasting_effects.at(0).ending == "FireEnd");
 	CHECK(read.heroes.at(0).skills == hero.skills);
 	CHECK(read.heroes.at(0).slots[7] == "fireball");
+	CHECK(read.heroes.at(0).is_female);
+	CHECK(read.heroes.at(0).hair == "Hero_F_Hair_A");
 	CHECK(read.heroes.at(0).cooldowns == hero.cooldowns);
 	CHECK(read.characters.at(0).memory.start_position == glm::vec3(1.0f));
 	CHECK(game::write_save(read) == file);

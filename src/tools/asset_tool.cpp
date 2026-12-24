@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -27,12 +28,15 @@
 #include <utility>
 #include <vector>
 
+#include "audio/codebooks.hpp"
+#include "audio/sound_decoder.hpp"
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
 #include "formats/gamebryo_file.hpp"
 #include "formats/kfm.hpp"
 #include "formats/nif.hpp"
 #include "formats/osiris.hpp"
+#include "formats/sound_bank.hpp"
 #include "formats/spt.hpp"
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
@@ -65,6 +69,8 @@ constexpr std::string_view usage =
 	"  extract <game directory> <directory> [text]  unpack the files whose names contain <text>\n"
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
 	"  animations <game directory> <name>           list the animations of a KFM or CAT file\n"
+	"  sounds <game directory> <bank> <directory>   unpack the sounds of a bank as WAV files\n"
+	"  verify-sounds <game directory>               unpack every sound\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
 	"  verify-scripts <game directory>              load every script\n"
@@ -379,6 +385,122 @@ std::optional<std::string> read_script(const formats::GameFiles& files, const st
 	if (!entry) return std::nullopt;
 	const std::vector<std::byte> data = files.read(*entry);
 	return std::string(reinterpret_cast<const char*>(data.data()), data.size());
+}
+
+// the program of the game has the tables for its sounds
+audio::Codebooks load_codebooks(const std::filesystem::path& game_directory)
+{
+	const std::filesystem::path path = game_directory / "bin" / "Divinity2.exe";
+	std::ifstream file(path, std::ios::binary);
+	const std::vector<char> data{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+	if (!file) throw std::runtime_error(path.string() + " can't be read");
+	return audio::Codebooks(std::as_bytes(std::span(data)));
+}
+
+// writes the sounds of a bank as WAV files
+void extract_sounds(const formats::GameFiles& files, const audio::Codebooks& codebooks, std::string_view name, const std::filesystem::path& directory)
+{
+	const formats::GameFiles::Entry* const entry = files.find(name);
+	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
+	const std::vector<std::byte> data = files.read(*entry);
+	const formats::SoundBank bank = formats::read_sound_bank(data);
+	std::filesystem::create_directories(directory);
+	for (const formats::SoundBank::Sound& sound : bank.sounds)
+	{
+		audio::SoundDecoder decoder(sound.data, codebooks);
+		std::vector<int16_t> samples;
+		for (std::vector<float> part = decoder.read(); !part.empty(); part = decoder.read())
+		{
+			for (const float sample : part) samples.push_back(int16_t(std::clamp(sample, -1.0f, 1.0f) * 32767.0f));
+		}
+		std::ofstream file(directory / std::format("{}.wav", sound.id), std::ios::binary);
+		const auto write = [&](uint32_t value, int size) { file.write(reinterpret_cast<const char*>(&value), size); };
+		const uint32_t byte_size = uint32_t(samples.size() * sizeof(int16_t));
+		const uint32_t frame_size = decoder.get_channel_count() * uint32_t(sizeof(int16_t));
+		file << "RIFF";
+		write(36 + byte_size, 4);
+		file << "WAVEfmt ";
+		write(16, 4);
+		write(1, 2);
+		write(decoder.get_channel_count(), 2);
+		write(decoder.get_sample_rate(), 4);
+		write(decoder.get_sample_rate() * frame_size, 4);
+		write(frame_size, 2);
+		write(16, 2);
+		file << "data";
+		write(byte_size, 4);
+		file.write(reinterpret_cast<const char*>(samples.data()), std::streamsize(byte_size));
+		std::println("{}: {:.2f} s, {} channels, {} Hz", sound.id, decoder.get_seconds(), decoder.get_channel_count(), decoder.get_sample_rate());
+	}
+}
+
+// unpacks every sound
+std::size_t verify_sounds(const formats::GameFiles& files, const audio::Codebooks& codebooks)
+{
+	std::vector<const formats::GameFiles::Entry*> banks;
+	for (const formats::GameFiles::Entry& entry : files.get_entries())
+	{
+		if (formats::to_lower(entry.name).ends_with(".bnk")) banks.push_back(&entry);
+	}
+	std::atomic<std::size_t> next = 0;
+	std::atomic<std::size_t> sound_count = 0;
+	std::atomic<std::size_t> object_count = 0;
+	std::atomic<std::size_t> failure_count = 0;
+	std::atomic<uint64_t> second_count = 0;
+	std::mutex output;
+	const auto fail = [&](const std::string& name, const std::string& what)
+	{
+		failure_count++;
+		const std::scoped_lock lock(output);
+		std::println("{}: {}", name, what);
+	};
+	const auto work = [&]
+	{
+		for (std::size_t i = next++; i < banks.size(); i = next++)
+		{
+			try
+			{
+				const std::vector<std::byte> data = files.read(*banks[i]);
+				const formats::SoundBank bank = formats::read_sound_bank(data);
+				object_count += bank.objects.size();
+				for (const formats::SoundBank::Sound& sound : bank.sounds)
+				{
+					// a few are empty
+					if (sound.data.empty()) continue;
+					try
+					{
+						audio::SoundDecoder decoder(sound.data, codebooks);
+						std::size_t count = 0;
+						float loudest = 0.0f;
+						for (std::vector<float> part = decoder.read(); !part.empty(); part = decoder.read())
+						{
+							count += part.size() / decoder.get_channel_count();
+							for (const float sample : part) loudest = std::max(loudest, std::abs(sample));
+						}
+						sound_count++;
+						second_count += uint64_t(decoder.get_seconds());
+						const double seconds = double(count) / double(decoder.get_sample_rate());
+						if (std::abs(seconds - decoder.get_seconds()) > 0.05) fail(banks[i]->name, std::format("{} has {:.2f} of {:.2f} s", sound.id, seconds, decoder.get_seconds()));
+						// what isn't unpacked correctly is noise that is far too loud
+						if (loudest > 3.0f) fail(banks[i]->name, std::format("{} is too loud ({:.1f})", sound.id, loudest));
+					}
+					catch (const std::exception& e)
+					{
+						fail(banks[i]->name, std::format("{} ({} bytes): {}", sound.id, sound.data.size(), e.what()));
+					}
+				}
+			}
+			catch (const std::exception& e)
+			{
+				fail(banks[i]->name, e.what());
+			}
+		}
+	};
+	std::vector<std::jthread> threads;
+	for (unsigned i = 0; i < std::max(std::thread::hardware_concurrency() / 2, 1u); i++) threads.emplace_back(work);
+	threads.clear();
+	std::println("{} banks, {} sounds of {:.1f} hours, {} objects, {} failures", banks.size(), sound_count.load(), double(second_count.load()) / 3600.0, object_count.load(), failure_count.load());
+	return failure_count;
 }
 
 // what the animations of a KFM file or a character are called, how long they take and what happens in them
@@ -776,7 +898,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story") && count == 2) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -787,8 +909,9 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "animations") print_animations(files, arguments[2]);
+	else if (command == "sounds") extract_sounds(files, load_codebooks(game_directory), arguments[2], arguments[3]);
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-sounds" ? verify_sounds(files, load_codebooks(arguments[1])) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

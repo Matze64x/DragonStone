@@ -113,6 +113,15 @@ add_executable(rpg_tests
 target_link_libraries(rpg_tests PRIVATE rpg engine_options Catch2::Catch2WithMain)
 catch_discover_tests(rpg_tests)
 
+add_executable(audio_tests
+	audio/audio_tests.cpp
+	formats/byte_writer.cpp
+	formats/byte_writer.hpp
+)
+target_include_directories(audio_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(audio_tests PRIVATE audio engine_options Catch2::Catch2WithMain)
+catch_discover_tests(audio_tests)
+
 add_executable(update_tests
 	update/manifest_tests.cpp
 )

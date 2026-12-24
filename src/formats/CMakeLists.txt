@@ -28,6 +28,8 @@ add_library(formats STATIC
 	nif.hpp
 	osiris.cpp
 	osiris.hpp
+	sound_bank.cpp
+	sound_bank.hpp
 	spt.cpp
 	spt.hpp
 	text.cpp

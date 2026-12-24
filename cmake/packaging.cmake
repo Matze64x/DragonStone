@@ -36,12 +36,14 @@ install_license("Vulkan Headers (Apache 2.0)" "${VKTE_DIR}/dependencies/Vulkan_H
 install_license("Vulkan Headers (MIT)" "${VKTE_DIR}/dependencies/Vulkan_Headers/LICENSES/MIT.txt")
 install_license(GLM "${glm_SOURCE_DIR}/copying.txt")
 # they are declared in other directories, which keep their variables to themselves
-foreach (library libdeflate jolt recastnavigation lua)
+foreach (library libdeflate jolt recastnavigation lua ogg vorbis)
 	FetchContent_GetProperties(${library})
 endforeach()
 install_license(libdeflate "${libdeflate_SOURCE_DIR}/COPYING")
 install_license("Jolt Physics" "${jolt_SOURCE_DIR}/LICENSE")
 install_license("Recast Navigation" "${recastnavigation_SOURCE_DIR}/License.txt")
+install_license(Ogg "${ogg_SOURCE_DIR}/COPYING")
+install_license(Vorbis "${vorbis_SOURCE_DIR}/COPYING")
 install_license(Lua "${lua_SOURCE_DIR}/COPYRIGHT")
 
 configure_file("${CMAKE_CURRENT_LIST_DIR}/readme.txt.in" "${PROJECT_BINARY_DIR}/package/readme.txt" @ONLY NEWLINE_STYLE WIN32)

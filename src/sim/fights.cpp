@@ -239,13 +239,20 @@ CharacterId Characters::find_enemy(const Character& character) const
 	{
 		const float distance = glm::distance(*find_position(id), character.state.position);
 		// what is seen costs the most, so it comes last
-		if (distance >= nearest_distance || !can_be_target(id) || !are_enemies(own, id) || !can_see(character, id)) return;
+		if (distance >= nearest_distance || !can_be_target(id) || !are_enemies(own, id) || !can_reach(character, id) || !can_see(character, id)) return;
 		nearest = id;
 		nearest_distance = distance;
 	};
 	for (std::size_t i = 0; i < players.size(); i++) consider(CharacterId(i));
 	for (std::size_t i = 0; i < characters.size(); i++) consider(to_id(i));
 	return nearest;
+}
+
+bool Characters::can_reach(const Character& character, CharacterId enemy) const
+{
+	if (!character.source.flies || character.source.flight_weapon.can_target_ground) return true;
+	const Character* const other = find(enemy);
+	return other ? other->source.flies : is_dragon(enemy);
 }
 
 bool Characters::has_room(const Character& character, CharacterId enemy) const
@@ -260,7 +267,7 @@ bool Characters::has_room(const Character& character, CharacterId enemy) const
 
 void Characters::begin_fight(Character& character, CharacterId enemy)
 {
-	if (!character.can_attack || character.is_peaceful || character.state.is_dead || !character.is_initialized) return;
+	if (!character.can_attack || character.is_peaceful || character.state.is_dead || !character.is_initialized || !can_reach(character, enemy)) return;
 	const bool is_new = character.mood != Mood::Fighting;
 	character.enemy = enemy;
 	character.enemy_tick = tick_count;
@@ -297,7 +304,7 @@ void Characters::think(Character& character)
 		return;
 	}
 	const CharacterId own = to_id(std::size_t(&character - characters.data()));
-	const bool is_valid = can_be_target(character.enemy) && are_enemies(own, character.enemy);
+	const bool is_valid = can_be_target(character.enemy) && are_enemies(own, character.enemy) && can_reach(character, character.enemy);
 	if (is_valid && can_see(character, character.enemy)) character.enemy_tick = tick_count;
 	if (!is_valid || tick_count > character.enemy_tick + uint64_t(memory_seconds * double(ticks_per_second)))
 	{
@@ -364,6 +371,14 @@ void Characters::begin_attack(Character& character, Attack& attack, const std::s
 	attack.facts = {.seconds = usual_seconds};
 	if (!animation.empty() && character.animation_times) attack.facts = character.animation_times->at(animation);
 	if (attack.kind == Attack::Kind::Spell || attack.kind == Attack::Kind::Healing) attack.facts.blows = attack.facts.casts;
+	const world::FlightWeapon& weapon = character.source.flight_weapon;
+	if (attack.kind == Attack::Kind::Shot && weapon.count > 0)
+	{
+		const float first = attack.facts.blows.empty() ? attack.facts.seconds * 0.5f : attack.facts.blows.front();
+		attack.facts.blows.clear();
+		for (int i = 0; i < weapon.count; i++) attack.facts.blows.push_back(first + float(i) * weapon.interval);
+		attack.facts.seconds = std::max(attack.facts.seconds, attack.facts.blows.back());
+	}
 	if (attack.kind == Attack::Kind::Gesture) attack.facts.blows.clear();
 	else if (attack.facts.blows.empty()) attack.facts.blows = {attack.facts.seconds * 0.5f};
 	character.state.animation = animation;
@@ -388,7 +403,9 @@ bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
 	if (!attack.has_begun)
 	{
 		if (!target || !is_alive(attack.target) || (is_offensive && !can_be_target(attack.target))) return true;
-		const float distance = get_horizontal_distance(character.state.position, *target);
+		const float distance = get_distance(character, *target);
+		const bool has_flight_weapon = attack.kind == Attack::Kind::Shot && character.source.flight_weapon.count > 0;
+		const float range = has_flight_weapon ? character.source.flight_weapon.range : character.source.combat.range;
 		const glm::vec3 way = *target - character.state.position;
 		const auto is_facing = [&](float max_angle) { return distance < 0.1f || std::abs(get_turn(character.state.yaw, get_yaw(way))) < max_angle; };
 		if (attack.kind == Attack::Kind::Melee)
@@ -416,7 +433,7 @@ bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
 				return false;
 			}
 		}
-		else if (is_offensive && (distance > character.source.combat.range || !can_see(character, attack.target)))
+		else if (is_offensive && (distance > range || !can_see(character, attack.target)))
 		{
 			chase(character, attack.chase, *target, character.running_speed);
 			return false;
@@ -443,7 +460,10 @@ bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
 			case Attack::Kind::Melee:
 				if (can_be_target(attack.target) && get_horizontal_distance(*target, character.state.position) < character.source.radius + get_radius(attack.target) + reach + blow_margin && std::abs(target->z - character.state.position.z) < max_blow_height && std::abs(get_turn(character.state.yaw, get_yaw(*target - character.state.position))) < max_blow_angle) hit(own, attack.target, {.kind = rpg::DamageKind::Melee, .strength = attack.strength});
 				break;
-			case Attack::Kind::Shot: launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim); break;
+			case Attack::Kind::Shot:
+				if (character.source.flight_weapon.count > 0) shoot_flight_weapon(character, hands, aim, make_shot(character, attack));
+				else launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim);
+				break;
 			case Attack::Kind::Spell: launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim); break;
 			case Attack::Kind::Healing:
 				if (attack.target >= 0 && attack.target < first_character_id) reports.push_back({.kind = Report::Kind::Healing, .victim = attack.target, .attacker = own, .blow = {.damage = healed_part}});
@@ -488,6 +508,22 @@ void Characters::keep_apart(Character& character)
 		character.state.position += glm::vec3(direction * speed * seconds_per_tick, 0.0f);
 		put_on_ground(character, 0.6f, 1.2f);
 	}
+}
+
+void Characters::shoot_flight_weapon(const Character& character, glm::vec3 start, glm::vec3 aim, const Impact& impact)
+{
+	const float length = glm::length(aim);
+	if (length < 0.01f) return;
+	const world::FlightWeapon& weapon = character.source.flight_weapon;
+	const auto get_error = [&] { return (random.next_float() * 2.0f - 1.0f) * std::tan(glm::radians(std::clamp(weapon.deviation, 0.0f, 45.0f))) * 0.5f; };
+	const glm::vec3 error(get_error(), get_error(), get_error());
+	Impact fire = impact;
+	fire.kind = rpg::DamageKind::Magic;
+	fire.strength = 0.0f;
+	fire.extra_damage = weapon.damage;
+	const std::size_t count = projectiles.size();
+	shoot_from(to_id(std::size_t(&character - characters.data())), start, aim / length + error, std::max(weapon.speed, 1.0f), fire, 0.0f);
+	if (projectiles.size() > count) projectiles.back().end_tick = get_tick_in(double(weapon.seconds));
 }
 
 Impact Characters::make_shot(const Character& character, const Attack& attack)

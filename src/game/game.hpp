@@ -426,6 +426,8 @@ private:
 	std::unique_ptr<sim::Simulation> simulation;
 
 	std::optional<LevelRequest> level_request;
+	// in the next level, where one is human otherwise
+	bool arrives_as_dragon = false;
 	std::unique_ptr<DialogPlayer> dialog;
 	std::vector<std::unique_ptr<DialogPlayer>> remarks;
 	// speakers of the dialog that are held
@@ -561,6 +563,7 @@ private:
 	void call_character_set_script(Values parameters);
 	void call_character_set_on_stage(Values parameters);
 	void call_character_teleport(Values parameters);
+	void call_teleport_and_change_form(Values parameters);
 	void call_character_walk_to_trigger(Values parameters);
 	void call_character_run_to_trigger(Values parameters);
 	void call_character_move_to_and_talk(Values parameters);

@@ -64,7 +64,7 @@ void Game::add_story_calls()
 		{"CharacterSetScript", &Game::call_character_set_script},
 		{"CharacterSetOnStage", &Game::call_character_set_on_stage},
 		{"CharacterTeleport", &Game::call_character_teleport},
-		{"EngineChangeRegionAndMorph", &Game::call_character_teleport},
+		{"EngineChangeRegionAndMorph", &Game::call_teleport_and_change_form},
 		{"CharacterMoveToTrigger", &Game::call_character_walk_to_trigger},
 		{"CharacterRunToTrigger", &Game::call_character_run_to_trigger},
 		{"CharacterMoveToAndTalk", &Game::call_character_move_to_and_talk},
@@ -280,9 +280,15 @@ void Game::call_character_set_on_stage(Values parameters)
 
 void Game::call_character_teleport(Values parameters)
 {
-	// the other function that uses this is only for the player
-	const std::string name = get_text(parameters, 0) == engine_object ? player_name : get_name(parameters, 0);
-	move_character(name, get_name(parameters, 1));
+	move_character(get_name(parameters, 0), get_name(parameters, 1));
+}
+
+void Game::call_teleport_and_change_form(Values parameters)
+{
+	const bool becomes_dragon = !is_dragon();
+	move_character(player_name, get_name(parameters, 1));
+	if (level_request) arrives_as_dragon = becomes_dragon;
+	else change_form();
 }
 
 void Game::call_character_walk_to_trigger(Values parameters)

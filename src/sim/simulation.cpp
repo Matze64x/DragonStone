@@ -206,7 +206,7 @@ void Simulation::kill_player(std::size_t index)
 	if (player.state.is_dead) return;
 	player.attack.reset();
 	player.state.is_dead = true;
-	player.state.animation = "die_melee_01";
+	player.state.animation = player.state.is_dragon ? "Die_Dragon_01" : "die_melee_01";
 	player.state.animation_tick = tick_count;
 }
 

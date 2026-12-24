@@ -141,6 +141,7 @@ void Game::enter(const world::Level& new_level)
 	const world::LevelName name = world::split_level(level_name);
 	wants_autosave = wants_autosave || is_new;
 	if (is_new) raise("EngineRegionLoaded", {std::string(engine_object), name.region, name.part});
+	if (std::exchange(arrives_as_dragon, false)) change_form();
 }
 
 void Game::tick(std::span<const PlayerInput> inputs)
@@ -575,6 +576,7 @@ std::optional<Target> Game::find_target(std::size_t player) const
 {
 	if (!simulation || dialog || cutscene || camera_shot || is_dead(player)) return std::nullopt;
 	const sim::PlayerState& state = simulation->get_player(player);
+	if (state.is_dragon) return std::nullopt;
 	const glm::vec3 position = state.position;
 	const glm::vec2 view(std::sin(state.yaw), std::cos(state.yaw));
 	std::optional<Target> nearest;
@@ -614,7 +616,7 @@ std::optional<Target> Game::find_target(std::size_t player) const
 void Game::interact(std::size_t player)
 {
 	const std::optional<Target> target = find_target(player);
-	if (!target || is_dragon()) return;
+	if (!target) return;
 	if (target->kind == Target::Kind::Character && simulation->get_characters()->get_state(target->index).is_dead) loot(target->index);
 	else if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
 	else use_item(level->items[target->index]);

@@ -1,5 +1,6 @@
 #include "world/characters.hpp"
 
+#include <algorithm>
 #include <format>
 #include <optional>
 #include <unordered_map>
@@ -31,6 +32,7 @@ struct Prototype
 	float running_speed = 6.0f;
 	float sight = 30.0f;
 	bool flies = false;
+	FlightWeapon flight_weapon;
 	CombatValues combat;
 	std::string sound_tag;
 	std::vector<std::string> sound_banks;
@@ -69,6 +71,29 @@ CombatValues read_combat_values(const formats::XmlElement& source)
 	return values;
 }
 
+FlightWeapon read_flight_weapon(const formats::XmlElement& source)
+{
+	FlightWeapon weapon;
+	const std::optional<formats::XmlElement> parameters = source.find_child("SpecialParameters");
+	if (!parameters) return weapon;
+	for (const formats::XmlElement parameter : parameters->get_children())
+	{
+		const std::string_view name = get_attribute(parameter, "Name");
+		const float value = parse_float(get_attribute(parameter, "Value"));
+		if (name == "NumberOfFireBalls") weapon.count = std::clamp(int(value), 0, 20);
+		else if (name == "FireBallShootingFrequency") weapon.interval = std::max(value, 0.01f);
+		else if (name == "ShootRange") weapon.range = value;
+		else if (name == "FireBallSpeed") weapon.speed = value;
+		else if (name == "FireBallLifeTime") weapon.seconds = value;
+		else if (name == "FireBallMagicDamage") weapon.damage += value;
+		else if (name == "FireBallRangedDamage") weapon.damage += value;
+		else if (name == "FireBallDirectionDeviation") weapon.deviation = value;
+		else if (name == "CullingRange") weapon.max_distance = value;
+		else if (name == "CanTargetGround") weapon.can_target_ground = value != 0.0f;
+	}
+	return weapon;
+}
+
 std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFiles& files, Episode episode)
 {
 	std::unordered_map<std::string, Prototype> prototypes;
@@ -79,6 +104,7 @@ std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFi
 	{
 		Prototype prototype{.visual = std::string(get_text(source, "VisualUUID")), .script = std::string(get_text(source, "DefaultScript")), .faction = std::string(get_text(source, "FactionName")), .physics = std::string(get_text(source, "PhysicsPrototypeName")), .inventory = formats::to_lower(get_text(source, "InventoryPrototype"))};
 		prototype.flies = get_text(source, "IsFlying") == "1";
+		if (prototype.flies) prototype.flight_weapon = read_flight_weapon(source);
 		prototype.combat = read_combat_values(source);
 		prototype.sound_tag = get_text(source, "SoundTag");
 		const auto get_name = [&](std::string_view name) { return std::string(get_text(source, name)); };
@@ -204,6 +230,8 @@ private:
 		character.running_speed = prototype.running_speed;
 		character.sight = prototype.sight;
 		character.flies = prototype.flies;
+		character.flight_weapon = prototype.flight_weapon;
+		if (prototype.flies) character.max_distance = prototype.flight_weapon.max_distance;
 		const auto size = sizes.find(prototype.physics);
 		if (size == sizes.end()) return;
 		character.radius = size->second.radius;

@@ -557,6 +557,19 @@ private:
 	void reel(Character& character);
 	// one tick towards a place
 	void step(Character& character, glm::vec3 destination, float speed);
+	// how far it still has to go; only who flies cares about the height
+	static float get_distance(const Character& character, glm::vec3 destination);
+	// The way around what stands in the way of somebody who flies, as long as the given one.
+	glm::vec3 find_free_way(const Character& character, glm::vec3 way, float speed) const;
+	// how far somebody who flies gets in a direction of length 1
+	float find_free_distance(const Character& character, glm::vec3 direction, float max_distance) const;
+	// Those who fly go to one of several places at random, the first one that nothing is in front of.
+	ScriptHost::Result begin_flight(const std::function<glm::vec3()>& choose_place, double seconds, bool runs);
+	// what is dead doesn't stay in the air
+	void fall(Character& character) const;
+	// whether it can do something against this enemy at all
+	bool can_reach(const Character& character, CharacterId enemy) const;
+	void shoot_flight_weapon(const Character& character, glm::vec3 start, glm::vec3 aim, const Impact& impact);
 	void put_on_ground(Character& character, float max_height, float max_depth) const;
 };
 } // namespace sim

@@ -565,6 +565,10 @@ void GameView::place_camera(float seconds)
 	const float free_distance = game->get_collision()->cast_sphere(eye, camera_radius, backwards, distance).value_or(distance);
 	camera_distance = std::min(free_distance, camera_distance + (is_dragon ? return_speed * 3.0f : return_speed) * seconds);
 	camera.position = eye + backwards * camera_distance;
+	// it stays above the water, which can't be seen from below
+	constexpr float water_margin = 0.25f;
+	const std::optional<float> surface = game->get_collision()->find_water_height(camera.position - glm::vec3(0.0f, 0.0f, water_margin));
+	if (surface && *surface < eye.z) camera.position.z = std::max(camera.position.z, *surface + water_margin);
 }
 
 render::View GameView::get_view(vk::Extent2D resolution) const

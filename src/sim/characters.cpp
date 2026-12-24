@@ -236,6 +236,7 @@ void Characters::tick(uint64_t new_tick_count, std::span<const PlayerBody> new_p
 	{
 		Character& character = characters[i];
 		character.state.speed = 0.0f;
+		if (character.state.is_dead) fall(character);
 		// whoever has an order does it, even if nobody sees it
 		character.state.is_awake = character.state.is_on_stage && !character.state.is_dead && (character.order || character.is_held || should_be_awake(character));
 		if (!character.state.is_awake) continue;
@@ -360,14 +361,14 @@ bool Characters::act(Character& character, Walk& walk)
 {
 	const float speed = walk.runs ? character.running_speed : character.source.walking_speed;
 	// a step may not go past a corner
-	const float corner_distance = std::max(speed * seconds_per_tick, 0.05f);
+	const float corner_distance = std::max(speed * seconds_per_tick, character.source.flies ? character.source.radius : 0.05f);
 	const glm::vec3 last = walk.destinations.back();
-	if (get_horizontal_distance(character.state.position, last) <= walk.tolerance && std::abs(character.state.position.z - last.z) < character.source.height && walk.next_destination + 1 >= walk.destinations.size()) return true;
+	if (get_distance(character, last) <= walk.tolerance && std::abs(character.state.position.z - last.z) < character.source.height && walk.next_destination + 1 >= walk.destinations.size()) return true;
 	while (true)
 	{
 		if (walk.next_corner < walk.corners.size())
 		{
-			if (get_horizontal_distance(character.state.position, walk.corners[walk.next_corner]) > corner_distance) break;
+			if (get_distance(character, walk.corners[walk.next_corner]) > corner_distance) break;
 			walk.next_corner++;
 			continue;
 		}
@@ -416,14 +417,15 @@ void Characters::chase(Character& character, Chase& chase, glm::vec3 target, flo
 		chase.next_corner = 0;
 		chase.next_search_tick = get_tick_in(search_interval);
 	}
-	while (chase.next_corner < chase.corners.size() && get_horizontal_distance(character.state.position, chase.corners[chase.next_corner]) <= std::max(speed * seconds_per_tick, 0.05f)) chase.next_corner++;
+	while (chase.next_corner < chase.corners.size() && get_distance(character, chase.corners[chase.next_corner]) <= std::max(speed * seconds_per_tick, 0.05f)) chase.next_corner++;
 	if (chase.next_corner < chase.corners.size()) step(character, chase.corners[chase.next_corner], speed);
 }
 
 void Characters::step(Character& character, glm::vec3 destination, float speed)
 {
 	CharacterState& state = character.state;
-	const glm::vec3 way = destination - state.position;
+	const glm::vec3 straight = destination - state.position;
+	const glm::vec3 way = character.source.flies ? find_free_way(character, straight, speed) : straight;
 	const float distance = glm::length(glm::vec2(way));
 	const float max_turn = turn_speed * seconds_per_tick;
 	if (distance > 1.0e-4f) state.yaw = std::remainder(state.yaw + std::clamp(get_turn(state.yaw, get_yaw(way)), -max_turn, max_turn), 2.0f * std::numbers::pi_v<float>);
@@ -440,6 +442,80 @@ void Characters::step(Character& character, glm::vec3 destination, float speed)
 	// the height changes in step with the way, and then the ground tells exactly
 	state.position += glm::vec3(glm::vec2(way) / distance * length, way.z * length / distance);
 	put_on_ground(character, 0.6f, 1.2f);
+}
+
+float Characters::get_distance(const Character& character, glm::vec3 destination)
+{
+	return character.source.flies ? glm::distance(character.state.position, destination) : get_horizontal_distance(character.state.position, destination);
+}
+
+float Characters::find_free_distance(const Character& character, glm::vec3 direction, float max_distance) const
+{
+	const float radius = std::clamp(character.source.radius, 0.3f, 2.0f);
+	const glm::vec3 middle = character.state.position + glm::vec3(0.0f, 0.0f, std::max(character.source.height * 0.5f, radius));
+	return collision.cast_sphere(middle, radius, direction, max_distance).value_or(max_distance);
+}
+
+glm::vec3 Characters::find_free_way(const Character& character, glm::vec3 way, float speed) const
+{
+	const float length = glm::length(way);
+	// it looks a second ahead, but not behind its destination
+	const float needed = std::min(length - character.source.radius, std::max(speed, 2.0f));
+	if (needed <= 0.0f) return way;
+	const glm::vec3 direction = way / length;
+	float best_distance = find_free_distance(character, direction, needed);
+	if (best_distance >= needed) return way;
+	glm::vec3 best = direction;
+	const glm::vec3 side = std::abs(direction.z) < 0.99f ? glm::normalize(glm::cross(direction, glm::vec3(0.0f, 0.0f, 1.0f))) : glm::vec3(1.0f, 0.0f, 0.0f);
+	const glm::vec3 above = glm::cross(side, direction);
+	for (const float angle : {0.8f, 1.6f, 2.4f})
+	{
+		for (const glm::vec3 turned : {above, side, -side, -above})
+		{
+			const glm::vec3 candidate = glm::normalize(direction * std::cos(angle) + turned * std::sin(angle));
+			const float distance = find_free_distance(character, candidate, needed);
+			if (distance >= needed) return candidate * length;
+			if (distance <= best_distance) continue;
+			best = candidate;
+			best_distance = distance;
+		}
+	}
+	// some begin within something, and have to get out of it
+	constexpr float min_distance = 0.05f;
+	return best_distance > min_distance ? best * length : way;
+}
+
+ScriptHost::Result Characters::begin_flight(const std::function<glm::vec3()>& choose_place, double seconds, bool runs)
+{
+	const Character& character = get_current();
+	// whoever stands on the ground doesn't know how
+	if (!character.source.flies || character.source.is_fixed) return begin({.task = Wait(), .end_tick = tick_count + 1});
+	constexpr int max_attempts = 6;
+	glm::vec3 best = character.state.position;
+	float best_part = 0.0f;
+	for (int i = 0; i < max_attempts && best_part < 1.0f; i++)
+	{
+		const glm::vec3 way = choose_place() - character.state.position;
+		const float length = glm::length(way);
+		if (length < 1.0f) continue;
+		const float distance = find_free_distance(character, way / length, length);
+		if (distance / length <= best_part) continue;
+		best_part = distance / length;
+		best = character.state.position + way * best_part;
+	}
+	return begin_walk({best}, std::max(character.source.radius, close_enough), seconds, runs);
+}
+
+void Characters::fall(Character& character) const
+{
+	constexpr float falling_speed = 18.0f;
+	if (!character.source.flies || character.source.is_fixed || !character.state.is_on_stage) return;
+	constexpr float margin = 0.5f;
+	constexpr float length = falling_speed * seconds_per_tick;
+	glm::vec3& position = character.state.position;
+	if (position.z < collision.get_lowest_height()) return;
+	const std::optional<float> ground = collision.cast_ray(position + glm::vec3(0.0f, 0.0f, margin), glm::vec3(0.0f, 0.0f, -1.0f), margin + length);
+	position.z -= ground ? *ground - margin : length;
 }
 
 void Characters::put_on_ground(Character& character, float max_height, float max_depth) const
@@ -585,7 +661,7 @@ void Characters::add_functions()
 	});
 	// what isn't there yet; the scripts rely on that it takes time
 	const auto pause = [this](Arguments) { return begin({.task = Wait(), .end_tick = tick_count + 1}); };
-	for (const char* const name : {"Hide", "Defend", "FlyToNewSpotInSafeZone", "FlyAwayInRandomDirection", "PostHandled"}) add(name, pause);
+	for (const char* const name : {"Hide", "Defend", "PostHandled"}) add(name, pause);
 	for (const char* const name : {"SetCombatMode", "RegisterPostHandler", "SetSassanTriggerIndex"}) add(name, [](Arguments) { return ScriptHost::Result(); });
 	// whatever comes after that in the function isn't run anymore
 	add("EventHandled", [this](Arguments)
@@ -703,6 +779,37 @@ void Characters::add_movement_functions()
 		const std::optional<glm::vec3> ground = navigation.find_ground(wish, distance * 0.5f + 0.5f);
 		// at the usual speed, that is more than enough
 		return begin_walk({ground.value_or(state.position)}, close_enough, double(distance) * 2.0 + 1.0, false);
+	});
+	add("FlyAwayInRandomDirection", [this](Arguments arguments)
+	{
+		const float distance = float(std::clamp(get_number(arguments, 0), 0.0, 500.0));
+		return begin_flight([&]
+		{
+			constexpr float max_slope = 0.3f;
+			const float angle = random.next_float() * 2.0f * std::numbers::pi_v<float>;
+			const float slope = (random.next_float() * 2.0f - 1.0f) * max_slope;
+			return get_current().state.position + glm::vec3(std::sin(angle), std::cos(angle), slope) * distance;
+		}, get_number(arguments, 1), false);
+	});
+	// to another place that is neither too near nor too far away from somebody
+	add("FlyToNewSpotInSafeZone", [this](Arguments arguments)
+	{
+		const std::optional<glm::vec3> center = find_position(get_id(arguments, 0));
+		if (!center) return rest();
+		const float min_distance = float(std::clamp(get_number(arguments, 1), 0.0, 1000.0));
+		const float max_distance = std::max(float(std::clamp(get_number(arguments, 2), 0.0, 1000.0)), min_distance);
+		return begin_flight([&]
+		{
+			constexpr float max_turn = 1.2f;
+			constexpr float min_slope = -0.1f;
+			constexpr float max_slope = 0.5f;
+			// not further than needed
+			constexpr float usual_part = 0.3f;
+			const float angle = get_yaw(get_current().state.position - *center) + (random.next_float() * 2.0f - 1.0f) * max_turn;
+			const float slope = min_slope + random.next_float() * (max_slope - min_slope);
+			const float distance = min_distance + (max_distance - min_distance) * random.next_float() * usual_part;
+			return *center + glm::normalize(glm::vec3(std::sin(angle), std::cos(angle), slope)) * distance;
+		}, get_number(arguments, 3), true);
 	});
 	add("Flee", [this](Arguments arguments)
 	{

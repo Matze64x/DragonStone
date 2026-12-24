@@ -583,3 +583,65 @@ TEST_CASE("the charmed fight for the players for a while")
 	CHECK_FALSE(world.characters->serves_players(second));
 	CHECK(world.characters->are_enemies(second, 0));
 }
+
+namespace
+{
+constexpr const char* flying = R"(
+local function BehaveCombatPrimary(OwnerId)
+	while 1 do
+		local Enemy = Script.GiveEnemy()
+		if (Enemy ~= -1) then Script.RangedAttack(Enemy, 6.0) end
+		Script.Wait(0.2)
+	end
+end
+)";
+
+void add_flyer(TestWorld& world, glm::vec3 position, bool can_target_ground)
+{
+	add_enemy(world, "Wyvern", position, flying);
+	world::Character& character = world.setup.characters.back();
+	character.flies = true;
+	character.sight = 100.0f;
+	character.flight_weapon = {.count = 3, .damage = 7.0f, .can_target_ground = can_target_ground};
+}
+} // namespace
+
+TEST_CASE("who flies shoots from far away, but not always at the ground")
+{
+	for (const bool can_target_ground : {true, false})
+	{
+		TestWorld world;
+		add_flyer(world, {0.0f, 30.0f, 20.0f}, can_target_ground);
+		world.run(5.0f);
+		const std::vector<sim::Characters::Report> reports = world.characters->take_reports();
+		CHECK((sum_damage(reports, 0) >= 7.0f) == can_target_ground);
+	}
+}
+
+TEST_CASE("who flies goes around what is in the way, and over it")
+{
+	TestLevel level;
+	level.add_box({30.0f, 1.0f, 12.0f}, {0.0f, 15.0f, 0.0f});
+	TestWorld world(level);
+	world.add("Wyvern", {0.0f, 0.0f, 4.0f}, "Script.RunToPosition(0, 30, 4, 60.0)");
+	world.setup.characters.back().flies = true;
+	bool was_inside = false;
+	for (int i = 0; i < 200; i++)
+	{
+		world.run(0.1f);
+		const glm::vec3 position = world.get(0).position;
+		was_inside = was_inside || (std::abs(position.y - 15.0f) < 0.4f && position.z < 11.0f && std::abs(position.x) < 14.5f);
+	}
+	CHECK_FALSE(was_inside);
+	CHECK(glm::distance(world.get(0).position, glm::vec3(0.0f, 30.0f, 4.0f)) < 1.0f);
+}
+
+TEST_CASE("what flew falls down when it is dead")
+{
+	TestWorld world;
+	add_flyer(world, {0.0f, 30.0f, 20.0f}, false);
+	world.run(0.5f);
+	world.characters->kill(0, 0);
+	world.run(3.0f);
+	CHECK(world.get(0).position.z < 0.2f);
+}

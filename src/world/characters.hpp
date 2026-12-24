@@ -50,6 +50,27 @@ struct CombatValues
 	std::string treasure;
 };
 
+// what those that fly shoot with; the others have weapons
+struct FlightWeapon
+{
+	// how many one after the other; without any, it shoots like the others
+	int count = 0;
+	// between them, in seconds
+	float interval = 0.15f;
+	// in meters
+	float range = 60.0f;
+	// in meters per second
+	float speed = 60.0f;
+	float seconds = 3.0f;
+	float damage = 0.0f;
+	// how far they miss at most, in degrees
+	float deviation = 0.0f;
+	// the others leave those alone who don't fly
+	bool can_target_ground = true;
+	// how far away it can still be seen, in meters
+	float max_distance = 400.0f;
+};
+
 // Somebody in a level: people, animals and monsters.
 struct Character
 {
@@ -106,6 +127,7 @@ struct Character
 	float radius = 0.4f;
 	float height = 1.8f;
 	bool flies = false;
+	FlightWeapon flight_weapon;
 	// it stays where it is, even in the air
 	bool is_fixed = false;
 	// it can't be seen from further away

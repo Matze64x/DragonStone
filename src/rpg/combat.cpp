@@ -66,6 +66,7 @@ Fighter make_fighter(const Hero& hero, const world::ItemData& data, const world:
 	fighter.magic_damage = increase(fighter.magic_damage, 0.0f, get("destruction", 1));
 	fighter.critical_chance += get("death blow", 1);
 	fighter.evasion = get("evade", 1);
+	fighter.stealth = get("ranger stealth", 1);
 	for (const ActiveEffect& effect : hero.effects)
 	{
 		if (effect.type == "melee damage") fighter.melee_damage = increase(fighter.melee_damage, 0.0f, effect.value);

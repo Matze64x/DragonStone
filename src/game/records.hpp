@@ -115,6 +115,13 @@ struct LastingEffect
 	std::string ending;
 };
 
+// a creature that a player has called
+struct Summon
+{
+	std::string name;
+	uint64_t end_tick = 0;
+};
+
 // the story wants to know when a character comes into an area
 struct Registration
 {
@@ -152,6 +159,7 @@ struct SaveData
 	std::optional<std::set<std::string>> known_markers;
 	std::vector<LastingEffect> lasting_effects;
 	std::set<std::string> closed_shrines;
+	std::vector<Summon> summons;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

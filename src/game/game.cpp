@@ -118,6 +118,9 @@ void Game::enter(const world::Level& new_level)
 	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw);
 	armed_version.reset();
 	created_characters.clear();
+	transformations.clear();
+	// they stay behind
+	if (!is_return) summons.clear();
 	// what the story did to them while nobody was here
 	std::vector<std::string> names;
 	for (const auto& [name, record] : character_records) names.push_back(name);
@@ -171,9 +174,11 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	if (input.skill) wanted_skill = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};
 	if (is_watching || (wanted_skill && tick_count > wanted_skill->end_tick)) wanted_skill.reset();
 	if (wanted_skill && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
+	tick_jump_attack(is_watching ? PlayerInput() : input);
 	simulation->tick();
 	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
 	handle_reports();
+	tick_magic();
 	tick_dialogs();
 	tick_timers();
 	tick_areas();
@@ -297,6 +302,14 @@ void Game::handle_reports()
 			case sim::Characters::Report::Kind::Event: set_event(formats::to_lower(report.text), report.value); break;
 			case sim::Characters::Report::Kind::Blow: handle_blow(report); break;
 			case sim::Characters::Report::Kind::Death: handle_death(report); break;
+			case sim::Characters::Report::Kind::Healing:
+			{
+				// others heal a part of all health
+				rpg::Hero& hero = heroes.front();
+				if (!is_dead(0)) hero.health = std::min(hero.health + float(rpg::get_max_health(hero)) * report.blow.damage, float(rpg::get_max_health(hero)));
+				add_player_effect("Healing_Impact");
+				break;
+			}
 		}
 	}
 	for (sim::Effect& effect : characters.take_effects())

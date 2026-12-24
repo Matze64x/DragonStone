@@ -17,12 +17,13 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 5;
+constexpr uint32_t format_version = 6;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
 constexpr uint32_t effect_version = 4;
 constexpr uint32_t shrine_version = 5;
+constexpr uint32_t summon_version = 6;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -312,6 +313,12 @@ void transfer(Archive& archive, rpg::Hero& value)
 }
 
 template<class Archive>
+void transfer(Archive& archive, Summon& value)
+{
+	transfer_all(archive, value.name, value.end_tick);
+}
+
+template<class Archive>
 void transfer(Archive& archive, LastingEffect& value)
 {
 	transfer_enum(archive, value.effect.carrier, Effect::Carrier::Trigger);
@@ -333,6 +340,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= marker_version) transfer(archive, value.known_markers);
 	if (archive.version >= effect_version) transfer(archive, value.lasting_effects);
 	if (archive.version >= shrine_version) transfer(archive, value.closed_shrines);
+	if (archive.version >= summon_version) transfer(archive, value.summons);
 }
 
 // FNV-1a; against damage, not against cheating

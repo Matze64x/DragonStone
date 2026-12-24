@@ -26,23 +26,23 @@ bool needs_bow(std::string_view name)
 
 bool needs_blade(std::string_view name)
 {
-	constexpr std::array<std::string_view, 4> skills{"whirlwind", "rush attack", "fatality", "thousand strikes"};
+	constexpr std::array<std::string_view, 5> skills{"jump attack", "whirlwind", "rush attack", "fatality", "thousand strikes"};
 	return std::ranges::contains(skills, name);
 }
 
 // the effect at the beginning; empty for those that have none
 const char* get_cast_look(std::string_view name)
 {
-	constexpr std::array<std::pair<std::string_view, const char*>, 21> looks{{{"fireball", "FireBall_Cast"}, {"magic missile", "MagicMissile_Cast"}, {"magic blast", "MagicBlast_Cast"}, {"healing", "Healing_Cast"}, {"life tap", "LifeTap_Cast"}, {"fear", "Fear_Cast"}, {"curse", "Curse_Cast"}, {"firewall", "FireBall_Cast"}, {"battle rage", "BattleRage_Cast"},
+	constexpr std::array<std::pair<std::string_view, const char*>, 28> looks{{{"fireball", "FireBall_Cast"}, {"magic missile", "MagicMissile_Cast"}, {"magic blast", "MagicBlast_Cast"}, {"healing", "Healing_Cast"}, {"life tap", "LifeTap_Cast"}, {"fear", "Fear_Cast"}, {"curse", "Curse_Cast"}, {"firewall", "FireBall_Cast"}, {"battle rage", "BattleRage_Cast"},
 		{"defensive posture", "DefensivePosture_Cast"}, {"way of the battle mage", "WayOfTheBattleMage_Cast"}, {"way of the wise wizard", "WayOfTheWiseWizard_Cast"}, {"way of the ranger", "WayOfTheRanger_Cast"}, {"explosive arrows", "Arrow_Explosive_Cast"}, {"poison arrows", "Arrow_Poison_Cast"}, {"stun arrows", "Arrow_Stun_Cast"}, {"splitting arrows", "Arrow_Split_Cast"},
-		{"ranger surprise", "RangerSurprise_Cast"}, {"whirlwind", "Whirlwind"}, {"rush attack", "RushAttack"}, {"thousand strikes", "ThousandStrikes_Cast"}}};
+		{"ranger surprise", "RangerSurprise_Cast"}, {"whirlwind", "Whirlwind"}, {"rush attack", "RushAttack"}, {"thousand strikes", "ThousandStrikes_Cast"}, {"blind", "Blind_Cast"}, {"charm", "Charm_Cast"}, {"polymorph", "Polymorph_Cast"}, {"hide in shadows", "Invisibility_Impact"}, {"summon demon", "Summon_Hand_A"}, {"summon ghost", "Summon_Hand_B"}, {"summon undead", "Summon_Hand_C"}}};
 	const auto look = std::ranges::find(looks, name, &std::pair<std::string_view, const char*>::first);
 	return look == looks.end() ? "" : look->second;
 }
 
 const char* get_animation(std::string_view name)
 {
-	constexpr std::array<std::pair<std::string_view, const char*>, 7> animations{{{"whirlwind", "skill_whirlwind"}, {"rush attack", "skill_rush"}, {"fatality", "skill_fatality"}, {"thousand strikes", "skill_kstrikes"}, {"fireball", "skill_cast_target"}, {"magic missile", "skill_cast_target"}, {"magic blast", "skill_cast_target"}}};
+	constexpr std::array<std::pair<std::string_view, const char*>, 13> animations{{{"whirlwind", "skill_whirlwind"}, {"rush attack", "skill_rush"}, {"fatality", "skill_fatality"}, {"thousand strikes", "skill_kstrikes"}, {"fireball", "skill_cast_target"}, {"magic missile", "skill_cast_target"}, {"magic blast", "skill_cast_target"}, {"blind", "skill_cast_target"}, {"charm", "skill_cast_target"}, {"polymorph", "skill_cast_target"}, {"summon demon", "skill_summon"}, {"summon ghost", "skill_summon"}, {"summon undead", "skill_summon"}}};
 	const auto animation = std::ranges::find(animations, name, &std::pair<std::string_view, const char*>::first);
 	if (animation != animations.end()) return animation->second;
 	return needs_bow(name) && name != "way of the ranger" ? "ranged_0" : "skill_cast_self";
@@ -84,6 +84,7 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 	}
 	if (!simulation->begin_cast(0, get_animation(name), rush_distance)) return false;
 	rpg::use(hero, skill_data, name);
+	end_hiding();
 	// such as "Skill_MagicMissile_Cast"
 	std::string sound = "Skill_" + name;
 	std::erase(sound, ' ');
@@ -126,6 +127,7 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 	if (needs_blade(name))
 	{
 		if (name == "whirlwind") characters.strike(player, blade_reach + 0.7f, Impact{.extra_damage = get(1), .knockdown_chance = get(2)}, true);
+		else if (name == "jump attack") characters.strike(player, blade_reach + 0.4f, Impact{.extra_damage = get(1), .knockdown_chance = get(2)}, true);
 		else if (name == "rush attack") characters.strike(player, blade_reach, Impact{.strength = get(1), .condition = Condition{.kind = Condition::Kind::Stunned, .seconds = 3.0f, .chance = get(2), .look = "Stunned"}});
 		else if (name == "fatality") characters.strike(player, blade_reach, Impact{.deadly_part = number == 0 ? get(1) / 100.0f : 0.0f});
 		else characters.strike(player, blade_reach, Impact{.strength = get(2) / 2.0f, .knockdown_chance = get(1)});
@@ -135,7 +137,15 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 	if (number > 0) return;
 	constexpr std::array<std::pair<std::string_view, const char*>, 7> looks{{{"healing", "Healing_Impact"}, {"battle rage", "BattleRage"}, {"defensive posture", "DefensivePosture"}, {"way of the battle mage", "WayOfTheBattleMage"}, {"way of the wise wizard", "WayOfTheWiseWizard"}, {"way of the ranger", "WayOfTheRanger"}, {"firewall", "Firewall_Expanding"}}};
 	if (const auto look = std::ranges::find(looks, std::string_view(name), &std::pair<std::string_view, const char*>::first); look != looks.end()) add_player_effect(look->second);
-	if (name == "fireball")
+	constexpr std::string_view summon_start = "summon ";
+	if (name.starts_with(summon_start))
+	{
+		// the second parameter is the level of the creature, the third one its time
+		begin_summoning(name.substr(summon_start.size()), int(get(2)), get(3));
+	}
+	else if (name == "blind" || name == "charm" || name == "polymorph") cast_at_enemy(name, *learned);
+	else if (name == "hide in shadows") add_effect(hiding_effect.data(), get(1), get(2));
+	else if (name == "fireball")
 	{
 		const Condition fire{.kind = Condition::Kind::Burning, .seconds = 5.0f, .value = std::max(get(11), 1.0f), .chance = get(10), .look = "Burning"};
 		characters.shoot(player, find_way(spell_angle), Impact{.kind = DamageKind::Magic, .extra_damage = get(3), .condition = confusion ? confusion : std::optional(fire), .flight_look = learned->required_level < 15 ? "FireBall_Travel_Low" : "FireBall_Travel_Medium", .end_look = "FireBall_Impact"}, get(5));
@@ -212,5 +222,23 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		add_effect("ranged damage", get(4), get(1));
 		add_effect("ranged armor", get(5), get(1));
 	}
+}
+
+void Game::tick_jump_attack(const PlayerInput& input)
+{
+	constexpr float min_air_seconds = 0.15f;
+	const std::string name = "jump attack";
+	const sim::PlayerState& player = simulation->get_player(0);
+	if (!player.is_on_ground)
+	{
+		wants_jump_attack = wants_jump_attack || (input.movement.attacks && player.air_seconds > min_air_seconds);
+		return;
+	}
+	rpg::Hero& hero = heroes.front();
+	if (!std::exchange(wants_jump_attack, false) || get_weapon_name(0) == "bow" || rpg::can_use(hero, skill_data, name) != rpg::UseResult::Possible) return;
+	if (!simulation->begin_cast(0, "melee_01_05")) return;
+	rpg::use(hero, skill_data, name);
+	cast_skill = name;
+	cast_aim = input.movement.aim;
 }
 } // namespace game

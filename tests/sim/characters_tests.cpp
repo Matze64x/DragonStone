@@ -557,3 +557,29 @@ TEST_CASE("some projectiles explode, and some find their target")
 	world.characters->hit(0, sim::Characters::to_id(0), {.strength = 0.0f, .deadly_part = 0.9f});
 	CHECK(world.get(0).is_dead);
 }
+
+TEST_CASE("the charmed fight for the players for a while")
+{
+	TestWorld world;
+	add_enemy(world, "First", {0.0f, 6.0f, 0.0f}, fighting);
+	add_enemy(world, "Second", {3.0f, 6.0f, 0.0f}, fighting);
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	const sim::CharacterId first = sim::Characters::to_id(0);
+	const sim::CharacterId second = sim::Characters::to_id(1);
+	CHECK(world.characters->find_aimed_enemy(0, {0.0f, 1.0f, 0.0f}, 0.3f, 20.0f) == first);
+	CHECK_FALSE(world.characters->are_enemies(first, second));
+	world.characters->charm(first, 2.0f, 1);
+	CHECK(world.characters->serves_players(first));
+	CHECK_FALSE(world.characters->are_enemies(first, 0));
+	CHECK(world.characters->are_enemies(first, second));
+	CHECK(world.characters->find_aimed_enemy(0, {0.0f, 1.0f, 0.0f}, 0.3f, 20.0f) == sim::no_character);
+	// only one at the same time
+	world.characters->charm(second, 2.0f, 1);
+	world.run(0.1f, players);
+	CHECK_FALSE(world.characters->serves_players(first));
+	CHECK(world.characters->serves_players(second));
+	world.run(2.5f, players);
+	CHECK_FALSE(world.characters->serves_players(second));
+	CHECK(world.characters->are_enemies(second, 0));
+}

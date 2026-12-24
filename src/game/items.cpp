@@ -70,7 +70,13 @@ void Game::use_item(const world::Item& item)
 	if (!is_item_visible(item)) return;
 	const auto record = item_records.find(item.id);
 	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
-	if (is_locked) return show_notice("It is locked.");
+	if (is_locked)
+	{
+		if (item.lock_level == 0) return show_notice("It is locked.");
+		if (rpg::get_skill_level(heroes.front(), "lockpick") < item.lock_level) return show_notice(std::format("It is locked. To pick the lock, you need level {} of that skill.", item.lock_level));
+		item_records[item.id].is_locked = false;
+		show_notice("You have picked the lock.");
+	}
 	if (const auto shrine = std::ranges::find(map_data.shrines, item.id, &world::Shrine::item); shrine != map_data.shrines.end()) return use_shrine(*shrine, glm::vec3(get_item_transform(item)[3]));
 	if (item.type == "Door") return use_door(item);
 	if (item.type == "Container") return open(item);

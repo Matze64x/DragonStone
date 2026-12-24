@@ -363,6 +363,20 @@ private:
 	std::set<std::string> known_markers;
 	// the items of shrines that don't work at the moment
 	std::set<std::string> closed_shrines;
+	std::vector<Summon> summons;
+	// Somebody who is something else for a while. Both are characters of the level, and only one can be seen. The game can't be saved then.
+	struct Transformation
+	{
+		std::size_t character = 0;
+		std::size_t form = 0;
+		uint64_t end_tick = 0;
+	};
+	std::vector<Transformation> transformations;
+	bool was_hidden = false;
+	// the type of the hero's effect
+	static constexpr std::string_view hiding_effect = "hiding";
+	// a blow out of a jump, once the player lands
+	bool wants_jump_attack = false;
 	std::vector<LastingEffect> lasting_effects;
 	std::vector<Effect> effects;
 	Cheats cheats;
@@ -490,6 +504,16 @@ private:
 	// one that the story knows; the owner is a character, a container or nobody
 	void give_item(const std::string& item, const std::string& owner);
 	void use_door(const world::Item& door);
+	// returns false if there is no such creature
+	bool begin_summoning(const std::string& creature, int creature_level, float seconds);
+	void dismiss(const Summon& summon);
+	bool transform_enemy(sim::CharacterId enemy, float seconds);
+	void tick_magic();
+	// whoever strikes or casts is seen again
+	void end_hiding();
+	void tick_jump_attack(const PlayerInput& input);
+	// returns false if nothing has happened
+	bool cast_at_enemy(const std::string& name, const world::Skill::Level& learned);
 	void use_shrine(const world::Shrine& shrine, glm::vec3 position);
 	void go_to(const world::Point& point);
 	void open(const world::Item& container);

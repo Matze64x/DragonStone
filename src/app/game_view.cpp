@@ -498,6 +498,7 @@ void GameView::update_effects(float seconds)
 	}
 	const std::vector<rpg::ActiveEffect>& own = game->get_hero(own_player).effects;
 	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "healing"; })) effects.show("healing", "Healing_Active", to_character(shown_position, shown_yaw));
+	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "hiding"; })) effects.show("hiding", "Invisibility_Active", to_character(shown_position, shown_yaw));
 	effects.update(camera.position, seconds);
 }
 

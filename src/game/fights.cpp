@@ -130,7 +130,11 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		add_blood(report);
 		if (report.blow.is_critical) add_sound({.kind = Sound::Kind::Event, .name = "CriticalHit", .other_name = {}, .object = object});
 	}
-	if (is_player(report.attacker)) simulation->alert_player(std::size_t(report.attacker));
+	if (is_player(report.attacker))
+	{
+		simulation->alert_player(std::size_t(report.attacker));
+		end_hiding();
+	}
 	if (is_player(report.victim) && !is_dead(0) && !dialog && !cutscene && !camera_shot)
 	{
 		rpg::Hero& hero = heroes.front();
@@ -175,7 +179,8 @@ void Game::handle_death(const sim::Characters::Report& report)
 	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
 	const std::string victim = "CHARACTER_" + source.name;
 	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
-	if (is_player(report.attacker) && source.combat.experience > 0)
+	const bool is_own_deed = is_player(report.attacker) || simulation->get_characters()->serves_players(report.attacker);
+	if (is_own_deed && source.combat.experience > 0)
 	{
 		show_notice(std::format("+ {} experience", source.combat.experience));
 		give_experience(source.combat.experience);

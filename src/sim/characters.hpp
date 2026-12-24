@@ -194,7 +194,9 @@ public:
 			// somebody was hit; the game takes the health of players away
 			Blow,
 			// a character has died; the attacker may be nobody
-			Death
+			Death,
+			// somebody has healed a player; the damage of the blow is the part of all health
+			Healing
 		};
 
 		Kind kind = Kind::OrderDone;
@@ -252,6 +254,12 @@ public:
 	// whether they would fight if they saw each other
 	bool are_enemies(CharacterId first, CharacterId second) const;
 	bool is_alive(CharacterId id) const;
+	// It fights for the players: they have called it, or it is charmed.
+	bool serves_players(CharacterId id) const;
+	// Only so many at the same time; the one whose time ends first is free then.
+	void charm(CharacterId victim, float seconds, std::size_t max_count);
+	// the one that is nearest to this direction, or nobody
+	CharacterId find_aimed_enemy(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	// Hits all enemies in front of the attacker, or around it. Returns how many.
 	std::size_t strike(CharacterId attacker, float reach, const Impact& impact, bool is_all_around = false);
 	std::size_t strike(CharacterId attacker, float reach, float strength) { return strike(attacker, reach, Impact{.strength = strength}); }
@@ -419,6 +427,10 @@ private:
 			uint64_t end_tick = 0;
 		};
 		std::vector<ActiveCondition> conditions;
+		// called by a player
+		bool is_summoned = false;
+		// until then, it serves the players; 0 if it isn't charmed
+		uint64_t charm_end_tick = 0;
 		std::shared_ptr<const AnimationTimes> animation_times;
 		CharacterState state;
 		float running_speed = 0.0f;

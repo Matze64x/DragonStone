@@ -6,6 +6,7 @@ add_library(game STATIC
 	game.cpp
 	game.hpp
 	items.cpp
+	magic.cpp
 	records.hpp
 	save_file.cpp
 	save_version.hpp

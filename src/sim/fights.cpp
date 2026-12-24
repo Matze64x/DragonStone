@@ -138,8 +138,36 @@ int Characters::get_attitude(CharacterId first, CharacterId second) const
 
 bool Characters::are_enemies(CharacterId first, CharacterId second) const
 {
+	// whoever serves the players has the same enemies
+	if (serves_players(first)) first = 0;
+	if (serves_players(second)) second = 0;
 	if (first == second || (first < first_character_id && second < first_character_id)) return false;
 	return get_attitude(first, second) < max_hostile_attitude || get_attitude(second, first) < max_hostile_attitude;
+}
+
+bool Characters::serves_players(CharacterId id) const
+{
+	const Character* const character = find(id);
+	return character && (character->is_summoned || character->charm_end_tick > 0);
+}
+
+void Characters::charm(CharacterId victim, float seconds, std::size_t max_count)
+{
+	Character* const character = find(victim);
+	if (!character || character->state.is_dead) return;
+	std::vector<Character*> charmed;
+	for (Character& other : characters)
+	{
+		if (&other != character && other.charm_end_tick > 0) charmed.push_back(&other);
+	}
+	std::ranges::sort(charmed, {}, &Character::charm_end_tick);
+	for (std::size_t i = 0; i + max_count <= charmed.size(); i++) charmed[i]->charm_end_tick = tick_count;
+	character->charm_end_tick = get_tick_in(double(seconds));
+	character->enemy = no_character;
+	character->mood = Mood::Calm;
+	character->state.is_fighting = false;
+	character->needs_new_run = true;
+	effects.push_back({.name = "Charm_Impact", .position = character->state.position, .yaw = character->state.yaw, .carrier = victim});
 }
 
 bool Characters::is_alive(CharacterId id) const
@@ -236,7 +264,8 @@ void Characters::begin_fight(Character& character, CharacterId enemy)
 void Characters::end_fight(Character& character)
 {
 	character.enemy = no_character;
-	character.mood = Mood::Returning;
+	// those who serve the players don't have a place of their own
+	character.mood = character.is_summoned ? Mood::Calm : Mood::Returning;
 	character.state.is_fighting = false;
 	character.needs_new_run = true;
 }
@@ -407,7 +436,8 @@ bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
 			case Attack::Kind::Shot: launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim); break;
 			case Attack::Kind::Spell: launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim); break;
 			case Attack::Kind::Healing:
-				if (Character* const patient = find(attack.target); patient && !patient->state.is_dead) patient->state.health = std::min(patient->state.health + patient->state.max_health * healed_part, patient->state.max_health);
+				if (attack.target >= 0 && attack.target < first_character_id) reports.push_back({.kind = Report::Kind::Healing, .victim = attack.target, .attacker = own, .blow = {.damage = healed_part}});
+				else if (Character* const patient = find(attack.target); patient && !patient->state.is_dead) patient->state.health = std::min(patient->state.health + patient->state.max_health * healed_part, patient->state.max_health);
 				break;
 			case Attack::Kind::Gesture: break;
 		}
@@ -499,7 +529,8 @@ void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& imp
 	if (!character) return;
 	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage, character->can_die ? 0.0f : 1.0f);
 	if (character->state.health <= 0.0f) return kill(std::size_t(victim - first_character_id), attacker);
-	if (character->mood != Mood::Fighting && !character->is_held) begin_fight(*character, attacker);
+	const bool is_unnoticed = impact.kind == rpg::DamageKind::Ranged && random.next_float() * 100.0f < attacking->stealth;
+	if (character->mood != Mood::Fighting && !character->is_held && !is_unnoticed) begin_fight(*character, attacker);
 	if (impact.condition) add_condition(attacker, victim, *impact.condition);
 	const bool is_knocked_down = random.next_float() * 100.0f < impact.knockdown_chance;
 	if (is_knocked_down) return stagger(*character, "hit_knockdown");
@@ -541,6 +572,7 @@ bool Characters::has_condition(std::size_t character, Condition::Kind kind) cons
 std::vector<std::string> Characters::get_looks(std::size_t character) const
 {
 	std::vector<std::string> looks;
+	if (characters.at(character).charm_end_tick > 0) looks.emplace_back("Charm");
 	for (const Character::ActiveCondition& active : characters.at(character).conditions)
 	{
 		if (!active.condition.look.empty()) looks.push_back(active.condition.look);
@@ -552,6 +584,12 @@ void Characters::tick_conditions(Character& character)
 {
 	const CharacterId own = to_id(std::size_t(&character - characters.data()));
 	CharacterId killer = no_character;
+	if (character.charm_end_tick > 0 && tick_count >= character.charm_end_tick)
+	{
+		character.charm_end_tick = 0;
+		if (character.mood == Mood::Fighting) end_fight(character);
+		effects.push_back({.name = "Charm_Ending", .position = character.state.position, .yaw = character.state.yaw, .carrier = own});
+	}
 	for (const Character::ActiveCondition& active : character.conditions)
 	{
 		if (active.condition.kind != Condition::Kind::Burning || !character.can_be_hurt) continue;
@@ -695,27 +733,34 @@ std::size_t Characters::strike(CharacterId attacker, float strike_reach, const I
 	return hits;
 }
 
-std::optional<glm::vec3> Characters::find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const
+CharacterId Characters::find_aimed_enemy(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const
 {
 	const std::optional<glm::vec3> position = find_position(attacker);
 	const float length = glm::length(direction);
-	if (!position || !(length > 0.01f)) return std::nullopt;
+	if (!position || !(length > 0.01f)) return no_character;
 	const glm::vec3 start = *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part);
-	std::optional<glm::vec3> best;
+	CharacterId best = no_character;
 	float best_angle = max_angle;
 	for (std::size_t i = 0; i < characters.size(); i++)
 	{
 		const CharacterId id = to_id(i);
 		if (!can_be_target(id) || !are_enemies(attacker, id)) continue;
-		const glm::vec3 way = characters[i].state.position + glm::vec3(0.0f, 0.0f, characters[i].source.height * 0.6f) - start;
+		const glm::vec3 way = *find_middle(id) - start;
 		const float distance = glm::length(way);
 		if (distance > max_distance || distance < 0.01f) continue;
 		const float angle = std::acos(std::clamp(glm::dot(way / distance, direction / length), -1.0f, 1.0f));
 		if (angle >= best_angle || collision.cast_ray(start, way / distance, distance)) continue;
 		best_angle = angle;
-		best = way;
+		best = id;
 	}
 	return best;
+}
+
+std::optional<glm::vec3> Characters::find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const
+{
+	const CharacterId enemy = find_aimed_enemy(attacker, direction, max_angle, max_distance);
+	if (enemy == no_character) return std::nullopt;
+	return *find_middle(enemy) - *find_position(attacker) - glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part);
 }
 
 void Characters::shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius, CharacterId target)

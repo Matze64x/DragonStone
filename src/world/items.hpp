@@ -47,6 +47,8 @@ struct Item
 	// the name of the point that a door leads to; empty for doors that only open
 	std::string destination;
 	bool is_locked = false;
+	// of the lock, for those who can pick it; 0 if nobody can
+	int lock_level = 0;
 	bool can_pick_up = false;
 	bool can_be_used = false;
 	// what is in it, for containers: the names of a treasure and an inventory; may be empty

@@ -63,6 +63,7 @@ struct Simulation::Player
 	PlayerState state;
 	PlayerInput input;
 	bool is_flying = false;
+	bool is_hidden = false;
 	JPH::Ref<JPH::CharacterVirtual> character;
 	PlayerWeapon weapon;
 	// the blow that has begun
@@ -137,7 +138,7 @@ void Simulation::tick()
 	tick_count++;
 	if (!characters) return;
 	std::vector<PlayerBody> bodies;
-	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead});
+	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead && !player->is_hidden});
 	characters->tick(tick_count, bodies);
 }
 
@@ -189,6 +190,11 @@ void Simulation::kill_player(std::size_t index)
 void Simulation::set_flying(std::size_t player, bool is_flying)
 {
 	players.at(player)->is_flying = is_flying;
+}
+
+void Simulation::set_hidden(std::size_t player, bool is_hidden)
+{
+	players.at(player)->is_hidden = is_hidden;
 }
 
 void Simulation::fly(Player& player)

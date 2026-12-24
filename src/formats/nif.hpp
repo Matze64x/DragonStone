@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -376,6 +377,177 @@ struct NifTransformKeys
 	Keys<float> scales;
 };
 
+// Something that changes values of an object over time. Several of them can belong to one object.
+struct NifController
+{
+	enum class Kind
+	{
+		// how many particles there are per second, and whether there are any
+		Emitter,
+		ModifierActive,
+		GravityStrength,
+		MaterialColor,
+		Alpha,
+		TextureTransform,
+		// goes through several textures
+		Flip
+	};
+
+	Kind kind = Kind::Emitter;
+	uint32_t next = no_block;
+	uint16_t flags = 0;
+	float frequency = 1.0f;
+	float phase = 0.0f;
+	float start_time = 0.0f;
+	float stop_time = 0.0f;
+	uint32_t interpolator = no_block;
+	// of Emitter: whether it is on
+	uint32_t visibility = no_block;
+	// the name of the one that it is for
+	std::string modifier;
+	// MaterialColor: ambient, diffuse, specular or emissive; TextureTransform: the two translations, the rotation and the two scales
+	uint32_t target = 0;
+	// among those of a NifTexturing
+	uint32_t texture_slot = 0;
+	std::vector<uint32_t> textures;
+
+	NifCycle get_cycle() const { return NifCycle(std::min((flags >> 1) & 3, 2)); }
+};
+
+// a value for all of the time, or keys; those are NifNumberKeys and so on
+struct NifNumberInterpolator
+{
+	float value = 0.0f;
+	uint32_t keys = no_block;
+};
+struct NifSwitchInterpolator
+{
+	bool value = false;
+	uint32_t keys = no_block;
+};
+struct NifPointInterpolator
+{
+	Float3 value{};
+	uint32_t keys = no_block;
+};
+struct NifNumberKeys
+{
+	NifTransformKeys::Keys<float> keys;
+};
+struct NifPointKeys
+{
+	NifTransformKeys::Keys<Float3> keys;
+};
+struct NifColorKeys
+{
+	NifTransformKeys::Keys<Float4> keys;
+};
+struct NifSwitchKeys
+{
+	struct Key
+	{
+		float time = 0.0f;
+		bool value = false;
+	};
+
+	std::vector<Key> keys;
+};
+// one or three numbers
+struct NifNumberSpline
+{
+	float start_time = 0.0f;
+	float stop_time = 0.0f;
+	// as in a NifTransformSpline
+	uint32_t points = no_block;
+	uint32_t basis = no_block;
+	std::vector<float> value;
+	std::optional<NifTransformSpline::Curve> curve;
+};
+
+struct NifParticles : NifPlaced
+{
+	// stay where they are when what they come from moves
+	bool is_in_world = false;
+	// NifParticleModifier, in their order
+	std::vector<uint32_t> modifiers;
+};
+
+// what a system of particles does; lengths are those of the model
+struct NifParticleModifier
+{
+	struct Emitter
+	{
+		enum class Shape
+		{
+			Box,
+			Cylinder,
+			Sphere,
+			Mesh
+		};
+
+		// each with how much it varies
+		Float2 speed{};
+		// the angle to the third axis, and around it
+		Float2 declination{};
+		Float2 planar_angle{};
+		Float4 color{};
+		Float2 radius{};
+		Float2 seconds{};
+		Shape shape = Shape::Box;
+		// Box: its size; Cylinder: radius and height; Sphere: radius
+		Float3 size{};
+		// the node where they begin; of Mesh the meshes
+		uint32_t object = no_block;
+		std::vector<uint32_t> meshes;
+	};
+	struct Color
+	{
+		// a NifColorKeys, over the life of a particle from 0 to 1
+		uint32_t keys = no_block;
+	};
+	struct GrowFade
+	{
+		// in seconds
+		float grow = 0.0f;
+		float fade = 0.0f;
+	};
+	struct Rotation
+	{
+		// per second, and at the beginning, each with how much it varies
+		Float2 speed{};
+		Float2 angle{};
+		bool has_random_sign = false;
+	};
+	struct Gravity
+	{
+		uint32_t object = no_block;
+		Float3 axis{};
+		float decay = 0.0f;
+		float strength = 0.0f;
+		// from a point instead of in one direction
+		bool is_spherical = false;
+		float turbulence = 0.0f;
+		float turbulence_scale = 1.0f;
+	};
+	struct Drag
+	{
+		uint32_t object = no_block;
+		Float3 axis{};
+		float part = 0.0f;
+		float range = 0.0f;
+		float falloff = 0.0f;
+	};
+	// what the simulation does anyway, such as moving them
+	struct Other
+	{
+	};
+
+	std::string name;
+	uint32_t order = 0;
+	bool is_active = true;
+	std::variant<Other, Emitter, Color, GrowFade, Rotation, Gravity, Drag> what;
+};
+
 // the root of the files of items and scenery
 struct NifAsset
 {
@@ -416,7 +588,7 @@ struct NifTemplateAnimations
 	std::vector<uint32_t> sequences;
 };
 
-using NifBlock = std::variant<std::monostate, NifNode, NifLodRanges, NifMesh, NifMeshData, NifSkin, NifSkinData, NifTexturing, NifTexture, NifPixels, NifMaterial, NifAlpha, NifVertexColors, NifSpecular, NifStencil, NifDepth, NifExtraData, NifSequence, NifTextKeys, NifTransformSpline, NifSplinePoints, NifSplineBasis, NifTransformInterpolator, NifTransformKeys, NifAsset, NifTemplate, NifTemplateActor, NifTemplateMesh, NifTemplateSkeleton, NifTemplateAnimations>;
+using NifBlock = std::variant<std::monostate, NifNode, NifLodRanges, NifMesh, NifMeshData, NifSkin, NifSkinData, NifTexturing, NifTexture, NifPixels, NifMaterial, NifAlpha, NifVertexColors, NifSpecular, NifStencil, NifDepth, NifExtraData, NifSequence, NifTextKeys, NifTransformSpline, NifSplinePoints, NifSplineBasis, NifTransformInterpolator, NifTransformKeys, NifController, NifNumberInterpolator, NifSwitchInterpolator, NifPointInterpolator, NifNumberKeys, NifPointKeys, NifColorKeys, NifSwitchKeys, NifNumberSpline, NifParticles, NifParticleModifier, NifAsset, NifTemplate, NifTemplateActor, NifTemplateMesh, NifTemplateSkeleton, NifTemplateAnimations>;
 
 struct NifFile
 {

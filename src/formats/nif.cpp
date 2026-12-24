@@ -635,6 +635,177 @@ NifTransformKeys read_transform_keys(BlockReader& reader)
 	return keys;
 }
 
+NifController read_controller(BlockReader& reader, NifController::Kind kind)
+{
+	using Kind = NifController::Kind;
+	NifController controller{.kind = kind, .next = reader.read_reference()};
+	controller.flags = reader.read_u16();
+	controller.frequency = reader.read_float();
+	controller.phase = reader.read_float();
+	controller.start_time = reader.read_float();
+	controller.stop_time = reader.read_float();
+	// what it belongs to
+	reader.read_reference();
+	controller.interpolator = reader.read_reference();
+	switch (kind)
+	{
+		case Kind::Emitter:
+			controller.modifier = reader.read_string();
+			controller.visibility = reader.read_reference();
+			break;
+		case Kind::ModifierActive:
+		case Kind::GravityStrength: controller.modifier = reader.read_string(); break;
+		case Kind::MaterialColor: controller.target = reader.read_u16(); break;
+		case Kind::Alpha: break;
+		case Kind::TextureTransform:
+			// whether it is one of the shader's
+			reader.read_bool();
+			controller.texture_slot = reader.read_u32();
+			controller.target = reader.read_u32();
+			break;
+		case Kind::Flip:
+			controller.texture_slot = reader.read_u32();
+			controller.textures = reader.read_references();
+			break;
+	}
+	return controller;
+}
+
+NifSwitchKeys read_switch_keys(BlockReader& reader)
+{
+	NifSwitchKeys keys;
+	const uint32_t count = reader.read_u32();
+	if (count == 0) return keys;
+	reader.read_u32();
+	if (count > reader.get_remaining() / 5) throw FormatError("An animation has more keys than data");
+	keys.keys.resize(count);
+	for (NifSwitchKeys::Key& key : keys.keys)
+	{
+		key.time = reader.read_float();
+		key.value = reader.read_u8() != 0;
+	}
+	return keys;
+}
+
+NifNumberSpline read_number_spline(BlockReader& reader, std::size_t count)
+{
+	NifNumberSpline spline;
+	spline.start_time = reader.read_float();
+	spline.stop_time = reader.read_float();
+	spline.points = reader.read_reference();
+	spline.basis = reader.read_reference();
+	for (std::size_t i = 0; i < count; i++) spline.value.push_back(reader.read_float());
+	const uint32_t first_point = reader.read_u32();
+	const float offset = reader.read_float();
+	const float half_range = reader.read_float();
+	if (first_point != missing_curve) spline.curve = NifTransformSpline::Curve{first_point, offset, half_range};
+	return spline;
+}
+
+NifParticles read_particles(BlockReader& reader)
+{
+	NifParticles particles;
+	reader.read_placed(particles);
+	// the particles that there were when the file was made, and a skin
+	reader.read_reference();
+	reader.read_reference();
+	const uint32_t material_count = reader.read_count(2 * sizeof(uint32_t));
+	for (uint32_t i = 0; i < material_count; i++)
+	{
+		reader.read_string();
+		reader.read_u32();
+	}
+	reader.read_u32();
+	reader.read_bool();
+	particles.is_in_world = reader.read_bool();
+	particles.modifiers = reader.read_references();
+	return particles;
+}
+
+NifParticleModifier read_modifier(BlockReader& reader)
+{
+	NifParticleModifier modifier{.name = reader.read_string(), .order = reader.read_u32()};
+	reader.read_reference();
+	modifier.is_active = reader.read_bool();
+	return modifier;
+}
+
+NifParticleModifier read_emitter(BlockReader& reader, NifParticleModifier::Emitter::Shape shape)
+{
+	using Shape = NifParticleModifier::Emitter::Shape;
+	NifParticleModifier modifier = read_modifier(reader);
+	NifParticleModifier::Emitter emitter{.speed = reader.read_floats<2>(), .declination = reader.read_floats<2>(), .planar_angle = reader.read_floats<2>(), .color = reader.read_floats<4>(), .radius = reader.read_floats<2>(), .seconds = reader.read_floats<2>(), .shape = shape};
+	if (shape == Shape::Mesh)
+	{
+		emitter.meshes = reader.read_references();
+		// how they leave its surface
+		reader.read_u32();
+		reader.read_u32();
+		reader.read_floats<3>();
+	}
+	else
+	{
+		emitter.object = reader.read_reference();
+		const std::size_t count = shape == Shape::Box ? 3 : shape == Shape::Cylinder ? 2 : 1;
+		for (std::size_t i = 0; i < count; i++) emitter.size[i] = reader.read_float();
+	}
+	modifier.what = std::move(emitter);
+	return modifier;
+}
+
+NifParticleModifier read_other_modifier(BlockReader& reader, std::size_t rest_size)
+{
+	NifParticleModifier modifier = read_modifier(reader);
+	reader.read_bytes(rest_size);
+	return modifier;
+}
+
+NifParticleModifier read_grow_fade(BlockReader& reader)
+{
+	NifParticleModifier modifier = read_modifier(reader);
+	NifParticleModifier::GrowFade change{.grow = reader.read_float()};
+	// for which generation
+	reader.read_u16();
+	change.fade = reader.read_float();
+	reader.read_u16();
+	modifier.what = change;
+	return modifier;
+}
+
+NifParticleModifier read_particle_rotation(BlockReader& reader)
+{
+	NifParticleModifier modifier = read_modifier(reader);
+	modifier.what = NifParticleModifier::Rotation{.speed = reader.read_floats<2>(), .angle = reader.read_floats<2>(), .has_random_sign = reader.read_bool()};
+	// around which axis; they always face the camera
+	reader.read_bool();
+	reader.read_floats<3>();
+	return modifier;
+}
+
+NifParticleModifier read_gravity(BlockReader& reader)
+{
+	NifParticleModifier modifier = read_modifier(reader);
+	NifParticleModifier::Gravity gravity{.object = reader.read_reference(), .axis = reader.read_floats<3>()};
+	gravity.decay = reader.read_float();
+	gravity.strength = reader.read_float();
+	gravity.is_spherical = reader.read_u32() == 1;
+	gravity.turbulence = reader.read_float();
+	gravity.turbulence_scale = reader.read_float();
+	modifier.what = gravity;
+	return modifier;
+}
+
+NifParticleModifier read_drag(BlockReader& reader)
+{
+	NifParticleModifier modifier = read_modifier(reader);
+	NifParticleModifier::Drag drag{.object = reader.read_reference(), .axis = reader.read_floats<3>()};
+	drag.part = reader.read_float();
+	drag.range = reader.read_float();
+	drag.falloff = reader.read_float();
+	modifier.what = drag;
+	return modifier;
+}
+
 NifAsset read_asset(BlockReader& reader)
 {
 	NifAsset asset;
@@ -737,6 +908,62 @@ const std::unordered_map<std::string_view, ReadBlock> block_readers{
 		return NifTransformInterpolator{.pose = pose, .keys = reader.read_reference()};
 	}},
 	{"NiTransformData", [](BlockReader& reader) -> NifBlock { return read_transform_keys(reader); }},
+	{"NiPSysEmitterCtlr", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::Emitter); }},
+	{"NiPSysModifierActiveCtlr", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::ModifierActive); }},
+	{"NiPSysGravityStrengthCtlr", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::GravityStrength); }},
+	{"NiMaterialColorController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::MaterialColor); }},
+	{"NiAlphaController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::Alpha); }},
+	{"NiTextureTransformController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::TextureTransform); }},
+	{"NiFlipController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::Flip); }},
+	{"NiFloatInterpolator", [](BlockReader& reader) -> NifBlock
+	{
+		NifNumberInterpolator interpolator{.value = reader.read_float()};
+		interpolator.keys = reader.read_reference();
+		return interpolator;
+	}},
+	{"NiBoolInterpolator", [](BlockReader& reader) -> NifBlock
+	{
+		NifSwitchInterpolator interpolator{.value = reader.read_u8() == 1};
+		interpolator.keys = reader.read_reference();
+		return interpolator;
+	}},
+	{"NiBoolTimelineInterpolator", [](BlockReader& reader) -> NifBlock
+	{
+		NifSwitchInterpolator interpolator{.value = reader.read_u8() == 1};
+		interpolator.keys = reader.read_reference();
+		return interpolator;
+	}},
+	{"NiPoint3Interpolator", [](BlockReader& reader) -> NifBlock
+	{
+		NifPointInterpolator interpolator{.value = reader.read_floats<3>()};
+		interpolator.keys = reader.read_reference();
+		return interpolator;
+	}},
+	{"NiFloatData", [](BlockReader& reader) -> NifBlock { return NifNumberKeys{read_key_group<float>(reader)}; }},
+	{"NiPosData", [](BlockReader& reader) -> NifBlock { return NifPointKeys{read_key_group<Float3>(reader)}; }},
+	{"NiColorData", [](BlockReader& reader) -> NifBlock { return NifColorKeys{read_key_group<Float4>(reader)}; }},
+	{"NiBoolData", [](BlockReader& reader) -> NifBlock { return read_switch_keys(reader); }},
+	{"NiBSplineCompFloatInterpolator", [](BlockReader& reader) -> NifBlock { return read_number_spline(reader, 1); }},
+	{"NiBSplineCompPoint3Interpolator", [](BlockReader& reader) -> NifBlock { return read_number_spline(reader, 3); }},
+	{"NiParticleSystem", [](BlockReader& reader) -> NifBlock { return read_particles(reader); }},
+	{"NiPSysBoxEmitter", [](BlockReader& reader) -> NifBlock { return read_emitter(reader, NifParticleModifier::Emitter::Shape::Box); }},
+	{"NiPSysCylinderEmitter", [](BlockReader& reader) -> NifBlock { return read_emitter(reader, NifParticleModifier::Emitter::Shape::Cylinder); }},
+	{"NiPSysSphereEmitter", [](BlockReader& reader) -> NifBlock { return read_emitter(reader, NifParticleModifier::Emitter::Shape::Sphere); }},
+	{"NiPSysMeshEmitter", [](BlockReader& reader) -> NifBlock { return read_emitter(reader, NifParticleModifier::Emitter::Shape::Mesh); }},
+	{"NiPSysAgeDeathModifier", [](BlockReader& reader) -> NifBlock { return read_other_modifier(reader, 5); }},
+	{"NiPSysSpawnModifier", [](BlockReader& reader) -> NifBlock { return read_other_modifier(reader, 26); }},
+	{"NiPSysPositionModifier", [](BlockReader& reader) -> NifBlock { return read_other_modifier(reader, 0); }},
+	{"NiPSysBoundUpdateModifier", [](BlockReader& reader) -> NifBlock { return read_other_modifier(reader, 2); }},
+	{"NiPSysColorModifier", [](BlockReader& reader) -> NifBlock
+	{
+		NifParticleModifier modifier = read_modifier(reader);
+		modifier.what = NifParticleModifier::Color{reader.read_reference()};
+		return modifier;
+	}},
+	{"NiPSysGrowFadeModifier", [](BlockReader& reader) -> NifBlock { return read_grow_fade(reader); }},
+	{"NiPSysRotationModifier", [](BlockReader& reader) -> NifBlock { return read_particle_rotation(reader); }},
+	{"NiPSysGravityModifier", [](BlockReader& reader) -> NifBlock { return read_gravity(reader); }},
+	{"NiPSysDragModifier", [](BlockReader& reader) -> NifBlock { return read_drag(reader); }},
 	{"CStreamableAssetData", [](BlockReader& reader) -> NifBlock { return read_asset(reader); }},
 	{"MdlMan::CModelTemplateDataEntry", [](BlockReader& reader) -> NifBlock { return read_template(reader); }},
 	{"MdlMan::CAMDataEntry", [](BlockReader& reader) -> NifBlock { return read_template_actor(reader); }},

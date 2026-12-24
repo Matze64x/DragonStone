@@ -38,3 +38,13 @@ directory above.
 A `NiControllerSequence` has a track for each node, found by its name. Most tracks are B-splines of the third degree through packed control
 points: a number of 16 bits, divided by 32767, times half the range, plus the offset. The knots are evenly spaced, and the curve begins at the first
 point and ends at the last one. A curve that starts at the point 65535 doesn't exist, and neither do values of -3.4e38; then the node keeps its own.
+
+## Particles
+
+The effects in `Win32/Effects` are models with particles; `rpgstats_effectprototypes.xml` has their names. The blocks are those of Gamebryo:
+
+- `NiParticleSystem` is placed like a mesh. It has a list of modifiers, which are applied in their order, and tells whether particles stay in the world when their source moves.
+- An emitter (`NiPSysBoxEmitter`, `Cylinder`, `Sphere`, `Mesh`) tells how particles begin: speed, direction, color, radius and life, each as a value and how much it varies.
+- Other modifiers change them: color over their life (`NiColorData` from 0 to 1), growing and fading in seconds, rotation, gravity in a direction or to a point, drag. The rest does what a simulation needs anyway.
+- `NiPSysEmitterCtlr` has two animated values: how many particles there are per second, and whether there are any. If its interpolators are `NiBlend...`, the real ones are in the file's `NiControllerSequence`.
+- Other controllers move textures, go through several of them (`NiFlipController`) and change the color and opacity of materials.

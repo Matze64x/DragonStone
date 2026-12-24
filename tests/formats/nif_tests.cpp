@@ -101,3 +101,49 @@ TEST_CASE("a damaged model or texture is read or rejected, but nothing else happ
 	check_damaged(make_model(), [](std::span<const std::byte> data) { formats::read_nif(data); });
 	check_damaged(make_gamebryo_file({{"NiPersistentSrcTextureRendererData", make_texture_block()}}), [](std::span<const std::byte> data) { formats::read_nif(data); });
 }
+
+TEST_CASE("particles have an emitter and what changes them")
+{
+	const auto begin_modifier = [](std::size_t order)
+	{
+		std::vector<std::byte> data;
+		append_u32(data, nothing);
+		append_u32(data, order);
+		append_u32(data, nothing);
+		append_u8(data, 1);
+		return data;
+	};
+	std::vector<std::byte> emitter = begin_modifier(1000);
+	append_f32(emitter, {5.0f, 1.0f, 0.0f, 0.5f, 0.0f, 3.0f, 1.0f, 1.0f, 1.0f, 1.0f, 100.0f, 25.0f, 3.0f, 0.5f});
+	append_u32(emitter, nothing);
+	append_f32(emitter, {10.0f, 20.0f, 0.0f});
+	std::vector<std::byte> gravity = begin_modifier(4000);
+	append_u32(gravity, nothing);
+	append_f32(gravity, {0.0f, 0.0f, 1.0f, 0.0f, 135.0f});
+	append_u32(gravity, 1);
+	append_f32(gravity, {0.5f, 2.0f});
+	std::vector<std::byte> color = begin_modifier(3000);
+	append_u32(color, 3);
+	std::vector<std::byte> keys;
+	append_u32(keys, 2);
+	append_u32(keys, 1);
+	append_f32(keys, {0.0f, 1.0f, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f});
+	const std::vector<std::byte> data = make_gamebryo_file({{"NiPSysBoxEmitter", emitter}, {"NiPSysGravityModifier", gravity}, {"NiPSysColorModifier", color}, {"NiColorData", keys}});
+	const formats::NifFile file = formats::read_nif(data);
+	const formats::NifParticleModifier* const first = file.find<formats::NifParticleModifier>(0);
+	REQUIRE(first);
+	CHECK(first->order == 1000);
+	const auto* const source = std::get_if<formats::NifParticleModifier::Emitter>(&first->what);
+	REQUIRE(source);
+	CHECK(source->radius == formats::Float2{100.0f, 25.0f});
+	CHECK(source->size == formats::Float3{10.0f, 20.0f, 0.0f});
+	const auto* const pull = std::get_if<formats::NifParticleModifier::Gravity>(&file.find<formats::NifParticleModifier>(1)->what);
+	REQUIRE(pull);
+	CHECK(pull->strength == 135.0f);
+	CHECK(pull->is_spherical);
+	const formats::NifColorKeys* const colors = file.find<formats::NifColorKeys>(3);
+	REQUIRE(colors);
+	REQUIRE(colors->keys.keys.size() == 2);
+	CHECK(colors->keys.keys[1].value[3] == 1.0f);
+	check_damaged(data, [](std::span<const std::byte> bytes) { formats::read_nif(bytes); });
+}

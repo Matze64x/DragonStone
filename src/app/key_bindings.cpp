@@ -16,6 +16,8 @@ const std::array<KeyActionInfo, key_action_count> key_actions{{
 	{"right", "Right", nullptr, {place_bit | SDL_SCANCODE_D, SDLK_RIGHT}, Playing},
 	{"jump", "Jump", nullptr, {SDLK_SPACE}, Playing},
 	{"walk", "Walk or run", nullptr, {SDLK_TAB}, Playing},
+	{"dragon", "Become a dragon, or human", nullptr, {SDLK_X}, Playing},
+	{"descend", "Descend as a dragon", nullptr, {SDLK_LCTRL}, Playing},
 	{"interact", "Talk, open and use", nullptr, {SDLK_E}, Playing},
 	{"attack", "Attack", "Fight", {mouse_button_bit | SDL_BUTTON_LEFT}, Playing},
 	{"health", "Restore health", nullptr, {SDLK_H}, Playing},

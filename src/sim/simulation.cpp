@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <utility>
@@ -13,6 +14,7 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include "sim/jolt_types.hpp"
@@ -24,6 +26,8 @@ namespace
 constexpr float character_radius = 0.32f;
 constexpr float character_height = 1.8f;
 constexpr float max_slope_degrees = 50.0f;
+// a ball around its body; the wings may touch something
+constexpr float dragon_radius = 1.7f;
 constexpr float max_step_height = 0.45f;
 
 // in meters and seconds; the speed of running is the original's
@@ -38,6 +42,18 @@ constexpr float max_fall_speed = 45.0f;
 constexpr float turn_speed = 14.0f;
 // whoever falls out of the level comes back
 constexpr float rescue_depth = 30.0f;
+
+// a capsule stands along the second axis, with its middle at the origin
+JPH::Ref<JPH::Shape> make_human_shape()
+{
+	const JPH::Quat upright = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), JPH::JPH_PI / 2.0f);
+	return JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, 0.0f, character_height / 2.0f), upright, new JPH::CapsuleShape(character_height / 2.0f - character_radius, character_radius)).Create().Get();
+}
+
+JPH::Ref<JPH::Shape> make_dragon_shape()
+{
+	return JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, 0.0f, dragon_radius), JPH::Quat::sIdentity(), new JPH::SphereShape(dragon_radius)).Create().Get();
+}
 
 glm::vec2 approach(glm::vec2 value, glm::vec2 target, float max_change)
 {
@@ -81,9 +97,7 @@ std::size_t Simulation::add_player(glm::vec3 position, float yaw)
 	JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings();
 	settings->mUp = JPH::Vec3::sAxisZ();
 	settings->mMaxSlopeAngle = JPH::DegreesToRadians(max_slope_degrees);
-	// a capsule stands along the second axis, with its middle at the origin
-	const JPH::Quat upright = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), JPH::JPH_PI / 2.0f);
-	settings->mShape = JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0f, 0.0f, character_height / 2.0f), upright, new JPH::CapsuleShape(character_height / 2.0f - character_radius, character_radius)).Create().Get();
+	settings->mShape = make_human_shape();
 	// only the lower half can stand on something
 	settings->mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisZ(), -character_radius);
 	settings->mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
@@ -110,7 +124,7 @@ void Simulation::turn_player(std::size_t player, float yaw)
 void Simulation::move_player(std::size_t index, glm::vec3 position, float yaw)
 {
 	Player& player = *players.at(index);
-	player.state = {.position = position, .yaw = yaw, .safe_position = position};
+	player.state = {.position = position, .yaw = yaw, .is_dragon = player.state.is_dragon, .safe_position = position};
 	player.character->SetPosition(to_jolt(position));
 	player.character->SetLinearVelocity(JPH::Vec3::sZero());
 }
@@ -124,6 +138,7 @@ void Simulation::set_input(std::size_t player, const PlayerInput& input)
 	const float length = glm::length(current.direction);
 	if (length > 1.0f) current.direction /= length;
 	const float aim_length = glm::length(current.aim);
+	if (!std::isfinite(current.climb)) current.climb = 0.0f;
 	current.aim = std::isfinite(aim_length) && aim_length > 0.01f ? current.aim / aim_length : glm::vec3(0.0f);
 }
 
@@ -136,16 +151,17 @@ void Simulation::tick()
 		// up to the chest, one still walks
 		constexpr float swimming_depth = 1.35f;
 		constexpr float walking_depth = 1.15f;
-		const std::optional<float> surface = player.is_flying ? std::nullopt : collision.find_water_height(player.state.position);
+		const std::optional<float> surface = player.is_flying || player.state.is_dragon ? std::nullopt : collision.find_water_height(player.state.position);
 		player.state.is_swimming = surface && !player.state.is_dead && *surface - player.state.position.z > (player.state.is_swimming ? walking_depth : swimming_depth);
 		if (player.is_flying) fly(player);
+		else if (player.state.is_dragon) soar(player);
 		else if (player.state.is_swimming) swim(player, *surface);
 		else move(player);
 	}
 	tick_count++;
 	if (!characters) return;
 	std::vector<PlayerBody> bodies;
-	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead && !player->is_hidden});
+	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead && !player->is_hidden, .is_dragon = player->state.is_dragon});
 	characters->tick(tick_count, bodies);
 }
 
@@ -197,6 +213,78 @@ void Simulation::kill_player(std::size_t index)
 void Simulation::set_flying(std::size_t player, bool is_flying)
 {
 	players.at(player)->is_flying = is_flying;
+}
+
+bool Simulation::set_dragon(std::size_t index, bool is_dragon)
+{
+	// off the ground at once
+	constexpr float rise = 2.5f;
+	Player& player = *players.at(index);
+	PlayerState& state = player.state;
+	if (state.is_dragon == is_dragon) return true;
+	if (is_dragon)
+	{
+		const glm::vec3 middle = state.position + glm::vec3(0.0f, 0.0f, dragon_radius + 0.1f);
+		if (collision.cast_sphere(middle, dragon_radius * 0.9f, {0.0f, 0.0f, 1.0f}, rise).has_value()) return false;
+		state.position.z += rise;
+	}
+	state.is_dragon = is_dragon;
+	state.is_swimming = false;
+	player.attack.reset();
+	state.animation.clear();
+	const JPH::Ref<JPH::Shape> shape = is_dragon ? make_dragon_shape() : make_human_shape();
+	// whatever it touches pushes it out later
+	const JPH::PhysicsSystem& system = collision.get_system();
+	player.character->SetShape(shape, std::numeric_limits<float>::max(), system.GetDefaultBroadPhaseLayerFilter(solid_layer), system.GetDefaultLayerFilter(solid_layer), {}, {}, memory->allocator);
+	player.character->SetPosition(to_jolt(state.position));
+	return true;
+}
+
+void Simulation::soar(Player& player)
+{
+	constexpr float speed = 20.0f;
+	constexpr float slow_speed = 8.0f;
+	constexpr float side_part = 0.7f;
+	constexpr float climb_speed = 10.0f;
+	constexpr float acceleration = 22.0f;
+	constexpr float yaw_speed = 3.5f;
+	constexpr float water_distance = 0.5f;
+	PlayerState& state = player.state;
+	JPH::CharacterVirtual& character = *player.character;
+	const PlayerInput& input = player.input;
+	const glm::vec2 view = glm::length(glm::vec2(input.aim)) > 0.01f ? glm::normalize(glm::vec2(input.aim)) : glm::vec2(std::sin(state.yaw), std::cos(state.yaw));
+	const glm::vec3 aim = input.aim == glm::vec3(0.0f) ? glm::vec3(view, 0.0f) : input.aim;
+	const float forwards = glm::dot(input.direction, view);
+	// backwards, it doesn't dive
+	const glm::vec3 ahead = forwards > 0.0f ? aim * forwards : glm::vec3(view, 0.0f) * forwards * side_part;
+	glm::vec3 target = (ahead + glm::vec3(input.direction - view * forwards, 0.0f) * side_part) * (input.walks ? slow_speed : speed);
+	target.z += std::clamp(input.climb, -1.0f, 1.0f) * climb_speed;
+	if (state.is_dead) target = glm::vec3(0.0f, 0.0f, -max_fall_speed * 0.4f);
+	const glm::vec3 change = target - state.velocity;
+	const float needed = glm::length(change);
+	const float possible = acceleration * seconds_per_tick;
+	const glm::vec3 velocity = needed <= possible ? target : state.velocity + change / needed * possible;
+	character.SetLinearVelocity(to_jolt(velocity));
+	const JPH::PhysicsSystem& system = collision.get_system();
+	character.Update(seconds_per_tick, JPH::Vec3::sZero(), system.GetDefaultBroadPhaseLayerFilter(dragon_layer), system.GetDefaultLayerFilter(dragon_layer), {}, {}, memory->allocator);
+	const glm::vec3 last_position = state.position;
+	state.position = to_glm(character.GetPosition());
+	if (const std::optional<float> surface = collision.find_water_height(state.position); surface && state.position.z < *surface + water_distance)
+	{
+		state.position.z = *surface + water_distance;
+		character.SetPosition(to_jolt(state.position));
+	}
+	const glm::vec3 actual = (state.position - last_position) / seconds_per_tick;
+	state.velocity = glm::length(actual) < glm::length(velocity) ? actual : velocity;
+	state.is_on_ground = false;
+	state.air_seconds = 0.0f;
+	if (state.is_dead) return;
+	if (glm::length(input.direction) > 0.1f || input.attacks) state.yaw = turn_towards(state.yaw, std::atan2(view.x, view.y), yaw_speed * seconds_per_tick);
+	if (state.position.z < collision.get_lowest_height() - rescue_depth)
+	{
+		state.position = state.safe_position;
+		character.SetPosition(to_jolt(state.position));
+	}
 }
 
 void Simulation::set_hidden(std::size_t player, bool is_hidden)
@@ -298,7 +386,7 @@ void Simulation::fight(std::size_t index)
 	constexpr float aim_angle = 0.1f;
 	Player& player = *players[index];
 	PlayerState& state = player.state;
-	if (state.is_dead || state.is_swimming || !characters) return;
+	if (state.is_dead || state.is_swimming || state.is_dragon || !characters) return;
 	const CharacterId id = CharacterId(index);
 	const glm::vec3 view(std::sin(state.yaw), std::cos(state.yaw), 0.0f);
 	const glm::vec3 aim = player.input.aim == glm::vec3(0.0f) ? view : player.input.aim;

@@ -369,6 +369,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.known_markers = {"cave"};
 	data.closed_shrines = {"mine"};
 	data.summons = {{.name = "ghost_created_1", .end_tick = 77}};
+	data.can_be_dragon = true;
 	data.lasting_effects = {{.effect = {.name = "Fire", .carrier = game::Effect::Carrier::Item, .object = "candle", .height = 0.5f}, .ending = "FireEnd"}};
 	data.dialog_flags["talk"] = {"1;asked"};
 	data.faction_attitudes[{"evil", "player"}] = 0;
@@ -393,6 +394,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.known_markers == data.known_markers);
 	CHECK(read.closed_shrines == data.closed_shrines);
 	CHECK(read.summons.at(0).end_tick == 77);
+	CHECK(read.can_be_dragon);
 	CHECK(read.lasting_effects.at(0).effect.object == "candle");
 	CHECK(read.lasting_effects.at(0).ending == "FireEnd");
 	CHECK(read.heroes.at(0).skills == hero.skills);

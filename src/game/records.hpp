@@ -160,6 +160,9 @@ struct SaveData
 	std::vector<LastingEffect> lasting_effects;
 	std::set<std::string> closed_shrines;
 	std::vector<Summon> summons;
+	// where the story allows it, except for these zones
+	bool can_be_dragon = false;
+	std::set<std::string> disabled_dragon_zones;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

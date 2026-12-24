@@ -23,6 +23,8 @@ namespace
 constexpr const char* character_file = "Win32/Characters/Templates/PlayerHumanMale.cat";
 constexpr const char* character_animations = "Win32/Characters/HumanMale/Player_M_Base.kfm";
 constexpr const char* swimming_animations = "Win32/Characters/HumanMale/Human_M_Swim.kfm";
+constexpr const char* dragon_file = "Win32/Characters/Templates/Player_DragonMale.cat";
+constexpr const char* dragon_animations = "Win32/Characters/DragonMale/Player_Male_Dragon.kfm";
 constexpr const char* death_animations = "Win32/Characters/HumanMale/Human_M_Die.kfm";
 constexpr const char* player_speaker = "Player";
 // what the camera looks at, above the feet
@@ -255,7 +257,8 @@ void GameView::dress_player()
 	holds_weapons = game->get_simulation() && game->get_simulation()->is_fighting(own_player);
 	const std::string weapon = game->get_weapon_name(own_player);
 	weapon_ending = "_" + weapon;
-	const std::shared_ptr<const model::CharacterModel> source = library.load(character_file, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
+	const bool is_dragon = game->is_dragon();
+	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(dragon_file, {dragon_animations}) : library.load(character_file, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
 	const auto [renderer_model, is_new] = player_models.try_emplace(source.get());
 	if (is_new) renderer_model->second = renderer.add_model(source->model);
 	player_view.emplace(source, renderer_model->second);
@@ -327,6 +330,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	}
 	if (!is_free) window = Window::None;
 	if (window != Window::Inventory) book.reset();
+	if (keys.was_pressed(KeyAction::Dragon)) input.command = {.kind = game::PlayerInput::Command::Kind::ChangeForm, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Walk)) walks = !walks;
 	if (captures_mouse())
@@ -342,12 +346,13 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	const float forward = get_direction(KeyAction::Forward, KeyAction::Backward);
 	input.movement.direction = glm::vec2(std::cos(camera_yaw), -std::sin(camera_yaw)) * right + glm::vec2(std::sin(camera_yaw), std::cos(camera_yaw)) * forward;
 	input.movement.walks = walks;
+	input.movement.climb = get_direction(KeyAction::Jump, KeyAction::Descend);
 	if (captures_mouse())
 	{
 		input.movement.attacks = input.movement.attacks || keys.is_down(KeyAction::Attack);
 		// what is in the middle of the picture, as seen from the shoulder
-		constexpr float far_away = 60.0f;
-		constexpr float shoulder_height = 1.35f;
+		const float far_away = game->is_dragon() ? 200.0f : 60.0f;
+		const float shoulder_height = game->is_dragon() ? 2.2f : 1.35f;
 		const glm::vec3 view(std::cos(camera_pitch) * std::sin(camera_yaw), std::cos(camera_pitch) * std::cos(camera_yaw), std::sin(camera_pitch));
 		const glm::vec3 start = camera.position + view * camera_distance;
 		const float distance = game->get_collision()->cast_ray(start, view, far_away).value_or(far_away);
@@ -411,7 +416,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		last_state = game->get_simulation()->get_player(own_player);
 		characters.remember(*game->get_simulation()->get_characters());
 		game->tick(std::span(&input, 1));
-		input = game::PlayerInput{.movement = {.direction = input.movement.direction, .walks = walks}};
+		input = game::PlayerInput{.movement = {.direction = input.movement.direction, .walks = walks, .climb = input.movement.climb}};
 		remaining_seconds -= sim::seconds_per_tick;
 	}
 	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
@@ -430,7 +435,9 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	constexpr float max_step = 2.0f;
 	shown_position = glm::distance(last_state.position, state.position) < max_step ? glm::mix(last_state.position, state.position, part) : state.position;
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
-	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
+	const float speed = glm::length(glm::vec2(state.velocity));
+	const auto get_part = [&](glm::vec2 direction) { return speed > 0.1f ? glm::dot(glm::vec2(state.velocity), direction) / speed : 0.0f; };
+	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .is_dragon = state.is_dragon, .forwards = get_part(glm::vec2(std::sin(state.yaw), std::cos(state.yaw))), .sideways = get_part(glm::vec2(std::cos(state.yaw), -std::sin(state.yaw))), .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
 
 	const bool is_dialog_camera = place_story_camera() || (window == Window::Inventory && place_inventory_camera());
 	if (!is_dialog_camera) place_camera(seconds);
@@ -548,11 +555,15 @@ void GameView::place_camera(float seconds)
 	constexpr float return_speed = 6.0f;
 	camera.yaw = camera_yaw;
 	camera.pitch = camera_pitch;
-	const glm::vec3 eye = shown_position + glm::vec3(0.0f, 0.0f, eye_height);
+	constexpr float dragon_eye_height = 3.5f;
+	const bool is_dragon = game->is_dragon();
+	// a dragon needs more room in the picture
+	const float distance = is_dragon ? wanted_distance * 3.5f : wanted_distance;
+	const glm::vec3 eye = shown_position + glm::vec3(0.0f, 0.0f, is_dragon ? dragon_eye_height : eye_height);
 	const glm::vec3 backwards = -glm::vec3(std::cos(camera_pitch) * std::sin(camera_yaw), std::cos(camera_pitch) * std::cos(camera_yaw), std::sin(camera_pitch));
 	// comes closer at once if something is in the way, and goes back slowly
-	const float free_distance = game->get_collision()->cast_sphere(eye, camera_radius, backwards, wanted_distance).value_or(wanted_distance);
-	camera_distance = std::min(free_distance, camera_distance + return_speed * seconds);
+	const float free_distance = game->get_collision()->cast_sphere(eye, camera_radius, backwards, distance).value_or(distance);
+	camera_distance = std::min(free_distance, camera_distance + (is_dragon ? return_speed * 3.0f : return_speed) * seconds);
 	camera.position = eye + backwards * camera_distance;
 }
 

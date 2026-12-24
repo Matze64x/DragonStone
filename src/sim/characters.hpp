@@ -75,6 +75,8 @@ struct PlayerBody
 	glm::vec3 position{0.0f};
 	float yaw = 0.0f;
 	bool can_be_attacked = true;
+	// those on the ground don't fight with it
+	bool is_dragon = false;
 };
 
 // something bad that lasts for a while
@@ -276,6 +278,8 @@ public:
 	// The way to the middle of the enemy that is nearest to this direction. The angle is how much it may be to the side.
 	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	void shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f, CharacterId target = no_character);
+	// from any place, as fast as that in meters per second
+	void shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius);
 	const rpg::Fighter* find_fighter(CharacterId id) const;
 	void kill(std::size_t character, CharacterId attacker);
 	CharacterMemory remember(std::size_t character) const;
@@ -524,6 +528,7 @@ private:
 	std::size_t get_faction_index(const std::string& name);
 	int get_attitude(CharacterId first, CharacterId second) const;
 	void remember_attitudes();
+	bool is_dragon(CharacterId id) const { return id >= 0 && std::size_t(id) < players.size() && players[std::size_t(id)].is_dragon; }
 	float get_radius(CharacterId id) const;
 	float get_height(CharacterId id) const;
 	float find_yaw(CharacterId id) const;

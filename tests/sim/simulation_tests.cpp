@@ -342,3 +342,44 @@ TEST_CASE("the water stops a long fall")
 	CHECK(lowest > -10.0f);
 	CHECK(simulation.get_player(0).position.z == Approx(-1.4f).margin(0.1));
 }
+
+TEST_CASE("dragons fly, and only they are stopped by some walls")
+{
+	TestLevel level;
+	level.add_box({40.0f, 1.0f, 40.0f}, {0.0f, 14.0f, 0.0f});
+	level.placements.back().is_dragon_wall = true;
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.1f}, 0.0f);
+	run(simulation, 0.5f);
+	REQUIRE(simulation.set_dragon(0, true));
+	CHECK(simulation.get_player(0).position.z > 2.0f);
+	run(simulation, 1.0f);
+	// it hovers
+	const float height = simulation.get_player(0).position.z;
+	run(simulation, 1.0f);
+	CHECK(simulation.get_player(0).position.z == Approx(height).margin(0.05));
+	simulation.set_input(0, {.climb = 1.0f});
+	run(simulation, 1.0f);
+	CHECK(simulation.get_player(0).position.z > height + 3.0f);
+	simulation.set_input(0, {.direction = {0.0f, 1.0f}, .aim = {0.0f, 1.0f, 0.0f}});
+	run(simulation, 3.0f);
+	CHECK(simulation.get_player(0).position.y == Approx(11.8f).margin(0.2));
+	// as a human, one falls down and walks through it
+	REQUIRE(simulation.set_dragon(0, false));
+	run(simulation, 4.0f);
+	CHECK(simulation.get_player(0).position.y > 15.0f);
+	CHECK(simulation.get_player(0).position.z < 1.0f);
+}
+
+TEST_CASE("nobody becomes a dragon below a ceiling")
+{
+	TestLevel level;
+	level.add_box({40.0f, 40.0f, 1.0f}, {0.0f, 0.0f, 3.5f});
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.1f}, 0.0f);
+	run(simulation, 0.5f);
+	CHECK_FALSE(simulation.set_dragon(0, true));
+	CHECK_FALSE(simulation.get_player(0).is_dragon);
+}

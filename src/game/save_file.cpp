@@ -17,13 +17,14 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 6;
+constexpr uint32_t format_version = 7;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
 constexpr uint32_t effect_version = 4;
 constexpr uint32_t shrine_version = 5;
 constexpr uint32_t summon_version = 6;
+constexpr uint32_t dragon_version = 7;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -341,6 +342,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= effect_version) transfer(archive, value.lasting_effects);
 	if (archive.version >= shrine_version) transfer(archive, value.closed_shrines);
 	if (archive.version >= summon_version) transfer(archive, value.summons);
+	if (archive.version >= dragon_version) transfer_all(archive, value.can_be_dragon, value.disabled_dragon_zones);
 }
 
 // FNV-1a; against damage, not against cheating

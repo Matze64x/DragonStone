@@ -81,7 +81,9 @@ struct PlayerInput
 			CloseTrade,
 			// to one of the shrines that can be chosen
 			Travel,
-			CloseShrine
+			CloseShrine,
+			// becomes a dragon, or a human again
+			ChangeForm
 		};
 
 		Kind kind = Kind::Take;
@@ -135,6 +137,8 @@ struct Cheats
 	bool has_free_skills = false;
 	bool kills_at_once = false;
 	bool is_flying = false;
+	// everywhere
+	bool is_dragon_allowed = false;
 };
 
 // The whole campaign: the level where the players are, and everything that is kept while they are elsewhere. It shows nothing by itself. Levels are loaded by whoever
@@ -308,6 +312,7 @@ public:
 	// The shrine that is used, null if there is none, and where one can go from there.
 	const world::Shrine* get_open_shrine() const { return open_shrine; }
 	std::vector<const world::Shrine*> get_destinations() const;
+	bool is_dragon() const;
 	const world::MapData& get_map_data() const { return map_data; }
 	bool is_marker_known(const world::Marker& marker) const { return known_markers.contains(marker.name); }
 	bool has_event(const std::string& name) const { return global_events.contains(name); }
@@ -378,6 +383,9 @@ private:
 	// a blow out of a jump, once the player lands
 	bool wants_jump_attack = false;
 	bool was_swimming = false;
+	bool can_be_dragon = false;
+	std::set<std::string> disabled_dragon_zones;
+	uint64_t next_fire_tick = 0;
 	std::vector<LastingEffect> lasting_effects;
 	std::vector<Effect> effects;
 	Cheats cheats;
@@ -513,6 +521,10 @@ private:
 	// whoever strikes or casts is seen again
 	void end_hiding();
 	void tick_jump_attack(const PlayerInput& input);
+	// why the player can't become a dragon now; nullopt if it is possible
+	std::optional<std::string> find_dragon_obstacle() const;
+	void change_form();
+	void tick_dragon(const PlayerInput& input);
 	// returns false if nothing has happened
 	bool cast_at_enemy(const std::string& name, const world::Skill::Level& learned);
 	void use_shrine(const world::Shrine& shrine, glm::vec3 position);
@@ -620,6 +632,9 @@ private:
 	void call_item_sound(Values parameters);
 	void call_load_sound_bank(Values parameters);
 	void call_show_marker(Values parameters);
+	void call_allow_dragon(Values parameters);
+	void call_change_form(Values parameters);
+	void call_set_dragon_zone(Values parameters);
 	void call_set_shrine_active(Values parameters);
 	void call_set_shrine_known(Values parameters);
 	void call_character_effect(Values parameters);

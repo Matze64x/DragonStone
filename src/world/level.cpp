@@ -319,6 +319,7 @@ private:
 			{
 				placement.is_visible = is_against_dragons;
 				placement.is_solid = placement.is_solid && is_blocker;
+				placement.stops_dragons = is_against_dragons;
 				for (model::Mesh& mesh : level.models[*model].meshes)
 				{
 					mesh.material.is_force_field = is_against_dragons;

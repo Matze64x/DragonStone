@@ -21,6 +21,8 @@ enum class KeyAction : uint8_t
 	Right,
 	Jump,
 	Walk,
+	Dragon,
+	Descend,
 	Interact,
 	Attack,
 	Health,

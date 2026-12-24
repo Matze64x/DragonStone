@@ -62,7 +62,7 @@ TriangleSoup collect_triangles(const Geometry& geometry)
 	for (const SolidPlacement& placement : geometry.placements)
 	{
 		// their visible parts are there twice
-		if (placement.is_barrier || placement.is_water) continue;
+		if (placement.is_barrier || placement.is_water || placement.is_dragon_wall) continue;
 		if (placement.is_door) continue;
 		const SolidMesh& mesh = geometry.meshes.at(placement.mesh);
 		const int first = int(soup.vertices.size());

@@ -180,6 +180,11 @@ void Game::run_command(const PlayerInput::Command& command)
 		}
 		case Kind::CloseContainer: open_container.reset(); break;
 		case Kind::CloseShrine: open_shrine = nullptr; break;
+		case Kind::ChangeForm:
+			if (dialog || cutscene || camera_shot || message) return;
+			if (const std::optional<std::string> obstacle = find_dragon_obstacle()) return show_notice(*obstacle);
+			change_form();
+			break;
 		case Kind::Travel:
 		{
 			const std::vector<const world::Shrine*> destinations = get_destinations();

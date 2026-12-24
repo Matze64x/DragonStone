@@ -24,6 +24,8 @@ struct PlayerInput
 	bool jumps = false;
 	// as long as it is true, one blow follows another
 	bool attacks = false;
+	// up or down, from -1 to 1; only for dragons
+	float climb = 0.0f;
 	// where to aim; the direction that the character looks in if it is 0
 	glm::vec3 aim{0.0f};
 };
@@ -51,6 +53,8 @@ struct PlayerState
 	bool is_on_ground = false;
 	// it can't fight then
 	bool is_swimming = false;
+	// it flies, and everybody on the ground is too small for it
+	bool is_dragon = false;
 	// how long it has been in the air
 	float air_seconds = 0.0f;
 	// the last place where it stood firmly
@@ -89,6 +93,8 @@ public:
 	void kill_player(std::size_t player);
 	// goes where it aims, through everything
 	void set_flying(std::size_t player, bool is_flying);
+	// Changes its body. Returns false if there isn't enough room for the larger one.
+	bool set_dragon(std::size_t player, bool is_dragon);
 	// nobody notices it
 	void set_hidden(std::size_t player, bool is_hidden);
 	// Plays an animation for a skill, such as "skill_cast_self". The character may rush forwards until it strikes. Returns false if it can't begin one now.
@@ -117,6 +123,7 @@ private:
 	void move(Player& player);
 	void fly(Player& player);
 	void swim(Player& player, float surface);
+	void soar(Player& player);
 	void fight(std::size_t index);
 	// takes away the part of the velocity that leads into other characters
 	glm::vec2 avoid_characters(glm::vec3 position, glm::vec2 velocity) const;

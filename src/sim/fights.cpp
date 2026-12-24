@@ -23,6 +23,8 @@ constexpr float help_distance = 12.0f;
 constexpr int max_slots = 10;
 constexpr float player_radius = 0.32f;
 constexpr float player_height = 1.8f;
+constexpr float dragon_radius = 1.7f;
+constexpr float dragon_height = 3.4f;
 // of the arms and the weapon, without the bodies
 constexpr float reach = 1.3f;
 // one may step back a bit, but not much
@@ -138,6 +140,12 @@ int Characters::get_attitude(CharacterId first, CharacterId second) const
 
 bool Characters::are_enemies(CharacterId first, CharacterId second) const
 {
+	const auto is_out_of_reach = [&](CharacterId player, CharacterId other)
+	{
+		const Character* const character = find(other);
+		return player >= 0 && std::size_t(player) < players.size() && players[std::size_t(player)].is_dragon && character && !character->source.flies;
+	};
+	if (is_out_of_reach(first, second) || is_out_of_reach(second, first)) return false;
 	// whoever serves the players has the same enemies
 	if (serves_players(first)) first = 0;
 	if (serves_players(second)) second = 0;
@@ -192,12 +200,14 @@ const rpg::Fighter* Characters::find_fighter(CharacterId id) const
 
 float Characters::get_radius(CharacterId id) const
 {
+	if (is_dragon(id)) return dragon_radius;
 	const Character* const character = find(id);
 	return character ? character->source.radius : player_radius;
 }
 
 float Characters::get_height(CharacterId id) const
 {
+	if (is_dragon(id)) return dragon_height;
 	const Character* const character = find(id);
 	return character ? character->source.height : player_height;
 }
@@ -766,6 +776,13 @@ std::optional<glm::vec3> Characters::find_aim(CharacterId attacker, glm::vec3 di
 void Characters::shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius, CharacterId target)
 {
 	if (const std::optional<glm::vec3> position = find_position(attacker)) launch({.position = *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part), .owner = attacker, .impact = impact, .explosion_radius = explosion_radius, .target = target}, direction);
+}
+
+void Characters::shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius)
+{
+	const std::size_t count = projectiles.size();
+	launch({.position = start, .owner = attacker, .impact = impact, .explosion_radius = explosion_radius}, direction);
+	if (projectiles.size() > count) projectiles.back().velocity = glm::normalize(projectiles.back().velocity) * speed;
 }
 
 void Characters::launch(Projectile projectile, glm::vec3 direction)

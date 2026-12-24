@@ -29,6 +29,10 @@ public:
 		float running_speed = 6.0f;
 		bool is_on_ground = true;
 		bool swims = false;
+		// flies as a dragon; how much it goes forwards and to the right, from -1 to 1
+		bool is_dragon = false;
+		float forwards = 0.0f;
+		float sideways = 0.0f;
 		float air_seconds = 0.0f;
 		float vertical_speed = 0.0f;
 		// that it was told to play, in lower case; empty if there is none

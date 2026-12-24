@@ -136,6 +136,9 @@ void Game::add_story_calls()
 		{"ItemSoundEvent", &Game::call_item_sound},
 		{"EngineLoadSoundBank", &Game::call_load_sound_bank},
 		{"ShowMarker", &Game::call_show_marker},
+		{"CharacterEnableMorphToDragon", &Game::call_allow_dragon},
+		{"EngineMorphToDragon", &Game::call_change_form},
+		{"TriggerSetEnableAntiDragon", &Game::call_set_dragon_zone},
 		{"ItemSetWaypointActive", &Game::call_set_shrine_active},
 		{"ItemSetWaypointDiscovered", &Game::call_set_shrine_known},
 		{"CharacterPlayEffect", &Game::call_character_effect},
@@ -208,6 +211,7 @@ bool Game::query(const std::string& name, std::span<story::Value> parameters)
 	else if (name == "CharacterGetXP") parameters.back() = int32_t(hero.experience);
 	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(rpg::max_learned_level);
 	else if (name == "CharacterGetSkillLevel") parameters.back() = int32_t(rpg::get_skill_level(hero, get_text(parameters, 1)));
+	else if (name == "IsDragon") return is_dragon();
 	else if (name.starts_with("CharacterGet")) parameters.back() = int32_t(0);
 	else
 	{
@@ -761,6 +765,23 @@ void Game::call_set_shrine_known(Values parameters)
 	if (shrine == map_data.shrines.end()) return;
 	if (get_integer(parameters, 1) != 0) known_markers.insert(shrine->marker);
 	else known_markers.erase(shrine->marker);
+}
+
+void Game::call_allow_dragon(Values parameters)
+{
+	can_be_dragon = get_integer(parameters, 1) != 0;
+}
+
+void Game::call_change_form(Values)
+{
+	change_form();
+}
+
+void Game::call_set_dragon_zone(Values parameters)
+{
+	const std::string zone = get_name(parameters, 0);
+	if (get_integer(parameters, 1) != 0) disabled_dragon_zones.erase(zone);
+	else disabled_dragon_zones.insert(zone);
 }
 
 void Game::call_show_marker(Values parameters)

@@ -55,7 +55,10 @@ Geometry build_geometry(const world::Level& level)
 	};
 	for (const world::Placement& placement : level.placements)
 	{
-		if (placement.is_solid) add_placement(placement.model, placement.transform, false, placement.name.empty() ? std::string() : "scenery/" + formats::to_lower(placement.name));
+		if (!placement.is_solid && !placement.stops_dragons) continue;
+		const std::size_t count = geometry.placements.size();
+		add_placement(placement.model, placement.transform, false, placement.name.empty() ? std::string() : "scenery/" + formats::to_lower(placement.name));
+		if (!placement.is_solid && geometry.placements.size() > count) geometry.placements.back().is_dragon_wall = true;
 	}
 	for (std::size_t i = 0; i < level.items.size(); i++)
 	{

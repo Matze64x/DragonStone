@@ -35,6 +35,8 @@ struct Placement
 	bool is_solid = true;
 	// some only keep others from going there
 	bool is_visible = true;
+	// not even a dragon gets through, though others may
+	bool stops_dragons = false;
 };
 
 // Something that nobody can see, but that keeps characters from going there.

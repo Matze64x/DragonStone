@@ -2,6 +2,7 @@ add_library(game STATIC
 	cheats.cpp
 	dialog_player.cpp
 	dialog_player.hpp
+	dragon.cpp
 	fights.cpp
 	game.cpp
 	game.hpp

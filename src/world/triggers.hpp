@@ -51,9 +51,18 @@ struct Area
 	bool contains(glm::vec3 position) const;
 };
 
+// a ball in which nobody can be a dragon
+struct DragonZone
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	float radius = 0.0f;
+};
+
 // all of an episode, by their names in lower case
 struct Triggers
 {
+	std::unordered_map<std::string, DragonZone> dragon_zones;
 	std::unordered_map<std::string, Point> points;
 	std::unordered_map<std::string, Area> areas;
 };

@@ -80,7 +80,12 @@ Triggers load_triggers(const formats::GameFiles& files, Episode episode)
 			const std::string name = formats::to_lower(get_attribute(trigger, "UUID"));
 			const std::string_view type = get_attribute(trigger, "Type");
 			std::string level = make_level_directory(get_attribute(*base, "Region"), base->find_attribute("SubRegion").value_or("Main"));
-			if (std::optional<Area> area = read_area(*contents))
+			constexpr std::string_view dragon_zone_type = "14";
+			if (type == dragon_zone_type)
+			{
+				if (const std::optional<Point> middle = read_point(*contents)) triggers.dragon_zones.try_emplace(name, DragonZone{.level_directory = std::move(level), .position = middle->position, .radius = parse_float(contents->find_attribute("m_fInnerRange").value_or("0"))});
+			}
+			else if (std::optional<Area> area = read_area(*contents))
 			{
 				area->level_directory = std::move(level);
 				area->kind = to_kind(type);

@@ -52,7 +52,7 @@ const char* get_animation(std::string_view name)
 bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 {
 	rpg::Hero& hero = heroes.front();
-	if (slot >= hero.slots.size() || hero.slots[slot].empty() || is_dead(0)) return true;
+	if (slot >= hero.slots.size() || hero.slots[slot].empty() || is_dead(0) || is_dragon()) return true;
 	const std::string name = hero.slots[slot];
 	const auto tell = [&](const char* text)
 	{

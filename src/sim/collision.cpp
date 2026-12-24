@@ -84,6 +84,8 @@ struct Collision::Layers
 		table.MapObjectToBroadPhaseLayer(solid_layer, JPH::BroadPhaseLayer(0));
 		table.MapObjectToBroadPhaseLayer(barrier_layer, JPH::BroadPhaseLayer(0));
 		table.MapObjectToBroadPhaseLayer(water_layer, JPH::BroadPhaseLayer(0));
+		table.MapObjectToBroadPhaseLayer(dragon_wall_layer, JPH::BroadPhaseLayer(0));
+		table.MapObjectToBroadPhaseLayer(dragon_layer, JPH::BroadPhaseLayer(0));
 		return table;
 	}
 	static const JPH::ObjectLayerPairFilterTable& make_pairs(JPH::ObjectLayerPairFilterTable& table)
@@ -91,6 +93,7 @@ struct Collision::Layers
 		table.EnableCollision(solid_layer, solid_layer);
 		// characters move as if they were in the first one
 		table.EnableCollision(solid_layer, barrier_layer);
+		for (const JPH::ObjectLayer layer : {solid_layer, barrier_layer, dragon_wall_layer}) table.EnableCollision(dragon_layer, layer);
 		return table;
 	}
 };
@@ -130,7 +133,7 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 		const JPH::Ref<JPH::Shape>& shape = shapes[indices.at({placement.mesh, scale})];
 		if (!shape || scale <= 0.0f) continue;
 		const glm::quat rotation = glm::normalize(glm::quat_cast(glm::mat3(placement.transform) / scale));
-		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, placement.is_water ? water_layer : placement.is_barrier ? barrier_layer : solid_layer);
+		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, placement.is_water ? water_layer : placement.is_dragon_wall ? dragon_wall_layer : placement.is_barrier ? barrier_layer : solid_layer);
 		const JPH::Body* const body = bodies.CreateBody(settings);
 		if (!body) continue;
 		added.push_back(body->GetID());

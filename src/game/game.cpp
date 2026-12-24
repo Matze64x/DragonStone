@@ -175,6 +175,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	if (is_watching || (wanted_skill && tick_count > wanted_skill->end_tick)) wanted_skill.reset();
 	if (wanted_skill && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
 	tick_jump_attack(is_watching ? PlayerInput() : input);
+	tick_dragon(is_watching ? PlayerInput() : input);
 	simulation->tick();
 	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
 	handle_reports();
@@ -613,7 +614,7 @@ std::optional<Target> Game::find_target(std::size_t player) const
 void Game::interact(std::size_t player)
 {
 	const std::optional<Target> target = find_target(player);
-	if (!target) return;
+	if (!target || is_dragon()) return;
 	if (target->kind == Target::Kind::Character && simulation->get_characters()->get_state(target->index).is_dead) loot(target->index);
 	else if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
 	else use_item(level->items[target->index]);

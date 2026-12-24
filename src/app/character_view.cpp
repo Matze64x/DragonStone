@@ -72,6 +72,20 @@ float CharacterView::choose(const Motion& motion)
 	// a blow comes before everything else
 	if (!motion.ending.empty() && !motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
 	const bool is_moving = motion.speed > 0.1f;
+	if (motion.is_dragon)
+	{
+		// steeper than that, it dives or rises
+		constexpr float steepness = 0.35f;
+		constexpr float hovering_speed = 2.0f;
+		const float speed = std::max(std::hypot(motion.speed, motion.vertical_speed), 0.1f);
+		if (speed < hovering_speed) play("Still");
+		else if (motion.forwards > 0.3f && motion.vertical_speed < -speed * steepness) play("F_Dive");
+		else if (motion.vertical_speed > speed * steepness) play(motion.forwards > 0.3f ? "F_Rise" : "Still");
+		else if (motion.forwards < -0.3f) play("B_Normal");
+		else if (std::abs(motion.sideways) > std::abs(motion.forwards)) play(motion.sideways > 0.0f ? "R_Normal" : "L_Normal");
+		else if (!play("F_Normal")) play("Fly_01");
+		return 1.0f;
+	}
 	if (motion.swims)
 	{
 		play(is_moving ? "Swim_F" : "Swim_Still");

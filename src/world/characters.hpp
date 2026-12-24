@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -68,6 +69,11 @@ struct Character
 	// that decides who are its friends
 	std::string faction;
 	CombatValues combat;
+	// The ending of the animations for its weapon, such as "1h"; empty if it isn't known. Its meshes by the slot of the model, while it fights and while it doesn't. Whoever knows the
+	// items fills them in.
+	std::string weapon;
+	std::map<std::string, std::string> held_weapons;
+	std::map<std::string, std::string> stowed_weapons;
 	// of the feet, in meters
 	glm::vec3 position{0.0f};
 	// that it looks in, of length 1
@@ -89,6 +95,8 @@ struct Character
 
 // Those of all levels by their names in lower case, as the story moves some of them to other levels.
 std::unordered_map<std::string, Character> load_all_characters(const formats::GameFiles& files, Episode episode);
+// One of each kind, by its name in lower case, as the story lets some of them appear. They have no names and places.
+std::unordered_map<std::string, Character> load_character_prototypes(const formats::GameFiles& files, Episode episode);
 // Those that are in a level at the beginning; the problems get what is missing.
 std::vector<Character> load_characters(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
 } // namespace world

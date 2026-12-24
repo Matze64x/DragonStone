@@ -7,6 +7,7 @@
 #include "formats/text.hpp"
 #include "game/game.hpp"
 #include "rpg/combat.hpp"
+#include "rpg/equipment.hpp"
 #include "rpg/treasure.hpp"
 
 namespace game
@@ -29,20 +30,26 @@ std::string get_body_id(const std::string& name)
 
 std::string Game::get_weapon_name(std::size_t player) const
 {
-	const auto& worn = heroes.at(player).inventory.get_worn();
-	const auto get_type = [&](const char* slot) -> std::string
+	return rpg::get_weapon_name(heroes.at(player).inventory, item_data);
+}
+
+void Game::equip(world::Character& character) const
+{
+	const auto entries = item_data.inventories.find(character.inventory);
+	if (entries == item_data.inventories.end()) return;
+	rpg::Inventory inventory;
+	for (const world::InventoryEntry& entry : entries->second)
 	{
-		const auto stack = worn.find(slot);
-		const world::ItemPrototype* const prototype = stack == worn.end() ? nullptr : item_data.find(stack->second.prototype);
-		return prototype ? prototype->sub_type : std::string();
-	};
-	const std::string right = get_type("handR");
-	const std::string left = get_type("handL");
-	if (right == "WeaponBow" || left == "WeaponBow") return "bow";
-	if (right.ends_with("2H") || left.ends_with("2H")) return "2hsw";
-	if (right.ends_with("1H") && left.ends_with("1H")) return "dw";
-	if (right.ends_with("1H") || left.ends_with("1H")) return right == "WeaponShield" || left == "WeaponShield" ? "1hsh" : "1h";
-	return "ua";
+		const world::ItemPrototype* const prototype = item_data.find(entry.prototype);
+		// the models have their own clothes
+		if (!entry.is_worn || !prototype || prototype->type != "Weapon") continue;
+		inventory.add({.prototype = entry.prototype, .name = {}, .amount = 1}, item_data);
+		inventory.wear(inventory.get_bag().size() - 1, item_data);
+	}
+	if (inventory.get_worn().empty()) return;
+	character.weapon = rpg::get_weapon_name(inventory, item_data);
+	character.held_weapons = rpg::get_worn_meshes(inventory, item_data, true);
+	character.stowed_weapons = rpg::get_worn_meshes(inventory, item_data, false);
 }
 
 void Game::tick_heroes()

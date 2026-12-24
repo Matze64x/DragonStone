@@ -462,7 +462,7 @@ void GameView::draw_fight() const
 	// a red shade for a moment after a blow
 	constexpr float shade_ticks = 20.0f;
 	const float age = float(game->get_tick_count() - game->get_last_hit_tick());
-	if (game->get_last_hit_tick() > 0 && age < shade_ticks) list->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(160, 0, 0, int(70.0f * (1.0f - age / shade_ticks))));
+	if (game->get_last_hit_tick() > 0 && age < shade_ticks) list->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(160, 0, 0, int(35.0f * (1.0f - age / shade_ticks))));
 }
 
 void GameView::draw_target()

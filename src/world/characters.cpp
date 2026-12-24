@@ -146,23 +146,13 @@ public:
 		character.title = get_own("Name");
 		character.script = get_own("Script").empty() ? prototype->second.script : std::string(get_own("Script"));
 		character.dialog = get_own("Dialog");
-		character.faction = prototype->second.faction;
-		character.combat = prototype->second.combat;
+		copy_prototype(prototype->second, character);
 		character.inventory = get_own("InventoryPrototype").empty() ? prototype->second.inventory : formats::to_lower(get_own("InventoryPrototype"));
 		character.position = read_vector(*position);
 		// they look against the second axis of their models
 		character.direction = read_rotation(*rotation) * glm::vec3(0.0f, -1.0f, 0.0f);
-		character.walking_speed = prototype->second.walking_speed;
-		character.running_speed = prototype->second.running_speed;
-		character.sight = prototype->second.sight;
-		character.flies = prototype->second.flies;
 		character.is_fixed = get_own("FreezePhysics") == "1";
 		if (const std::optional<std::string_view> range = source.find_attribute("CullingRange")) character.max_distance = parse_float(*range);
-		if (const auto size = sizes.find(prototype->second.physics); size != sizes.end())
-		{
-			character.radius = size->second.radius;
-			character.height = size->second.height;
-		}
 		// the first one that there is counts
 		for (const std::string_view name : {get_own("VisualPrototypeUUIDOverride"), get_own("VisualPrototypeUUID"), std::string_view(prototype->second.visual)})
 		{
@@ -175,7 +165,35 @@ public:
 		return character;
 	}
 
+	std::unordered_map<std::string, Character> make_all() const
+	{
+		std::unordered_map<std::string, Character> characters;
+		for (const auto& [name, prototype] : prototypes)
+		{
+			Character character{.prototype = name, .script = prototype.script, .inventory = prototype.inventory};
+			copy_prototype(prototype, character);
+			if (const auto visual = visuals.find(prototype.visual); visual != visuals.end()) character.model_file = visual->second;
+			characters.try_emplace(formats::to_lower(name), std::move(character));
+		}
+		return characters;
+	}
+
 private:
+	// what is the same for all of them
+	void copy_prototype(const Prototype& prototype, Character& character) const
+	{
+		character.faction = prototype.faction;
+		character.combat = prototype.combat;
+		character.walking_speed = prototype.walking_speed;
+		character.running_speed = prototype.running_speed;
+		character.sight = prototype.sight;
+		character.flies = prototype.flies;
+		const auto size = sizes.find(prototype.physics);
+		if (size == sizes.end()) return;
+		character.radius = size->second.radius;
+		character.height = size->second.height;
+	}
+
 	std::unordered_map<std::string, Prototype> prototypes;
 	std::unordered_map<std::string, std::string> visuals;
 	std::unordered_map<std::string, Size> sizes;
@@ -191,6 +209,11 @@ std::vector<Character> load_characters(const formats::GameFiles& files, Episode 
 		if (std::optional<Character> character = reader.read(source, problems)) characters.push_back(std::move(*character));
 	});
 	return characters;
+}
+
+std::unordered_map<std::string, Character> load_character_prototypes(const formats::GameFiles& files, Episode episode)
+{
+	return Reader(files, episode).make_all();
 }
 
 std::unordered_map<std::string, Character> load_all_characters(const formats::GameFiles& files, Episode episode)

@@ -230,6 +230,8 @@ private:
 		bool is_dead = false;
 		bool can_attack = true;
 		bool can_be_attacked = true;
+		bool can_be_hurt = true;
+		bool can_die = true;
 		// what it thinks of groups and characters, instead of what its group does; in lower case
 		std::map<std::string, int> faction_attitudes;
 		std::map<std::string, int> character_attitudes;
@@ -287,6 +289,7 @@ private:
 	std::unique_ptr<story::StoryMachine> story_machine;
 	std::unordered_map<std::string, void (Game::*)(Values)> story_calls;
 	std::unordered_map<std::string, world::Character> all_characters;
+	std::unordered_map<std::string, world::Character> character_prototypes;
 	world::Triggers triggers;
 	std::unordered_map<std::string, world::Path> paths;
 	std::unordered_map<std::string, world::Quest> quests;
@@ -320,6 +323,8 @@ private:
 	std::vector<rpg::Hero> heroes{1};
 	uint64_t last_hit_tick = 0;
 	uint64_t death_tick = 0;
+	// of those that the story let appear, for their names
+	uint64_t created_count = 0;
 	// where the players came into the level
 	LevelRequest arrival;
 	std::optional<uint64_t> armed_version;
@@ -386,6 +391,10 @@ private:
 	void apply_attitudes(std::size_t character, const CharacterRecord& record);
 	std::string get_object(sim::CharacterId id) const;
 	void loot(std::size_t character);
+	// gives it the weapons out of its inventory
+	void equip(world::Character& character) const;
+	void change_character(const std::string& name, bool CharacterRecord::* what, bool value);
+	bool is_in_area(const std::string& area, glm::vec3 position) const;
 	void update_factions();
 	void end_camera_shot();
 	void show_message(Message next);
@@ -445,6 +454,11 @@ private:
 	void call_character_set_quest_mark(Values parameters);
 	void call_character_dies(Values parameters);
 	void call_character_set_can_attack(Values parameters);
+	void call_character_set_can_be_hurt(Values parameters);
+	void call_character_set_can_die(Values parameters);
+	void call_character_set_health(Values parameters);
+	void call_create_character(Values parameters);
+	void call_kill_prototype_in_area(Values parameters);
 	void call_character_set_can_be_attacked(Values parameters);
 	void call_align_character_to_faction(Values parameters);
 	void call_align_character_to_character(Values parameters);

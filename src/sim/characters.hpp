@@ -161,6 +161,12 @@ public:
 	void set_attitude(std::size_t character, CharacterId other, int attitude);
 	void set_can_attack(std::size_t character, bool can_attack);
 	void set_can_be_attacked(std::size_t character, bool can_be_attacked);
+	// others may still fight with it
+	void set_can_be_hurt(std::size_t character, bool can_be_hurt);
+	// otherwise, a bit of its health is always left
+	void set_can_die(std::size_t character, bool can_die);
+	// as a part of the whole, from 0 to 1; it doesn't die of it
+	void set_health(std::size_t character, float part);
 	// with everything that the player wears
 	void set_player_fighter(std::size_t player, const rpg::Fighter& fighter);
 	// whether they would fight if they saw each other
@@ -297,6 +303,8 @@ private:
 		bool is_primary = false;
 		bool can_attack = true;
 		bool can_be_attacked = true;
+		bool can_be_hurt = true;
+		bool can_die = true;
 		// its script has no functions for it
 		bool is_peaceful = false;
 		// its mood has changed, so something else has to run

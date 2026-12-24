@@ -95,6 +95,22 @@ void Characters::set_can_be_attacked(std::size_t character, bool can_be_attacked
 	characters.at(character).can_be_attacked = can_be_attacked;
 }
 
+void Characters::set_can_be_hurt(std::size_t character, bool can_be_hurt)
+{
+	characters.at(character).can_be_hurt = can_be_hurt;
+}
+
+void Characters::set_can_die(std::size_t character, bool can_die)
+{
+	characters.at(character).can_die = can_die;
+}
+
+void Characters::set_health(std::size_t index, float part)
+{
+	CharacterState& state = characters.at(index).state;
+	if (!state.is_dead) state.health = std::max(state.max_health * std::clamp(part, 0.0f, 1.0f), 1.0f);
+}
+
 void Characters::set_player_fighter(std::size_t player, const rpg::Fighter& fighter)
 {
 	if (player_fighters.size() <= player) player_fighters.resize(player + 1);
@@ -261,13 +277,12 @@ void Characters::think(Character& character)
 std::string Characters::find_variant(const Character& character, const std::string& name) const
 {
 	if (!character.animation_times) return {};
-	// Humans have them for all weapons. Which one they hold isn't known yet, so it is a sword if there is one.
-	for (const std::string_view ending : {"", "_1h", "_1hsh", "_2hsw", "_dw", "_ua", "_bow"})
-	{
-		std::string variant = name + std::string(ending);
-		if (character.animation_times->contains(variant)) return variant;
-	}
-	return {};
+	const std::string for_weapon = name + "_" + character.source.weapon;
+	if (!character.source.weapon.empty() && character.animation_times->contains(for_weapon)) return for_weapon;
+	if (character.animation_times->contains(name)) return name;
+	// those of skeletons with a bow end like that as well
+	std::string for_bow = name + "_bow";
+	return character.source.weapon.empty() && character.animation_times->contains(for_bow) ? for_bow : std::string();
 }
 
 std::string Characters::find_attack(const Character& character, Attack::Kind kind, bool runs_in, uint32_t choice) const
@@ -295,6 +310,8 @@ std::string Characters::find_attack(const Character& character, Attack::Kind kin
 	{
 		if (std::string animation = find_variant(character, std::format("melee_static_0{}", (choice + i) % count + 1)); !animation.empty()) return animation;
 	}
+	// whoever has a bow kicks
+	if (std::string animation = find_variant(character, "melee_small_01"); !animation.empty()) return animation;
 	return find_variant(character, "melee_forward_01");
 }
 
@@ -442,7 +459,7 @@ void Characters::deal(CharacterId attacker, CharacterId victim, rpg::DamageKind 
 	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
 	Character* const character = find(victim);
 	if (!character) return;
-	character->state.health = std::max(character->state.health - blow.damage, 0.0f);
+	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage, character->can_die ? 0.0f : 1.0f);
 	if (character->state.health <= 0.0f)
 	{
 		kill(std::size_t(victim - first_character_id), attacker);

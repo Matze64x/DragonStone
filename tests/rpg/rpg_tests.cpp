@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "rpg/combat.hpp"
+#include "rpg/equipment.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/inventory.hpp"
 #include "rpg/treasure.hpp"
@@ -173,4 +174,24 @@ TEST_CASE("blows do the damage of the weapon")
 	const rpg::Blow critical = rpg::roll_blow(lucky, bare, rpg::DamageKind::Melee, 1.5f, random);
 	CHECK(critical.is_critical);
 	CHECK(critical.damage == 30.0f);
+}
+
+TEST_CASE("weapons are in the hands or on the back")
+{
+	world::ItemData data = make_data();
+	data.prototypes["sword"].mesh = "Sword_A";
+	data.prototypes["bow"].mesh = "Bow_A";
+	rpg::Inventory inventory;
+	CHECK(rpg::get_weapon_name(inventory, data) == "ua");
+	inventory.add({.prototype = "sword"}, data);
+	REQUIRE(inventory.wear(0, data));
+	CHECK(rpg::get_weapon_name(inventory, data) == "1h");
+	CHECK(rpg::get_worn_meshes(inventory, data, true) == std::map<std::string, std::string>{{"handR", "Sword_A"}});
+	CHECK(rpg::get_worn_meshes(inventory, data, false) == std::map<std::string, std::string>{{"weaponSlotBack", "Sword_A"}});
+	inventory.add({.prototype = "shield"}, data);
+	REQUIRE(inventory.wear(0, data));
+	CHECK(rpg::get_weapon_name(inventory, data) == "1hsh");
+	inventory.add({.prototype = "bow"}, data);
+	REQUIRE(inventory.wear(0, data));
+	CHECK(rpg::get_weapon_name(inventory, data) == "bow");
 }

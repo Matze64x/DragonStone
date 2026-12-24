@@ -19,12 +19,12 @@ void CharacterScene::clear()
 	library.clean_up();
 }
 
-std::shared_ptr<const model::CharacterModel> CharacterScene::load(const std::string& model_file)
+std::shared_ptr<const model::CharacterModel> CharacterScene::load(const std::string& model_file, const model::Outfit& weapons)
 {
 	if (model_file.empty()) return nullptr;
 	try
 	{
-		return library.load(model_file);
+		return library.load(model_file, {}, weapons);
 	}
 	catch (const std::exception& e)
 	{
@@ -45,11 +45,16 @@ std::shared_ptr<const sim::AnimationTimes> CharacterScene::get_animation_times(c
 void CharacterScene::add(const world::Character& character)
 {
 	Shown& next = shown.emplace_back(Shown{.last_position = character.position, .position = character.position});
-	next.model = load(character.model_file);
-	if (!next.model) return;
-	const auto [renderer_model, is_new] = renderer_models.try_emplace(character.model_file);
-	if (is_new) renderer_model->second = renderer.add_model(next.model->model);
-	next.view.emplace(next.model, renderer_model->second);
+	dress(next, character);
+}
+
+void CharacterScene::dress(Shown& character, const world::Character& source)
+{
+	const std::shared_ptr<const model::CharacterModel> model = load(source.model_file, character.holds_weapons ? source.held_weapons : source.stowed_weapons);
+	if (!model) return;
+	const auto [renderer_model, is_new] = renderer_models.try_emplace(model.get());
+	if (is_new) renderer_model->second = renderer.add_model(model->model);
+	character.view.emplace(model, renderer_model->second);
 }
 
 void CharacterScene::remember(const sim::Characters& characters)
@@ -72,10 +77,15 @@ void CharacterScene::update(const sim::Characters& characters, float part, float
 		Shown& character = shown[i];
 		const sim::CharacterState& state = characters.get_state(i);
 		const world::Character& source = characters.get_source(i);
+		if (!state.is_dead && !source.held_weapons.empty() && character.holds_weapons != state.is_fighting)
+		{
+			character.holds_weapons = state.is_fighting;
+			dress(character, source);
+		}
 		character.position = glm::distance(character.last_position, state.position) < max_step ? glm::mix(character.last_position, state.position, part) : state.position;
 		character.yaw = character.last_yaw + std::remainder(state.yaw - character.last_yaw, 2.0f * std::numbers::pi_v<float>) * part;
 		character.is_visible = character.view && state.is_on_stage && !(state.is_dead && state.animation.empty()) && glm::distance(camera_position, character.position) < source.max_distance;
-		if (character.is_visible) character.view->update({.speed = state.speed, .walking_speed = source.walking_speed, .running_speed = source.running_speed, .animation = state.animation, .animation_start = state.animation_tick, .ending = {}, .is_dead = state.is_dead}, seconds);
+		if (character.is_visible) character.view->update({.speed = state.speed, .walking_speed = source.walking_speed, .running_speed = source.running_speed, .animation = state.animation, .animation_start = state.animation_tick, .ending = state.is_fighting && !source.weapon.empty() ? "_" + source.weapon : std::string(), .is_dead = state.is_dead}, seconds);
 	}
 }
 

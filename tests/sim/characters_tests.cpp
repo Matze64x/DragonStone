@@ -458,3 +458,28 @@ TEST_CASE("a script that fails in a fight goes on in peace")
 	world.run(2.0f, {{0.0f, 0.0f, 0.0f}});
 	CHECK(world.characters->take_problems().empty());
 }
+
+TEST_CASE("the story protects characters from blows")
+{
+	TestWorld world;
+	add_enemy(world, "Immortal", {0.0f, 1.2f, 0.0f}, "");
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	world.characters->set_player_fighter(0, {.melee_damage = {.min = 1000, .max = 1000}});
+	const float health = world.get(0).max_health;
+	world.characters->set_can_be_hurt(0, false);
+	CHECK(world.characters->strike(0, 1.3f, 1.0f) == 1);
+	CHECK(world.get(0).health == health);
+	world.characters->set_can_be_hurt(0, true);
+	world.characters->set_can_die(0, false);
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(world.get(0).health == 1.0f);
+	CHECK_FALSE(world.get(0).is_dead);
+	world.characters->set_health(0, 0.5f);
+	CHECK(world.get(0).health == health / 2.0f);
+	world.characters->set_can_die(0, true);
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(world.get(0).is_dead);
+	world.characters->set_health(0, 1.0f);
+	CHECK(world.get(0).health == 0.0f);
+}

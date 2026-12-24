@@ -57,6 +57,8 @@ std::size_t Characters::add(world::Character source)
 	character.fighter = rpg::make_fighter(character.source.combat);
 	character.state.health = character.state.max_health = character.fighter.max_health;
 	character.faction = get_faction_index(character.source.faction);
+	// people have animations for all weapons, so the one that they hold tells which ones to take
+	if (character.source.weapon.empty() && character.animation_times && character.animation_times->contains("still_ua")) character.source.weapon = "ua";
 	put_on_ground(character, 1.0f, 2.0f);
 	ids.insert_or_assign(formats::to_lower(character.source.name), to_id(characters.size()));
 	characters.push_back(std::move(character));

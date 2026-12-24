@@ -77,6 +77,11 @@ void Game::add_story_calls()
 		{"CharacterDies", &Game::call_character_dies},
 		{"CharacterDiesWithLoot", &Game::call_character_dies},
 		{"CharacterSetCanAttack", &Game::call_character_set_can_attack},
+		{"CharacterSetCanReceiveDamage", &Game::call_character_set_can_be_hurt},
+		{"CharacterSetVitality", &Game::call_character_set_health},
+		{"CharacterSetCanDie", &Game::call_character_set_can_die},
+		{"EngineCreateCharacterPrototypeOnTrigger", &Game::call_create_character},
+		{"TriggerKillCharactersOfPrototype", &Game::call_kill_prototype_in_area},
 		{"CharacterSetCanBeAttacked", &Game::call_character_set_can_be_attacked},
 		{"SetCharacterAlignmentToFaction", &Game::call_align_character_to_faction},
 		{"SetCharacterAlignmentToCharacter", &Game::call_align_character_to_character},
@@ -157,7 +162,22 @@ bool Game::query(const std::string& name, std::span<story::Value> parameters)
 	else if (name == "ContinuedFromED") parameters.back() = int32_t(0);
 	else if (name == "CharacterGetGold") parameters.back() = int32_t(hero.gold);
 	else if (name == "CharacterGetItemPrototypeAmount") parameters.back() = int32_t(hero.inventory.count(get_name(parameters, 1)));
-	else if (name == "CharacterCheckTriggerForEnemies") return false;
+	else if (name == "CharacterCheckTriggerForEnemies")
+	{
+		if (!simulation) return false;
+		const sim::Characters& characters = *simulation->get_characters();
+		const std::string character = get_name(parameters, 0);
+		const std::optional<std::size_t> index = find_character(character);
+		if (!index && character != player_name) return false;
+		const sim::CharacterId id = index ? sim::Characters::to_id(*index) : sim::CharacterId(0);
+		const std::string area = get_name(parameters, 1);
+		for (std::size_t i = 0; i < characters.get_count(); i++)
+		{
+			const sim::CharacterId other = sim::Characters::to_id(i);
+			if (characters.is_alive(other) && characters.are_enemies(id, other) && is_in_area(area, characters.get_state(i).position)) return true;
+		}
+		return false;
+	}
 	else if (name == "CharacterGetVitality" || name == "CharacterGetMaxHitPoints") parameters.back() = float(rpg::get_max_health(hero));
 	else if (name == "CharacterGetStatVitality") parameters.back() = int32_t(hero.stats.vitality);
 	else if (name == "CharacterGetStatStrength") parameters.back() = int32_t(hero.stats.strength);
@@ -320,18 +340,78 @@ void Game::call_character_dies(Values parameters)
 	raise("CharacterIsKilled", {"CHARACTER_" + name});
 }
 
+void Game::change_character(const std::string& name, bool CharacterRecord::* what, bool value)
+{
+	if (name == player_name) return;
+	character_records[name].*what = value;
+	const std::optional<std::size_t> character = find_character(name);
+	if (!character) return;
+	const CharacterRecord& record = character_records[name];
+	sim::Characters& characters = *simulation->get_characters();
+	characters.set_can_attack(*character, record.can_attack);
+	characters.set_can_be_attacked(*character, record.can_be_attacked);
+	characters.set_can_be_hurt(*character, record.can_be_hurt);
+	characters.set_can_die(*character, record.can_die);
+}
+
 void Game::call_character_set_can_attack(Values parameters)
 {
-	const std::string name = get_name(parameters, 0);
-	character_records[name].can_attack = get_integer(parameters, 1) != 0;
-	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_can_attack(*character, character_records[name].can_attack);
+	change_character(get_name(parameters, 0), &CharacterRecord::can_attack, get_integer(parameters, 1) != 0);
 }
 
 void Game::call_character_set_can_be_attacked(Values parameters)
 {
+	change_character(get_name(parameters, 0), &CharacterRecord::can_be_attacked, get_integer(parameters, 1) != 0);
+}
+
+void Game::call_character_set_can_be_hurt(Values parameters)
+{
+	change_character(get_name(parameters, 0), &CharacterRecord::can_be_hurt, get_integer(parameters, 1) != 0);
+}
+
+void Game::call_character_set_can_die(Values parameters)
+{
+	change_character(get_name(parameters, 0), &CharacterRecord::can_die, get_integer(parameters, 1) != 0);
+}
+
+void Game::call_character_set_health(Values parameters)
+{
 	const std::string name = get_name(parameters, 0);
-	character_records[name].can_be_attacked = get_integer(parameters, 1) != 0;
-	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_can_be_attacked(*character, character_records[name].can_be_attacked);
+	const float part = std::clamp(get_number(parameters, 1), 0.0f, 1.0f);
+	rpg::Hero& hero = heroes.front();
+	if (name == player_name && !is_dead(0)) hero.health = std::max(float(rpg::get_max_health(hero)) * part, 1.0f);
+	else if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_health(*character, part);
+}
+
+void Game::call_create_character(Values parameters)
+{
+	const auto prototype = character_prototypes.find(get_name(parameters, 1));
+	const world::Point* const point = find_point(get_name(parameters, 2));
+	if (!simulation || prototype == character_prototypes.end() || !point || !is_here(point->level_directory)) return;
+	world::Character character = prototype->second;
+	character.name = std::format("{}_created_{}", character.prototype, ++created_count);
+	character.level_directory = point->level_directory;
+	character.position = point->position;
+	character.direction = point->direction;
+	simulation->get_characters()->add(std::move(character));
+}
+
+void Game::call_kill_prototype_in_area(Values parameters)
+{
+	if (!simulation) return;
+	const std::string area = get_name(parameters, 0);
+	const std::string prototype = get_name(parameters, 1);
+	sim::Characters& characters = *simulation->get_characters();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		if (characters.get_state(i).is_on_stage && formats::to_lower(characters.get_source(i).prototype) == prototype && is_in_area(area, characters.get_state(i).position)) characters.kill(i, sim::no_character);
+	}
+}
+
+bool Game::is_in_area(const std::string& name, glm::vec3 position) const
+{
+	const auto area = triggers.areas.find(name);
+	return area != triggers.areas.end() && is_here(area->second.level_directory) && area->second.contains(position + glm::vec3(0.0f, 0.0f, 0.1f));
 }
 
 void Game::call_align_character_to_faction(Values parameters)

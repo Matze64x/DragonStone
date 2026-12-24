@@ -39,7 +39,7 @@ private:
 	{
 		// none if its model can't be loaded
 		std::optional<CharacterView> view;
-		std::shared_ptr<const model::CharacterModel> model;
+		bool holds_weapons = false;
 		glm::vec3 last_position{0.0f};
 		float last_yaw = 0.0f;
 		glm::vec3 position{0.0f};
@@ -50,12 +50,12 @@ private:
 	model::CharacterLibrary& library;
 	render::Renderer& renderer;
 	std::vector<Shown> shown;
-	// by the file
-	std::unordered_map<std::string, uint32_t> renderer_models;
+	std::unordered_map<const model::CharacterModel*, uint32_t> renderer_models;
 	std::unordered_map<const model::AnimationSet*, std::shared_ptr<const sim::AnimationTimes>> animation_times;
 
 	void add(const world::Character& character);
 	// null if it can't be loaded, which is logged once
-	std::shared_ptr<const model::CharacterModel> load(const std::string& model_file);
+	std::shared_ptr<const model::CharacterModel> load(const std::string& model_file, const model::Outfit& weapons = {});
+	void dress(Shown& character, const world::Character& source);
 };
 } // namespace app

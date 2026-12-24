@@ -6,6 +6,7 @@
 
 #include "formats/text.hpp"
 #include "game/game.hpp"
+#include "rpg/equipment.hpp"
 #include "rpg/treasure.hpp"
 
 namespace game
@@ -15,16 +16,6 @@ namespace
 constexpr const char* player_name = "player";
 constexpr const char* player_object = "CHARACTER_Player";
 constexpr const char* gold_prototype = "it_gold";
-constexpr const char* left_hand = "handL";
-constexpr const char* right_hand = "handR";
-
-// where a weapon is while nobody fights
-const char* get_back_slot(const world::ItemPrototype& prototype, const std::string& slot)
-{
-	if (prototype.sub_type == "WeaponBow") return "weaponSlotBack4";
-	if (prototype.sub_type == "WeaponShield") return "weaponSlotBack3";
-	return slot == right_hand ? "weaponSlotBack" : "weaponSlotBack2";
-}
 } // namespace
 
 void Game::begin_hero()
@@ -44,14 +35,7 @@ void Game::begin_hero()
 
 model::Outfit Game::get_outfit(std::size_t player, bool holds_weapons) const
 {
-	model::Outfit outfit;
-	for (const auto& [slot, stack] : heroes.at(player).inventory.get_worn())
-	{
-		const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
-		if (!prototype || prototype->mesh.empty()) continue;
-		outfit[(slot == left_hand || slot == right_hand) && !holds_weapons ? get_back_slot(*prototype, slot) : slot] = prototype->mesh;
-	}
-	return outfit;
+	return rpg::get_worn_meshes(heroes.at(player).inventory, item_data, holds_weapons);
 }
 
 std::string Game::get_title(const rpg::ItemStack& stack) const

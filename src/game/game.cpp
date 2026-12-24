@@ -44,7 +44,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
@@ -52,6 +52,8 @@ Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), set
 	story = formats::read_osiris(files.read(*entry));
 	story_machine = std::make_unique<story::StoryMachine>(story, static_cast<story::StoryHost&>(*this));
 	add_story_calls();
+	for (auto& [character_name, character] : all_characters) equip(character);
+	for (auto& [character_name, character] : character_prototypes) equip(character);
 }
 
 Game::~Game() = default;
@@ -105,7 +107,9 @@ void Game::enter(const world::Level& new_level)
 		const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
 		return entry ? std::optional(read_script(files, *entry)) : std::nullopt;
 	};
-	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = new_level.characters, .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
+	std::vector<world::Character> characters = new_level.characters;
+	for (world::Character& character : characters) equip(character);
+	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = std::move(characters), .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
 	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, 0.1f), request.yaw);
 	arrival = request;
 	armed_version.reset();
@@ -537,6 +541,8 @@ void Game::update_character(const std::string& name)
 	if (is_elsewhere || record.is_dead) return;
 	characters.set_can_attack(*character, record.can_attack);
 	characters.set_can_be_attacked(*character, record.can_be_attacked);
+	characters.set_can_be_hurt(*character, record.can_be_hurt);
+	characters.set_can_die(*character, record.can_die);
 	apply_attitudes(*character, record);
 	if (record.place) characters.teleport(*character, record.place->position, record.place->yaw);
 	if (record.script && formats::to_lower(*record.script) != formats::to_lower(characters.get_source(*character).script)) characters.set_script(*character, *record.script);

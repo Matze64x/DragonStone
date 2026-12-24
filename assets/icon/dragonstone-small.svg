@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-	<!-- without the facets, which small sizes can't show -->
-	<path d="M128 4L228 68V188L128 252L28 188V68Z" fill="#b3322d"/>
-	<path d="M36 128Q128 40 220 128Q128 216 36 128Z" fill="#ffb547"/>
-	<path d="M128 66Q160 128 128 190Q96 128 128 66Z" fill="#1c1218"/>
+	<!-- the stone alone, with fewer facets and a wider pupil, for sizes that can't show more -->
+	<path d="M128 2L232 66V190L128 254L24 190V66Z" fill="#5a3cb4"/>
+	<path d="M128 2L232 66L128 100L24 66Z" fill="#b196ff"/>
+	<path d="M232 66V190L128 254V100Z" fill="#3a2480"/>
+	<path d="M128 40Q196 128 128 216Q60 128 128 40Z" fill="#2a8fe6"/>
+	<path d="M128 56Q170 128 128 200Q86 128 128 56Z" fill="#c9f6ff"/>
 </svg>

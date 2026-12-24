@@ -61,6 +61,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	instances.clear();
 	lasting_count = 0;
 	item_instances.clear();
+	turned_nodes.clear();
 	node_places.clear();
 	material_states.clear();
 	models.clear();
@@ -192,5 +193,32 @@ std::vector<render::ModelInstance>& LevelScene::collect_instances(glm::vec3 came
 		}
 	}
 	return instances;
+}
+
+void LevelScene::turn_weapon(std::size_t item, float turn, float pitch)
+{
+	if (item >= item_instances.size() || !item_instances[item]) return;
+	const model::Model& model = level.models[*level.item_models[item]];
+	const std::optional<uint32_t> turning = model.find_node(world::turning_node);
+	const std::optional<uint32_t> pitching = model.find_node(world::pitching_node);
+	if (!turning) return;
+	const std::vector<model::Pose> poses = model.get_poses();
+	std::vector<glm::mat4>& places = turned_nodes[item];
+	places.resize(model.nodes.size());
+	// around the origin of the node, but along the axes of the model
+	const auto rotate = [](glm::mat4& place, float angle, glm::vec3 axis)
+	{
+		const glm::vec4 origin = place[3];
+		place = glm::rotate(glm::mat4(1.0f), angle, axis) * place;
+		place[3] = origin;
+	};
+	for (std::size_t i = 0; i < model.nodes.size(); i++)
+	{
+		const glm::mat4 local = model::to_matrix(poses[i]);
+		places[i] = model.nodes[i].parent ? places[*model.nodes[i].parent] * local : local;
+		if (i == *turning) rotate(places[i], turn, glm::vec3(0.0f, 0.0f, 1.0f));
+		if (pitching && i == *pitching) rotate(places[i], pitch, glm::vec3(std::cos(turn), std::sin(turn), 0.0f));
+	}
+	instances[*item_instances[item]].nodes = places;
 }
 } // namespace app

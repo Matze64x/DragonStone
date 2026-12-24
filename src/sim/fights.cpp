@@ -247,15 +247,43 @@ void Characters::tick_building(Character& character)
 {
 	tick_conditions(character);
 	const world::FlightWeapon& weapon = character.source.flight_weapon;
-	if (character.state.is_dead || weapon.count == 0 || tick_count < character.rest_tick) return;
-	character.enemy = find_enemy(character);
-	character.state.is_fighting = character.enemy != no_character;
-	// without an enemy, it looks around now and then
-	constexpr double search_seconds = 0.25;
-	character.rest_tick = get_tick_in(character.state.is_fighting ? double(weapon.interval) : search_seconds);
-	if (!character.state.is_fighting) return;
-	const glm::vec3 start = find_eyes(current);
-	shoot_flight_weapon(character, start, *find_middle(character.enemy) - start, make_shot(character, {.kind = Attack::Kind::Shot}));
+	const world::Building& building = *character.source.building;
+	CharacterState& state = character.state;
+	if (state.is_dead || weapon.count == 0) return;
+	if (tick_count >= character.next_search_tick)
+	{
+		constexpr double search_seconds = 0.25;
+		character.enemy = find_enemy(character);
+		state.is_fighting = character.enemy != no_character;
+		character.next_search_tick = get_tick_in(search_seconds);
+	}
+	const std::optional<glm::vec3> target = character.enemy == no_character ? std::nullopt : find_middle(character.enemy);
+	if (!target) return;
+	const glm::vec3 turret = state.position + glm::vec3(0.0f, 0.0f, building.turret_height);
+	const glm::vec3 way = *target - turret;
+	const float yaw_error = get_turn(state.yaw, get_yaw(way));
+	const float wanted_pitch = std::clamp(std::atan2(way.z, glm::length(glm::vec2(way))), building.min_pitch, building.max_pitch);
+	const float max_turn = building.turn_speed * seconds_per_tick;
+	const float max_pitch_change = building.pitch_speed * seconds_per_tick;
+	if (building.turn_speed > 0.0f) state.yaw = std::remainder(state.yaw + std::clamp(yaw_error, -max_turn, max_turn), 2.0f * std::numbers::pi_v<float>);
+	if (building.pitch_speed > 0.0f) state.pitch += std::clamp(wanted_pitch - state.pitch, -max_pitch_change, max_pitch_change);
+	constexpr float max_error = 0.15f;
+	const bool is_aiming = (building.turn_speed > 0.0f && std::abs(yaw_error) > max_error) || (building.pitch_speed > 0.0f && std::abs(wanted_pitch - state.pitch) > max_error);
+	if (is_aiming || tick_count < character.rest_tick) return;
+	character.rest_tick = get_tick_in(double(weapon.interval));
+	// those without a weapon that turns shoot from their top
+	glm::vec3 start = find_eyes(current);
+	if (building.turn_speed > 0.0f)
+	{
+		const float forwards = building.muzzle.y * std::cos(state.pitch) - building.muzzle.z * std::sin(state.pitch);
+		const float up = building.muzzle.y * std::sin(state.pitch) + building.muzzle.z * std::cos(state.pitch);
+		start = turret + glm::vec3(std::sin(state.yaw) * forwards, std::cos(state.yaw) * forwards, up);
+	}
+	const Impact impact = make_shot(character, {.kind = Attack::Kind::Shot});
+	if (!building.has_laser) return shoot_flight_weapon(character, start, *target - start, impact);
+	effects.push_back({.name = "D_LTower_Beam", .position = start, .end = *target});
+	if (!impact.end_look.empty()) effects.push_back({.name = impact.end_look, .position = *target});
+	hit(current, character.enemy, {.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = weapon.damage});
 }
 
 CharacterId Characters::find_enemy(const Character& character) const

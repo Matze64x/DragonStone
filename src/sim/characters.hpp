@@ -40,6 +40,8 @@ struct CharacterState
 	glm::vec3 position{0.0f};
 	// that it looks in; 0 is along the second axis, and it grows to the right
 	float yaw = 0.0f;
+	// of the weapon of a building, whose yaw is that as well
+	float pitch = 0.0f;
 	// in meters per second
 	float speed = 0.0f;
 	// that it was told to play, in lower case; empty if it only stands or walks
@@ -128,6 +130,8 @@ struct Effect
 	float yaw = 0.0f;
 	// it stays with whoever that is; the position doesn't count then
 	CharacterId carrier = no_character;
+	// where a beam ends
+	std::optional<glm::vec3> end;
 };
 
 // an arrow or a spell on its way
@@ -450,7 +454,9 @@ private:
 		// where it turns while it is held
 		std::optional<float> held_yaw;
 		// until then, it does nothing after its script has ended
-		uint64_t rest_tick = 0;
+		// of a building
+	uint64_t next_search_tick = 0;
+	uint64_t rest_tick = 0;
 		bool has_failed = false;
 		// events that it wants to know about, and the functions that are still to be called for them
 		std::vector<std::string> wanted_events;

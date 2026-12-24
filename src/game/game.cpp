@@ -326,7 +326,7 @@ void Game::handle_reports()
 	for (sim::Effect& effect : characters.take_effects())
 	{
 		const bool is_carried = effect.carrier >= sim::first_character_id;
-		add_effect({.name = std::move(effect.name), .carrier = is_carried ? Effect::Carrier::Character : Effect::Carrier::None, .object = is_carried ? formats::to_lower(characters.get_source(std::size_t(effect.carrier - sim::first_character_id)).name) : std::string(), .position = effect.position, .yaw = effect.yaw});
+		add_effect({.name = std::move(effect.name), .carrier = is_carried ? Effect::Carrier::Character : Effect::Carrier::None, .object = is_carried ? formats::to_lower(characters.get_source(std::size_t(effect.carrier - sim::first_character_id)).name) : std::string(), .position = effect.position, .yaw = effect.yaw, .end = effect.end});
 	}
 	for (std::string& problem : characters.take_problems()) problems.push_back(std::move(problem));
 }

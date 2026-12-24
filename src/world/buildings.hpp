@@ -16,6 +16,9 @@ constexpr std::string_view building_start = "building/";
 constexpr std::string_view ruin_start = "ruin/";
 // the type of both items
 constexpr const char* building_type = "Building";
+// the parts of their models that turn: to the side, and up and down
+constexpr const char* turning_node = "Dummy_Rotate_Hor";
+constexpr const char* pitching_node = "Dummy_Rotate_Ver";
 
 struct Buildings
 {

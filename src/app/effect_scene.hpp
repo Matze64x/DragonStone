@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -31,7 +32,7 @@ public:
 	void clear();
 	void stop_all();
 	// Plays one once. The matrix leads from the effect into the world. Returns what move() needs, 0 if there is no such effect.
-	uint64_t begin(const std::string& name, const glm::mat4& transform);
+	uint64_t begin(const std::string& name, const glm::mat4& transform, float max_seconds = std::numeric_limits<float>::max());
 	// returns false if it is over
 	bool move(uint64_t number, const glm::mat4& transform);
 	// One that lasts as long as this is called in every frame. The key is different for all of them.
@@ -57,6 +58,8 @@ private:
 		const Kind* kind = nullptr;
 		glm::mat4 transform{1.0f};
 		float seconds = 0.0f;
+		// it may end earlier than its animation
+		float max_seconds = std::numeric_limits<float>::max();
 		bool is_lasting = false;
 		// of a lasting one: whether it is still wanted
 		bool is_wanted = true;

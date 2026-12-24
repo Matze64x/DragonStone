@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <string_view>
 #include <vector>
 
@@ -42,6 +43,9 @@ public:
 	// everything that is there, with the grass around the camera; valid until the next call or the next level
 	std::vector<render::ModelInstance>& collect_instances(glm::vec3 camera_position, std::optional<std::size_t> highlighted_item = std::nullopt);
 
+	// Turns the weapon of a building, in radians: to the left, and up. Once per frame as well, as filter() turns it back.
+	void turn_weapon(std::size_t item, float turn, float pitch);
+
 	// Lets fires burn. Once per frame, after collect_instances().
 	void update_particles(glm::vec3 camera_position, float seconds) { particles.update(std::span(instances).first(lasting_count), camera_position, seconds); }
 	std::span<const render::ParticleBatch> get_particles() const { return particles.get_batches(); }
@@ -67,5 +71,7 @@ private:
 	std::size_t lasting_count = 0;
 	// among them, by item of the level
 	std::vector<std::optional<std::size_t>> item_instances;
+	// of those that turn, by item
+	std::unordered_map<std::size_t, std::vector<glm::mat4>> turned_nodes;
 };
 } // namespace app

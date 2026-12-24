@@ -86,6 +86,15 @@ struct Building
 	float influence_range = 0.0f;
 	// the name of the effect when it falls apart
 	std::string end_look;
+	// The part that shoots turns to its enemy, in radians per second; 0 if it doesn't do so. It is this high, and the shots begin there, seen from it while it looks along the second axis.
+	float turn_speed = 0.0f;
+	float pitch_speed = 0.0f;
+	float min_pitch = 0.0f;
+	float max_pitch = 0.0f;
+	float turret_height = 0.0f;
+	glm::vec3 muzzle{0.0f};
+	// it hits at once, with a beam
+	bool has_laser = false;
 };
 
 // Somebody in a level: people, animals and monsters.

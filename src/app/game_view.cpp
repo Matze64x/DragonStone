@@ -15,6 +15,7 @@
 
 #include "formats/text.hpp"
 #include "model/texture_cache.hpp"
+#include "world/buildings.hpp"
 
 namespace app
 {
@@ -454,6 +455,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
+	turn_weapons();
 	scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all, get_index(game::Target::Kind::Character));
@@ -465,8 +467,33 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	instances = all;
 }
 
+void GameView::turn_weapons()
+{
+	const std::vector<world::Item>& items = scene.get_level().items;
+	const sim::Characters& all = *game->get_simulation()->get_characters();
+	for (std::size_t i = 0; i < items.size(); i++)
+	{
+		if (items[i].type != world::building_type || !items[i].id.starts_with(world::building_start)) continue;
+		const std::optional<std::size_t> building = all.find_index(items[i].id);
+		if (!building || all.get_source(*building).building->turn_speed <= 0.0f) continue;
+		const glm::vec3 rest = all.get_source(*building).direction;
+		// angles of the game grow to the right
+		scene.turn_weapon(i, std::atan2(rest.x, rest.y) - all.get_state(*building).yaw, all.get_state(*building).pitch);
+	}
+}
+
 void GameView::update_effects(float seconds)
 {
+	const auto to_beam = [](glm::vec3 start, glm::vec3 end)
+	{
+		// the model is this long, along the first axis
+		constexpr float usual_length = 15.0f;
+		const glm::vec3 way = end - start;
+		const float turn = std::atan2(way.y, way.x);
+		const float pitch = std::atan2(way.z, glm::length(glm::vec2(way)));
+		const glm::mat4 place = glm::rotate(glm::rotate(glm::translate(glm::mat4(1.0f), start), turn, glm::vec3(0.0f, 0.0f, 1.0f)), -pitch, glm::vec3(0.0f, 1.0f, 0.0f));
+		return glm::scale(place, glm::vec3(glm::length(way) / usual_length, 1.0f, 1.0f));
+	};
 	const auto to_transform = [](glm::vec3 position, float yaw) { return glm::rotate(glm::translate(glm::mat4(1.0f), position), -yaw, glm::vec3(0.0f, 0.0f, 1.0f)); };
 	// The effects for characters were made for somebody who looks backwards.
 	const auto to_character = [&](glm::vec3 position, float yaw) { return to_transform(position, yaw + std::acos(-1.0f)); };
@@ -480,6 +507,12 @@ void GameView::update_effects(float seconds)
 	};
 	for (game::Effect& effect : game->take_effects())
 	{
+		if (effect.end)
+		{
+			constexpr float beam_seconds = 0.7f;
+			effects.begin(effect.name, to_beam(effect.position, *effect.end), beam_seconds);
+			continue;
+		}
 		const std::optional<glm::mat4> transform = find_transform(effect);
 		const uint64_t number = transform ? effects.begin(effect.name, *transform) : 0;
 		if (number != 0 && effect.carrier == game::Effect::Carrier::Character) carried_effects.emplace_back(number, std::move(effect));

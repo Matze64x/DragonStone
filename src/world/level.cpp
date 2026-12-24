@@ -272,6 +272,29 @@ private:
 		for (const Item& item : level.items) level.item_models.push_back(item.model_file.empty() ? std::nullopt : load_model(item.model_file));
 	}
 
+	static void find_muzzle(const model::Model& model, Building& building)
+	{
+		const std::vector<glm::mat4> places = model.place_nodes(model.get_poses());
+		const std::optional<uint32_t> turning = model.find_node(turning_node);
+		if (!turning) return;
+		building.turret_height = places[*turning][3].z;
+		std::vector<bool> turns(model.nodes.size());
+		for (std::size_t i = 0; i < model.nodes.size(); i++) turns[i] = i == *turning || (model.nodes[i].parent && turns[*model.nodes[i].parent]);
+		// the point furthest in front
+		glm::vec3 muzzle(0.0f, 0.0f, building.turret_height);
+		for (const model::Mesh& mesh : model.meshes)
+		{
+			for (std::size_t i = 0; i < mesh.skinning.size(); i++)
+			{
+				const model::Bone& bone = mesh.bones[mesh.skinning[i].bones[0]];
+				if (!turns[bone.node]) continue;
+				const glm::vec3 position(places[bone.node] * bone.from_mesh * glm::vec4(mesh.vertices[i].position, 1.0f));
+				if (position.y > muzzle.y) muzzle = position;
+			}
+		}
+		building.muzzle = glm::vec3(0.0f, muzzle.y, muzzle.z - building.turret_height);
+	}
+
 	void add_buildings()
 	{
 		Buildings buildings = load_buildings(files, episode, directory, level.problems);
@@ -287,6 +310,9 @@ private:
 				Character& character = buildings.characters[i / 2];
 				character.radius = std::max((bounds.max.x - bounds.min.x + bounds.max.y - bounds.min.y) * 0.25f, 0.5f);
 				character.height = std::max(bounds.max.z, 1.0f);
+				find_muzzle(model, *character.building);
+				// they measure from the weapon
+				character.sight += character.height;
 			}
 			level.items.push_back(item);
 		}

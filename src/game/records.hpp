@@ -105,6 +105,8 @@ struct Effect
 	float yaw = 0.0f;
 	// above it
 	float height = 0.0f;
+	// Where a beam ends. Those never last, so this isn't saved.
+	std::optional<glm::vec3> end;
 };
 
 // one that stays until the story ends it

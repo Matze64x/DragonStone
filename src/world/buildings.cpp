@@ -42,6 +42,16 @@ Prototype read_prototype(const formats::XmlElement& source)
 	Prototype prototype{.visual = get_text(source, "VisualUUID"), .faction = get_text(source, "FactionName"), .experience = int(get_number(source, "XP")), .shot = get_text(source, "ProjectileVisualTravel"), .shot_impact = get_text(source, "ProjectileVisualImpact")};
 	const std::string size = get_text(source, "SizeCategory");
 	prototype.building = {.health = std::max(get_number(source, "MaximumHitpoints"), 1.0f), .spawned = formats::to_lower(get_text(source, "SpawnType")), .spawn_interval = std::max(get_number(source, "SpawnInterval"), 1.0f), .max_spawned = int(get_number(source, "SpawnCap")), .influence_range = get_number(source, "InfluenceRange"), .end_look = size == "Large" ? "FF_Destruct_C" : size == "Medium" ? "FF_Destruct_B" : "FF_Destruct_A"};
+	for (const formats::XmlElement part : source.get_children())
+	{
+		const float speed = glm::radians(get_number(part, "RotateSpeed"));
+		if (get_number(part, "RotateHorizontal") != 0.0f) prototype.building.turn_speed = speed;
+		if (get_number(part, "RotateVertical") == 0.0f) continue;
+		prototype.building.pitch_speed = speed;
+		prototype.building.min_pitch = glm::radians(get_number(part, "RotateLimitMin"));
+		prototype.building.max_pitch = glm::radians(get_number(part, "RotateLimitMax"));
+	}
+	prototype.building.has_laser = get_text(source, "AttackSkill") == "Laser";
 	const float damage = get_number(source, "MagicalDamage") + get_number(source, "RangedDamage");
 	const float range = get_number(source, "OptimalRange");
 	FlightWeapon& weapon = prototype.weapon;
@@ -114,7 +124,8 @@ Buildings load_buildings(const formats::GameFiles& files, Episode episode, std::
 		character.effects.shot_impact = values.shot_impact;
 		character.position = read_vector(*position);
 		const glm::mat3 turn = read_rotation(*rotation);
-		character.direction = turn * glm::vec3(0.0f, -1.0f, 0.0f);
+		// their weapons look along the second axis
+		character.direction = turn * glm::vec3(0.0f, 1.0f, 0.0f);
 		// only those who fly care about it
 		character.flies = true;
 		character.is_fixed = true;

@@ -89,11 +89,11 @@ const EffectScene::Kind* EffectScene::find_kind(const std::string& name)
 	return found->second.get();
 }
 
-uint64_t EffectScene::begin(const std::string& name, const glm::mat4& transform)
+uint64_t EffectScene::begin(const std::string& name, const glm::mat4& transform, float max_seconds)
 {
 	const Kind* const kind = find_kind(name);
 	if (!kind) return 0;
-	Playing effect{.kind = kind, .transform = transform, .poses = kind->source.model.get_poses(), .places = {}, .materials = {}, .clouds = {}, .sprites = std::vector<std::vector<model::ParticleSprite>>(kind->looks.size())};
+	Playing effect{.kind = kind, .transform = transform, .max_seconds = max_seconds, .poses = kind->source.model.get_poses(), .places = {}, .materials = {}, .clouds = {}, .sprites = std::vector<std::vector<model::ParticleSprite>>(kind->looks.size())};
 	for (const ParticleLook& look : kind->looks) effect.clouds.emplace_back(*look.source, uint32_t(next_number * 31 + effect.clouds.size()));
 	playing.emplace(next_number, std::move(effect));
 	return next_number++;
@@ -128,7 +128,7 @@ bool EffectScene::advance(Playing& effect, float seconds)
 	const model::Animation* const animation = source.animations.empty() ? nullptr : &source.animations.front();
 	// without one, the particles tell nothing about the end
 	constexpr float usual_duration = 2.0f;
-	const float duration = animation && animation->get_duration() > 0.0f ? animation->get_duration() : usual_duration;
+	const float duration = std::min(animation && animation->get_duration() > 0.0f ? animation->get_duration() : usual_duration, effect.max_seconds);
 	effect.seconds += seconds;
 	if (!effect.is_ending && (effect.is_lasting ? !effect.is_wanted : effect.seconds >= duration))
 	{

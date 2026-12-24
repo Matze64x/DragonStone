@@ -251,6 +251,7 @@ private:
 	// 0 if there is none, or not yet
 	uint64_t find_icon(const std::string& name);
 	void load_icons();
+	void turn_weapons();
 	void update_effects(float seconds);
 	void open_window(Window next);
 	// what the cheats want, before the next frame

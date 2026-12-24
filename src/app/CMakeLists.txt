@@ -7,6 +7,8 @@ add_executable(engine
 	console.hpp
 	fly_camera.cpp
 	fly_camera.hpp
+	game_ui.cpp
+	game_ui.hpp
 	game_view.cpp
 	game_view.hpp
 	input_script.cpp
@@ -18,6 +20,9 @@ add_executable(engine
 	level_viewer.cpp
 	level_viewer.hpp
 	main.cpp
+	main_menu.hpp
+	menu_screen.cpp
+	menu_screen.hpp
 	model_viewer.cpp
 	model_viewer.hpp
 	options.cpp
@@ -30,9 +35,11 @@ add_executable(engine
 	settings.hpp
 	updates.cpp
 	updates.hpp
+	video_player.cpp
+	video_player.hpp
 	viewer.hpp
 )
-target_link_libraries(engine PRIVATE formats game model render sim update world engine_options)
+target_link_libraries(engine PRIVATE formats game model render sim update video world engine_options)
 set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")
 configure_file(product.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/app/product.hpp" @ONLY)
 target_include_directories(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")

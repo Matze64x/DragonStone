@@ -82,7 +82,9 @@ void Game::enter(const world::Level& new_level)
 {
 	if (!level_request) return;
 	const LevelRequest request = *std::exchange(level_request, std::nullopt);
-	const bool is_new = !is_here(new_level.name);
+	// out of a saved game, where the story knows it already
+	const bool is_return = std::exchange(returns, false);
+	const bool is_new = !is_return && !is_here(new_level.name);
 	if (level && is_new)
 	{
 		const world::LevelName old = world::split_level(level_name);
@@ -110,7 +112,6 @@ void Game::enter(const world::Level& new_level)
 	std::vector<world::Character> characters = new_level.characters;
 	for (world::Character& character : characters) equip(character);
 	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = std::move(characters), .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
-	const bool is_return = std::exchange(returns, false);
 	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw);
 	armed_version.reset();
 	created_characters.clear();
@@ -138,7 +139,7 @@ void Game::enter(const world::Level& new_level)
 
 void Game::tick(std::span<const PlayerInput> inputs)
 {
-	if (!simulation || level_request) return;
+	if (!simulation || level_request || !videos.empty()) return;
 	tick_count++;
 	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
 	if (input.command) run_command(*input.command);

@@ -38,6 +38,38 @@ void append_with_alpha(std::vector<std::byte>& data, std::span<const std::byte> 
 		data.push_back(std::byte(255));
 	}
 }
+
+// The GPU has to be idle if the image is used already.
+void upload(vkte::Engine& engine, vkte::ImageHandle handle, std::span<const std::byte> data, const std::vector<vk::BufferImageCopy>& regions, const vkte::ImageSubresourceRangeDescription& range, vk::ImageLayout old_layout)
+{
+	vkte::Storage& storage = engine.get_storage();
+	const vkte::ResourceHandle staging_buffer = storage.add_buffer("texture upload", vkte::Buffer::Settings{.byte_size = data.size(), .usage_flags = vk::BufferUsageFlagBits::eTransferSrc, .location = vkte::MemoryLocation::HostVisible, .queues = QueueFamilyFlags::Graphics});
+	storage.get_buffer(staging_buffer).update_data_bytes(data.data(), data.size());
+	const vk::Image image = engine.get_memory_manager().get_image(handle).get_image();
+	engine.get_command().run_one_time_graphics([&](vk::CommandBuffer& cb)
+	{
+		vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
+			.image = image,
+			.range = range,
+			.old_layout = old_layout,
+			.new_layout = vk::ImageLayout::eTransferDstOptimal,
+			.dst_stage = vk::PipelineStageFlagBits2::eCopy,
+			.dst_access = vk::AccessFlagBits2::eTransferWrite
+		});
+		cb.copyBufferToImage(storage.get_buffer(staging_buffer).get(), image, vk::ImageLayout::eTransferDstOptimal, regions);
+		vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
+			.image = image,
+			.range = range,
+			.old_layout = vk::ImageLayout::eTransferDstOptimal,
+			.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal,
+			.src_stage = vk::PipelineStageFlagBits2::eCopy,
+			.src_access = vk::AccessFlagBits2::eTransferWrite,
+			.dst_stage = vk::PipelineStageFlagBits2::eFragmentShader,
+			.dst_access = vk::AccessFlagBits2::eShaderSampledRead
+		});
+	});
+	storage.destroy(staging_buffer);
+}
 } // namespace
 
 vkte::ImageHandle add_texture(vkte::Engine& engine, const std::string& name, const model::Texture& texture, ColorSpace color_space)
@@ -80,34 +112,13 @@ vkte::ImageHandle add_texture(vkte::Engine& engine, const std::string& name, con
 			else data.insert(data.end(), source.begin(), source.end());
 		}
 	}
-	vkte::Storage& storage = engine.get_storage();
-	const vkte::ResourceHandle staging_buffer = storage.add_buffer("texture upload", vkte::Buffer::Settings{.byte_size = data.size(), .usage_flags = vk::BufferUsageFlagBits::eTransferSrc, .location = vkte::MemoryLocation::HostVisible, .queues = QueueFamilyFlags::Graphics});
-	storage.get_buffer(staging_buffer).update_data_bytes(data.data(), data.size());
-	const vk::Image image = memory_manager.get_image(handle).get_image();
-	const vkte::ImageSubresourceRangeDescription range{.level_count = level_count, .layer_count = pixels.face_count};
-	engine.get_command().run_one_time_graphics([&](vk::CommandBuffer& cb)
-	{
-		vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
-			.image = image,
-			.range = range,
-			.old_layout = vk::ImageLayout::eUndefined,
-			.new_layout = vk::ImageLayout::eTransferDstOptimal,
-			.dst_stage = vk::PipelineStageFlagBits2::eCopy,
-			.dst_access = vk::AccessFlagBits2::eTransferWrite
-		});
-		cb.copyBufferToImage(storage.get_buffer(staging_buffer).get(), image, vk::ImageLayout::eTransferDstOptimal, regions);
-		vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
-			.image = image,
-			.range = range,
-			.old_layout = vk::ImageLayout::eTransferDstOptimal,
-			.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal,
-			.src_stage = vk::PipelineStageFlagBits2::eCopy,
-			.src_access = vk::AccessFlagBits2::eTransferWrite,
-			.dst_stage = vk::PipelineStageFlagBits2::eFragmentShader,
-			.dst_access = vk::AccessFlagBits2::eShaderSampledRead
-		});
-	});
-	storage.destroy(staging_buffer);
+	upload(engine, handle, data, regions, {.level_count = level_count, .layer_count = pixels.face_count}, vk::ImageLayout::eUndefined);
 	return handle;
+}
+
+void replace_pixels(vkte::Engine& engine, vkte::ImageHandle texture, uint32_t width, uint32_t height, std::span<const std::byte> pixels)
+{
+	const std::vector<vk::BufferImageCopy> regions{vk::BufferImageCopy(0, 0, 0, vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1), vk::Offset3D(), vk::Extent3D(width, height, 1))};
+	upload(engine, texture, pixels, regions, {.level_count = 1, .layer_count = 1}, vk::ImageLayout::eShaderReadOnlyOptimal);
 }
 } // namespace render

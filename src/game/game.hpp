@@ -128,6 +128,8 @@ public:
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_animation_times;
 		// those of a player with this weapon, see sim::PlayerWeapon; may be null
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_player_animation_times;
+		// otherwise, they are over at once
+		bool shows_videos = false;
 	};
 
 	// The files have to outlive it. Throws a std::runtime_error if the game has no story, a FormatError if it isn't valid.
@@ -144,6 +146,10 @@ public:
 	// the level has to stay until the next one
 	void enter(const world::Level& level);
 	void tick(std::span<const PlayerInput> inputs);
+
+	// The video that the story wants to show, as a file in the game's directory for them. Nothing else happens until end_video(). Null if there is none.
+	const std::string* get_video() const { return videos.empty() ? nullptr : &videos.front(); }
+	void end_video();
 
 	// not while something goes on that isn't saved, such as a fight or a dialog
 	bool can_save() const;
@@ -279,6 +285,7 @@ private:
 	std::vector<SaveData::Present> returning_characters;
 	bool returns = false;
 	bool wants_autosave = false;
+	std::deque<std::string> videos;
 	std::optional<uint64_t> armed_version;
 	rpg::Random random;
 	uint64_t outfit_version = 0;

@@ -664,8 +664,16 @@ void Game::call_set_subtitle(Values parameters)
 
 void Game::call_play_video(Values parameters)
 {
-	// they aren't shown yet
-	raise("EngineVideoEnds", {std::string(engine_object), get_text(parameters, 1)});
+	videos.push_back(get_text(parameters, 1));
+	if (!setup.shows_videos) end_video();
+}
+
+void Game::end_video()
+{
+	if (videos.empty()) return;
+	const std::string name = std::move(videos.front());
+	videos.pop_front();
+	raise("EngineVideoEnds", {std::string(engine_object), name});
 }
 
 void Game::call_open_illusionist(Values)

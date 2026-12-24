@@ -18,7 +18,8 @@
 #include "app/character_view.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
-#include "app/save_store.hpp"
+#include "app/menu_screen.hpp"
+#include "app/video_player.hpp"
 #include "app/viewer.hpp"
 #include "game/game.hpp"
 #include "model/character_library.hpp"
@@ -31,6 +32,8 @@ class GameView : public Viewer
 public:
 	struct Start
 	{
+		// of a new game
+		world::Episode episode = world::Episode::EgoDraconis;
 		// a part of the level's name; the beginning of the story if it is empty
 		std::string level_name;
 		// instead of the usual place
@@ -38,18 +41,21 @@ public:
 		// yaw and pitch of the camera in degrees
 		std::optional<std::array<float, 2>> direction;
 		std::string lighting_name;
-		// empty if nothing is to be saved
-		std::filesystem::path save_directory;
+		// goes on with this game instead of a new one; may be empty
+		std::filesystem::path save;
+		std::filesystem::path video_directory;
+		bool has_sound = true;
 	};
 
 	// the scene has to outlive it
-	GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start);
+	GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start);
 
 	void update(const vkte::EventHandler& event_handler, float seconds) override;
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_end() && !asks_for_start; }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool is_over() const override { return wants_to_leave; }
 
 private:
 	const formats::GameFiles& files;
@@ -60,21 +66,21 @@ private:
 	std::optional<CharacterView> player_view;
 	std::string lighting_name;
 	std::unique_ptr<game::Game> game;
-	SaveStore saves;
+	MenuContext& context;
+	MenuScreen menu;
+	bool shows_menu = false;
+	// what was chosen in it, for the next update
+	MenuScreen::Action menu_action;
+	bool wants_to_leave = false;
+	std::filesystem::path video_directory;
+	VideoPlayer video;
+	// one frame says so before a level is loaded
+	bool has_announced_loading = false;
+	// of the camera at the beginning
+	std::optional<float> first_pitch;
 	// for a new game
 	std::optional<game::LevelRequest> first_level;
 	world::Episode episode = world::Episode::EgoDraconis;
-	// whether to go on with the last game or to begin a new one
-	bool asks_for_start = false;
-	// what the player has chosen in a window; done before the next tick
-	enum class Wish
-	{
-		None,
-		Save,
-		Load,
-		Begin
-	};
-	Wish wish = Wish::None;
 	float dead_seconds = 0.0f;
 	// the one of whoever sits at this machine
 	std::size_t own_player = 0;
@@ -116,10 +122,13 @@ private:
 
 	void begin_game();
 	void save_game(bool is_automatic);
-	// the newest one that can be read
-	void load_game();
-	bool shows_end() const;
-	void draw_choice(const char* title, const std::string& text);
+	// goes on as before if it can't be read
+	void load_game(const std::filesystem::path& path);
+	void open_menu(MenuScreen::Page page);
+	void act(const MenuScreen::Action& action);
+	// Whether a video is shown now. Begins the one that the story wants.
+	bool play_video(const vkte::EventHandler& event_handler, float seconds);
+	bool is_loading() const { return !game->get_simulation() || game->get_level_request(); }
 	// after the character has changed its clothes
 	void dress_player();
 	// loads the level that the game asks for

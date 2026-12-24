@@ -23,9 +23,12 @@
 #include "app/console.hpp"
 #include "app/input_script.hpp"
 #include "app/installation.hpp"
+#include "app/game_ui.hpp"
 #include "app/game_view.hpp"
 #include "app/level_scene.hpp"
 #include "app/level_viewer.hpp"
+#include "app/main_menu.hpp"
+#include "app/menu_screen.hpp"
 #include "app/model_viewer.hpp"
 #include "app/options.hpp"
 #include "app/product.hpp"
@@ -194,13 +197,13 @@ std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
 class Shell
 {
 public:
-	Shell(const app::Options& options, render::Renderer& renderer, app::Viewer& viewer, app::Updates* updates) : options(options), renderer(renderer), viewer(viewer), updates(updates), gpu_name(renderer.get_gpu_name())
+	Shell(const app::Options& options, render::Renderer& renderer, const app::GameUi& ui) : options(options), renderer(renderer), ui(ui), gpu_name(renderer.get_gpu_name())
 	{
 		if (options.input_path) input_script.emplace(*options.input_path);
 	}
 
 	// one frame; returns false if the program should end
-	bool show()
+	bool show(app::Viewer& viewer)
 	{
 		event_handler.begin_frame();
 		if (input_script) input_script->play(drawn_frames, [&](const std::string& path) { renderer.request_screenshot(path); });
@@ -223,59 +226,37 @@ public:
 
 		if (options.screenshot_path && drawn_frames + 1 == *options.frame_limit) renderer.request_screenshot(*options.screenshot_path);
 		// a minimized window has no size to draw into
-		if (!is_minimized && renderer.draw_frame(viewer.get_view(renderer.get_resolution()), [&] { draw_debug_ui(); }, show_debug_ui)) drawn_frames++;
+		if (!is_minimized && renderer.draw_frame(viewer.get_view(renderer.get_resolution()), [&] { draw_debug_ui(viewer); }, show_debug_ui)) drawn_frames++;
 		// nothing paces the loop while nothing is drawn
 		else std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		return !wants_to_end && (!options.frame_limit || drawn_frames < *options.frame_limit);
+		return !options.frame_limit || drawn_frames < *options.frame_limit;
 	}
 
 private:
 	const app::Options& options;
 	render::Renderer& renderer;
-	app::Viewer& viewer;
-	// null if there are none for this program
-	app::Updates* updates = nullptr;
-	bool wants_to_end = false;
+	const app::GameUi& ui;
 	std::string gpu_name;
 	// needs the renderer's UI, which gets the events first
 	vkte::EventHandler event_handler;
 	std::optional<app::InputScript> input_script;
-	bool show_debug_ui = true;
+	bool show_debug_ui = false;
 	bool is_minimized = false;
 	uint32_t drawn_frames = 0;
 	// on average
 	float update_milliseconds = 0.0f;
 	std::chrono::steady_clock::time_point last_time = std::chrono::steady_clock::now();
 
-	void draw_updates()
+	void draw_debug_ui(app::Viewer& viewer)
 	{
-		ImGui::Separator();
-		ImGui::Text("%s %s", app::product_name, app::product_version);
-		bool is_automatic = updates->is_automatic();
-		if (ImGui::Checkbox("Update automatically", &is_automatic))
-		{
-			updates->set_automatic(is_automatic);
-			app::Settings settings = app::load_settings(get_settings_path(options));
-			settings.updates_automatically = is_automatic;
-			save_settings(settings, options);
-		}
-		const app::Updates::Status status = updates->get_status();
-		if (!status.text.empty()) ImGui::TextUnformatted(status.text.c_str());
-		if (status.can_install && ImGui::Button("Install it now"))
-		{
-			updates->install_and_restart();
-			wants_to_end = true;
-		}
-	}
-
-	void draw_debug_ui()
-	{
+		// it only has to be readable
+		constexpr float font_size = 18.0f;
+		ImGui::SetWindowFontScale(font_size / ui.text->FontSize);
 		const vk::Extent2D resolution = renderer.get_resolution();
 		ImGui::SetWindowSize(ImVec2(0.0f, 0.0f)); // fits the contents
 		ImGui::Text("%s", gpu_name.c_str());
 		ImGui::Text("%u x %u, %.1f fps, %.2f ms for the game", resolution.width, resolution.height, double(ImGui::GetIO().Framerate), double(update_milliseconds));
 		viewer.draw_debug_ui();
-		if (updates) draw_updates();
 		ImGui::Text("F1 hides this window");
 		viewer.draw_overlay();
 	}
@@ -289,15 +270,55 @@ void run(const app::Options& options, app::Updates* updates)
 	spdlog::info("The game is in {}", game_directory->string());
 	const formats::GameFiles files(formats::find_archives(*game_directory));
 	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
-	std::optional<app::LevelScene> scene;
-	std::unique_ptr<app::Viewer> viewer;
-	const std::string flown_level_name = options.level_name.empty() ? "BrokenValley_2/Main" : options.level_name;
-	if (options.model_name.empty()) scene.emplace(files, *renderer);
-	if (!options.model_name.empty()) viewer = std::make_unique<app::ModelViewer>(files, *renderer, options.model_name, options.animation_name, options.animation_time);
-	else if (options.flies) viewer = std::make_unique<app::LevelViewer>(files, *scene, *renderer, app::LevelViewer::Start{.level_name = flown_level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
-	else viewer = std::make_unique<app::GameView>(files, *scene, *renderer, app::GameView::Start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save_directory = options.is_automated() && !options.user_directory ? std::filesystem::path() : get_save_directory(options)});
-	Shell shell(options, *renderer, *viewer, updates);
-	while (shell.show()) {}
+	const app::GameUi ui = app::GameUi::load(files, *renderer);
+	Shell shell(options, *renderer, ui);
+	if (!options.model_name.empty())
+	{
+		app::ModelViewer viewer(files, *renderer, options.model_name, options.animation_name, options.animation_time);
+		while (shell.show(viewer)) {}
+		return;
+	}
+	app::LevelScene scene(files, *renderer);
+	if (options.flies)
+	{
+		const std::string level_name = options.level_name.empty() ? "BrokenValley_2/Main" : options.level_name;
+		app::LevelViewer viewer(files, scene, *renderer, app::LevelViewer::Start{.level_name = level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
+		while (shell.show(viewer)) {}
+		return;
+	}
+
+	// automated checks only write into a directory of their own
+	const bool has_user_data = !options.is_automated() || options.user_directory;
+	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates};
+	if (context.settings.is_fullscreen && !options.window_size) app::set_fullscreen(true);
+	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = !options.is_automated()};
+	bool shows_menu = options.level_name.empty();
+	while (true)
+	{
+		if (shows_menu)
+		{
+			app::MainMenu menu(context);
+			while (!menu.is_over())
+			{
+				if (!shell.show(menu)) return;
+			}
+			const app::MenuScreen::Action& action = menu.get_action();
+			if (action.kind == app::MenuScreen::Action::Kind::InstallUpdate) updates->install_and_restart();
+			if (action.kind != app::MenuScreen::Action::Kind::Begin && action.kind != app::MenuScreen::Action::Kind::Load) return;
+			start.episode = action.episode;
+			start.save = action.save;
+			// these are only for the first game
+			start.level_name.clear();
+			start.position.reset();
+			start.direction.reset();
+		}
+		app::GameView view(files, scene, *renderer, context, start);
+		while (!view.is_over())
+		{
+			if (!shell.show(view)) return;
+		}
+		shows_menu = true;
+	}
 }
 
 // only if the player starts an installed program as usual

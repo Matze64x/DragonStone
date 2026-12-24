@@ -347,6 +347,15 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	CHECK(get_state(0).is_dead);
 	CHECK_FALSE(game.get_message());
 	CHECK(game::write_save(game.save()) == save);
+
+	// the same if the program has just been started
+	game::Game other(files, {});
+	other.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	other.load(game::read_save(save));
+	other.enter(level);
+	CHECK_FALSE(other.get_message());
+	CHECK_FALSE(other.take_autosave_request());
+	CHECK(game::write_save(other.save()) == save);
 }
 
 TEST_CASE("saved games have everything, and damaged ones are rejected")

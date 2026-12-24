@@ -18,5 +18,7 @@ public:
 	virtual void draw_overlay() {}
 	// whether the mouse only turns the view
 	virtual bool captures_mouse() const { return false; }
+	// something else is to be shown
+	virtual bool is_over() const { return false; }
 };
 } // namespace app

@@ -19,6 +19,7 @@ add_executable(formats_tests
 	formats/gamebryo_file_tests.cpp
 	formats/gamebryo_writer.cpp
 	formats/gamebryo_writer.hpp
+	formats/gfx_tests.cpp
 	formats/kfm_tests.cpp
 	formats/nif_tests.cpp
 	formats/nif_writer.cpp

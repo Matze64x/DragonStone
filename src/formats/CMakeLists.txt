@@ -13,11 +13,15 @@ add_library(formats STATIC
 	byte_reader.hpp
 	character_catalog.cpp
 	character_catalog.hpp
+	dds.cpp
+	dds.hpp
 	error.hpp
 	game_files.cpp
 	game_files.hpp
 	gamebryo_file.cpp
 	gamebryo_file.hpp
+	gfx_font.cpp
+	gfx_font.hpp
 	kfm.cpp
 	kfm.hpp
 	nif.cpp

@@ -59,6 +59,7 @@ Renderer::~Renderer()
 {
 	engine.wait_idle();
 	for (const vkte::ImageHandle& picture : pictures) engine.get_memory_manager().destroy(picture);
+	if (moving_picture) engine.get_memory_manager().destroy(moving_picture->image);
 	shadow_map.destruct(engine.get_memory_manager());
 	engine.destruct_components();
 }
@@ -69,6 +70,35 @@ uint64_t Renderer::add_picture(const model::Texture& texture)
 	pictures.push_back(add_texture(engine, "picture " + texture.name, texture, ColorSpace::Linear));
 	const vkte::Image& image = engine.get_memory_manager().get_image(pictures.back());
 	return uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)));
+}
+
+uint64_t Renderer::show_moving_picture(uint32_t width, uint32_t height, std::span<const std::byte> pixels)
+{
+	engine.wait_idle();
+	if (moving_picture && moving_picture->width == width && moving_picture->height == height)
+	{
+		replace_pixels(engine, moving_picture->image, width, height, pixels);
+		return moving_picture->id;
+	}
+	if (moving_picture)
+	{
+		ImGui_ImplVulkan_RemoveTexture(VkDescriptorSet(moving_picture->id));
+		engine.get_memory_manager().destroy(moving_picture->image);
+	}
+	formats::NifPixels source{.format = formats::NifPixels::Format::Rgba, .levels = {{.width = width, .height = height, .offset = 0, .byte_size = pixels.size()}}, .face_count = 1, .data = {pixels.begin(), pixels.end()}};
+	const model::Texture texture{.name = "moving picture", .pixels = std::make_shared<const formats::NifPixels>(std::move(source)), .repeats_u = false, .repeats_v = false};
+	const vkte::ImageHandle handle = add_texture(engine, texture.name, texture, ColorSpace::Linear);
+	const vkte::Image& image = engine.get_memory_manager().get_image(handle);
+	moving_picture = MovingPicture{.image = handle, .id = uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal))), .width = width, .height = height};
+	return moving_picture->id;
+}
+
+ImFont* Renderer::add_font(std::vector<std::byte> file, float size)
+{
+	font_files.push_back(std::move(file));
+	ImFontConfig config;
+	config.FontDataOwnedByAtlas = false;
+	return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(font_files.back().data(), int(font_files.back().size()), size, &config);
 }
 
 bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window)

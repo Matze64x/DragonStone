@@ -9,7 +9,7 @@ namespace game
 {
 bool Game::can_save() const
 {
-	return simulation && !level_request && !dialog && !message && !cutscene && !camera_shot && !trader && !is_dead(0) && !simulation->is_fighting(0) && simulation->get_player(0).is_on_ground;
+	return simulation && !level_request && videos.empty() && !dialog && !message && !cutscene && !camera_shot && !trader && !is_dead(0) && !simulation->is_fighting(0) && simulation->get_player(0).is_on_ground;
 }
 
 bool Game::take_autosave_request()
@@ -41,6 +41,7 @@ void Game::load(SaveData data)
 	remarks.clear();
 	held_characters.clear();
 	message.reset();
+	videos.clear();
 	next_messages.clear();
 	offers.clear();
 	trader.reset();

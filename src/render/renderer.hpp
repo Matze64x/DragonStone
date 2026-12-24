@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,8 @@
 #include "render/shadow_map.hpp"
 #include "render/view.hpp"
 #include "vkte/engine.hpp"
+
+struct ImFont;
 
 namespace render
 {
@@ -48,6 +51,10 @@ public:
 	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, texture); }
 	// For ImGui, which calls it an ImTextureID. It stays until the end. Not to be called while a frame is drawn.
 	uint64_t add_picture(const model::Texture& texture);
+	// The same for a picture that changes all the time, with four bytes per pixel. There is only one of these.
+	uint64_t show_moving_picture(uint32_t width, uint32_t height, std::span<const std::byte> pixels);
+	// For the interface, from a TrueType file. Only before the first frame; the first one is the usual one.
+	ImFont* add_font(std::vector<std::byte> file, float size);
 	std::size_t get_draw_count() const { return model_renderer.get_draw_count(); }
 	// the next frame first adapts to the window's new size
 	void request_resize() { resize_requested = true; }
@@ -74,6 +81,16 @@ private:
 	// per swapchain image, since presenting uses them until the image is acquired again
 	std::vector<vkte::SemaphoreHandle> render_finished;
 	std::vector<vkte::ImageHandle> pictures;
+	struct MovingPicture
+	{
+		vkte::ImageHandle image;
+		uint64_t id = 0;
+		uint32_t width = 0;
+		uint32_t height = 0;
+	};
+	std::optional<MovingPicture> moving_picture;
+	// ImGui reads them until the end
+	std::vector<std::vector<std::byte>> font_files;
 	bool resize_requested = false;
 	std::optional<std::filesystem::path> screenshot_path;
 

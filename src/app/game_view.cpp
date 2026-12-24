@@ -69,7 +69,7 @@ void draw_text(const std::string& text, float height, bool grows_up, float size_
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), saves(start.save_directory)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), context(context), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), episode(start.episode)
 {
 	if (!start.level_name.empty())
 	{
@@ -93,23 +93,22 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 		if (start.position) first_level->position = {(*start.position)[0], (*start.position)[1], (*start.position)[2]};
 		if (start.direction) first_level->yaw = glm::radians((*start.direction)[0]);
 	}
-	asks_for_start = !first_level && !saves.find_all().empty();
+	if (start.direction) first_pitch = glm::radians((*start.direction)[1]);
 	begin_game();
-	if (start.direction) camera_pitch = glm::radians((*start.direction)[1]);
+	if (!start.save.empty()) load_game(start.save);
 }
 
 void GameView::begin_game()
 {
 	// the new hero may wear something else in the same level
 	outfit_version = ~uint64_t(0);
-	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }});
+	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .shows_videos = true});
 	game->start(first_level);
-	change_level();
 }
 
 void GameView::save_game(bool is_automatic)
 {
-	if (!saves.is_usable()) return;
+	if (!context.saves.is_usable()) return;
 	if (!game->can_save())
 	{
 		game->show_notice("The game can't be saved now.");
@@ -117,7 +116,7 @@ void GameView::save_game(bool is_automatic)
 	}
 	try
 	{
-		saves.write(game::write_save(game->save()), is_automatic);
+		context.saves.write(game::write_save(game->save()), is_automatic);
 		game->show_notice(is_automatic ? "Saved automatically" : "Saved");
 	}
 	catch (const std::exception& e)
@@ -127,36 +126,72 @@ void GameView::save_game(bool is_automatic)
 	}
 }
 
-void GameView::load_game()
+void GameView::load_game(const std::filesystem::path& path)
 {
-	for (const std::filesystem::path& path : saves.find_all())
+	try
 	{
-		try
+		game::SaveData data = game::read_save(read_file(path));
+		if (data.episode != game->get_episode())
 		{
-			game::SaveData data = game::read_save(read_file(path));
-			if (data.episode != game->get_episode())
-			{
-				episode = data.episode;
-				first_level.reset();
-				begin_game();
-			}
-			game->load(std::move(data));
-			spdlog::info("Loaded {}", path.string());
-			return change_level();
+			episode = data.episode;
+			first_level.reset();
+			begin_game();
 		}
-		catch (const std::runtime_error& e)
-		{
-			spdlog::warn("{}: {}", path.string(), e.what());
-		}
+		game->load(std::move(data));
+		video.stop();
+		shows_menu = false;
+		dead_seconds = 0.0f;
+		spdlog::info("Loaded {}", path.string());
 	}
-	game->show_notice("There is no saved game that can be loaded.");
+	catch (const std::runtime_error& e)
+	{
+		spdlog::warn("{}: {}", path.string(), e.what());
+		game->show_notice("This game can't be loaded.");
+	}
 }
 
-bool GameView::shows_end() const
+void GameView::open_menu(MenuScreen::Page page)
 {
-	// first, one sees what happens
-	constexpr float delay = 2.0f;
-	return dead_seconds > delay;
+	menu.open(page);
+	shows_menu = true;
+}
+
+void GameView::act(const MenuScreen::Action& action)
+{
+	using Kind = MenuScreen::Action::Kind;
+	switch (action.kind)
+	{
+		case Kind::Resume: shows_menu = false; break;
+		case Kind::Save:
+			save_game(false);
+			shows_menu = false;
+			break;
+		case Kind::Load: load_game(action.save); break;
+		case Kind::Leave: wants_to_leave = true; break;
+		// these are only in the main menu
+		case Kind::None:
+		case Kind::Begin:
+		case Kind::Quit:
+		case Kind::InstallUpdate: break;
+	}
+}
+
+bool GameView::play_video(const vkte::EventHandler& event_handler, float seconds)
+{
+	if (video.is_playing())
+	{
+		if (event_handler.was_key_pressed(vkte::Key::Escape) || event_handler.was_key_pressed(vkte::Key::Space)) video.stop();
+		else video.update(seconds);
+		if (!video.is_playing()) game->end_video();
+		return true;
+	}
+	const std::string* const wanted = game->get_video();
+	if (!wanted) return false;
+	std::string name = formats::normalize_path(*wanted);
+	// some names begin with the directory
+	if (name.starts_with("video/")) name.erase(0, 6);
+	if (std::error_code error; !std::filesystem::exists(video_directory / name, error) || !video.begin(video_directory / name)) game->end_video();
+	return true;
 }
 
 std::vector<std::string> GameView::get_player_animation_files(const std::string& weapon) const
@@ -182,7 +217,7 @@ void GameView::change_level()
 {
 	const std::string directory = game->get_level_request()->level_directory;
 	// some doors lead to another place in the same level
-	if (formats::to_lower(directory) != formats::to_lower(scene.get_level().name))
+	if (!player_view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name))
 	{
 		scene.load(game->get_episode(), directory, lighting_name);
 		player_view.reset();
@@ -197,7 +232,7 @@ void GameView::change_level()
 	shown_yaw = last_state.yaw;
 	remaining_seconds = 0.0f;
 	camera_yaw = last_state.yaw;
-	camera_pitch = -0.15f;
+	camera_pitch = std::exchange(first_pitch, std::nullopt).value_or(-0.15f);
 	camera_distance = wanted_distance;
 	scene.adapt_exposure(shown_position, {});
 	// what isn't there has to vanish
@@ -220,10 +255,9 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (shows_inventory) shows_inventory = false;
-		else is_mouse_captured = !is_mouse_captured;
+		else return open_menu(MenuScreen::Page::Pause);
 	}
-	if (event_handler.was_key_pressed(vkte::Key::F5) && !asks_for_start) wish = Wish::Save;
-	if (event_handler.was_key_pressed(vkte::Key::F9) && !saves.find_all().empty()) wish = Wish::Load;
+	if (event_handler.was_key_pressed(vkte::Key::F5)) save_game(false);
 	if (event_handler.was_key_pressed(vkte::Key::H)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::M)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::I)) shows_inventory = !shows_inventory;
@@ -266,23 +300,28 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 
 void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 {
-	read_input(event_handler);
-	seconds = std::min(seconds, max_seconds_per_frame);
-	if (asks_for_start || shows_end())
+	// first, one sees what happens
+	constexpr float end_delay = 2.0f;
+	act(std::exchange(menu_action, {}));
+	if (event_handler.was_key_pressed(vkte::Key::F9))
 	{
-		const bool can_load = !saves.find_all().empty();
-		if (input.choice == 0u) wish = can_load ? Wish::Load : Wish::Begin;
-		else if (input.choice == 1u && can_load) wish = Wish::Begin;
-		input = {};
+		if (const std::vector<std::filesystem::path> all = context.saves.find_all(); !all.empty()) load_game(all.front());
 	}
-	const Wish next = std::exchange(wish, Wish::None);
-	if (next == Wish::Save) save_game(false);
-	else if (next == Wish::Load) load_game();
-	else if (next == Wish::Begin && !asks_for_start) begin_game();
-	if (next == Wish::Load || next == Wish::Begin) asks_for_start = false;
+	if (wants_to_leave || play_video(event_handler, seconds)) return;
+	if (is_loading())
+	{
+		if (!std::exchange(has_announced_loading, true)) return;
+		change_level();
+		has_announced_loading = false;
+		// the time that it took doesn't count
+		seconds = 0.0f;
+	}
+	if (!shows_menu) read_input(event_handler);
+	seconds = std::min(seconds, max_seconds_per_frame);
 	dead_seconds = game->is_dead(own_player) ? dead_seconds + seconds : 0.0f;
-	if (!asks_for_start) remaining_seconds += seconds;
-	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request())
+	if (dead_seconds > end_delay && !shows_menu) open_menu(MenuScreen::Page::End);
+	if (!shows_menu) remaining_seconds += seconds;
+	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video())
 	{
 		last_state = game->get_simulation()->get_player(own_player);
 		characters.remember(*game->get_simulation()->get_characters());
@@ -291,8 +330,9 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		remaining_seconds -= sim::seconds_per_tick;
 	}
 	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
-	if (game->get_level_request()) change_level();
-	if (saves.is_usable() && !asks_for_start && game->take_autosave_request()) save_game(true);
+	// the picture stays as it is until the next frame
+	if (game->get_level_request()) return;
+	if (context.saves.is_usable() && game->take_autosave_request()) save_game(true);
 	if (outfit_version != game->get_outfit_version() || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
 	if (visibility_version != game->get_visibility_version())
 	{
@@ -378,39 +418,27 @@ void GameView::place_camera(float seconds)
 
 render::View GameView::get_view(vk::Extent2D resolution) const
 {
+	if (!player_view) return {};
 	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = scene.get_environment(), .instances = instances};
 }
 
 void GameView::draw_debug_ui()
 {
+	if (is_loading()) return;
 	const sim::PlayerState& state = game->get_simulation()->get_player(own_player);
 	ImGui::Text("%s", scene.get_level().name.c_str());
 	ImGui::Text("At %.1f, %.1f, %.1f, %.1f m/s, %s", double(state.position.x), double(state.position.y), double(state.position.z), double(glm::length(state.velocity)), state.is_on_ground ? "on the ground" : "in the air");
-	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to talk and to use things, left mouse button to fight, I for the inventory, L for quests, H to heal, M for mana, F5 to save, F9 to load", walks ? "run" : "walk");
-	ImGui::Text("Escape %s", is_mouse_captured ? "releases the mouse" : "gives the mouse to the camera");
-}
-
-void GameView::draw_choice(const char* title, const std::string& text)
-{
-	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), screen, shade_color);
-	ImGui::SetNextWindowPos(ImVec2(screen.x / 2.0f, screen.y / 2.0f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(screen.x * 0.4f, 0.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
-	ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-	set_font_size(get_font_size());
-	ImGui::TextUnformatted(text.c_str());
-	const bool can_load = !saves.find_all().empty();
-	if (can_load && ImGui::Button("1. Load the last saved game", ImVec2(-1.0f, 0.0f))) wish = Wish::Load;
-	if (ImGui::Button(can_load ? "2. Begin a new game" : "1. Begin a new game", ImVec2(-1.0f, 0.0f))) wish = Wish::Begin;
-	ImGui::End();
-	ImGui::PopStyleVar();
 }
 
 void GameView::draw_overlay()
 {
-	if (asks_for_start) return draw_choice("Start", "Welcome back");
-	if (shows_end()) return draw_choice("End", "You have died");
+	if (video.is_playing() || game->get_video()) return video.draw();
+	if (is_loading()) return draw_loading_screen(context.ui);
+	if (shows_menu)
+	{
+		menu_action = menu.draw(game->can_save());
+		return;
+	}
 	if (game->get_trade()) return draw_trade();
 	draw_dialog();
 	draw_message();

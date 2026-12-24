@@ -1,0 +1,100 @@
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "app/game_ui.hpp"
+#include "app/save_store.hpp"
+#include "app/settings.hpp"
+#include "app/updates.hpp"
+#include "world/episode.hpp"
+
+namespace app
+{
+// what the menus need from the program
+struct MenuContext
+{
+	const GameUi& ui;
+	SaveStore saves;
+	Settings settings;
+	std::filesystem::path settings_path;
+	// null if there are none for this program
+	Updates* updates = nullptr;
+
+	// what has been changed; if it can't be written, it only lasts until the end
+	void save_settings() const;
+};
+
+// The menu of the original: iron bars that slide out of a pillar. It is the main menu, and in front of a game the one for that.
+class MenuScreen
+{
+public:
+	enum class Page
+	{
+		Main,
+		// while a game goes on, and after the player has died
+		Pause,
+		End,
+		Load,
+		Options,
+		Controls
+	};
+	struct Action
+	{
+		enum class Kind
+		{
+			None,
+			Resume,
+			Save,
+			Begin,
+			Load,
+			// back to the main menu
+			Leave,
+			Quit,
+			InstallUpdate
+		};
+
+		Kind kind = Kind::None;
+		world::Episode episode = world::Episode::EgoDraconis;
+		std::filesystem::path save;
+	};
+
+	explicit MenuScreen(MenuContext& context) : context(context) {}
+
+	void open(Page page);
+	// While ImGui's frame is made. Returns what the player has chosen.
+	Action draw(bool can_save = false);
+
+private:
+	struct Button
+	{
+		std::string text;
+		// another page, or something for whoever shows the menu
+		std::optional<Page> page;
+		Action action;
+		bool is_enabled = true;
+		// one of the settings that it turns on or off
+		bool Settings::* setting = nullptr;
+	};
+
+	MenuContext& context;
+	// the last one is shown, the others are where it goes back to
+	std::vector<Page> pages;
+	std::vector<Button> buttons;
+	float seconds = 0.0f;
+	std::optional<std::size_t> selected;
+
+	void show_page();
+	void go_back();
+	Action choose(const Button& button);
+	void draw_backdrop() const;
+	void draw_controls() const;
+	std::optional<std::size_t> draw_buttons();
+};
+
+// what is shown while a level is loaded
+void draw_loading_screen(const GameUi& ui);
+void set_fullscreen(bool is_fullscreen);
+} // namespace app

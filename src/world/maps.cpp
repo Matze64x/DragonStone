@@ -54,9 +54,9 @@ std::optional<Map> read_map(const formats::XmlElement& source)
 	return map;
 }
 
-std::vector<Marker> load_markers(const formats::GameFiles& files, Episode episode)
+void load_markers(const formats::GameFiles& files, Episode episode, MapData& data)
 {
-	std::vector<Marker> markers;
+	std::vector<Marker>& markers = data.markers;
 	const std::string directory = get_episode_directory(episode);
 	if (const formats::GameFiles::Entry* const entry = files.find("Win32/" + directory + "/Story/init_savegame.dsg"))
 	{
@@ -74,20 +74,24 @@ std::vector<Marker> load_markers(const formats::GameFiles& files, Episode episod
 	}
 	// the original adds those of the shrines when it finds them
 	const formats::GameFiles::Entry* const entry = files.find(directory + "/waypoints.xml");
-	if (!entry) return markers;
+	if (!entry) return;
 	const formats::XmlDocument document(files.read(*entry));
 	const Triggers triggers = load_triggers(files, episode);
 	const std::optional<formats::XmlElement> list = document.get_root().find_child("waypoints");
-	if (!list) return markers;
+	if (!list) return;
 	for (const formats::XmlElement source : list->get_children())
 	{
 		const auto point = triggers.points.find(formats::to_lower(source.find_attribute("DestinationTrigger").value_or("")));
 		if (point == triggers.points.end()) continue;
 		std::string name = formats::to_lower(std::format("WaypointMapmarker_{}", source.find_attribute("ItemUUID").value_or("")));
 		std::erase_if(markers, [&](const Marker& marker) { return marker.name == name; });
-		markers.push_back({.name = std::move(name), .level_directory = point->second.level_directory, .position = glm::vec2(point->second.position), .kind = "WaypointShrine", .title = std::string(source.find_attribute("Name").value_or(""))});
+		// the names all end with it
+		std::string title(source.find_attribute("Name").value_or(""));
+		constexpr std::string_view ending = " Waypoint";
+		if (title.ends_with(ending)) title.resize(title.size() - ending.size());
+		data.shrines.push_back({.item = formats::to_lower(source.find_attribute("ItemUUID").value_or("")), .title = title, .point = point->first, .marker = name});
+		markers.push_back({.name = std::move(name), .level_directory = point->second.level_directory, .position = glm::vec2(point->second.position), .kind = "WaypointShrine", .title = std::move(title)});
 	}
-	return markers;
 }
 } // namespace
 
@@ -124,7 +128,8 @@ std::optional<Map> make_map(std::string name, float size, const glm::vec2 (&plac
 
 MapData load_map_data(const formats::GameFiles& files, Episode episode)
 {
-	MapData data{.markers = load_markers(files, episode)};
+	MapData data;
+	load_markers(files, episode, data);
 	const formats::GameFiles::Entry* const entry = files.find(get_episode_directory(episode) + "/coordinates.xml");
 	if (!entry) return data;
 	const formats::XmlDocument document(files.read(*entry));

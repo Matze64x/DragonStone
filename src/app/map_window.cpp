@@ -193,6 +193,46 @@ void GameView::draw_map()
 	draw_line(list, *ui.text, 25.0f * scale, stage.at(276.0f, 1088.0f), dark_color, "Drag the map, zoom with the wheel", Alignment::Middle, 380.0f * scale);
 }
 
+void GameView::draw_shrine()
+{
+	using Kind = game::PlayerInput::Command::Kind;
+	constexpr ImVec2 corner(410.5f, 244.0f);
+	constexpr float middle = corner.x + 388.0f;
+	constexpr float list_x = corner.x + 132.0f;
+	constexpr float list_y = corner.y + 246.0f;
+	constexpr float row_width = 516.0f;
+	constexpr float row_height = 58.0f;
+	constexpr std::size_t row_count = 7;
+	const GameUi& ui = context.ui;
+	const Stage stage(ImGui::GetIO().DisplaySize);
+	const float scale = stage.scale;
+	ImDrawList& list = *ImGui::GetBackgroundDrawList();
+	GameUi::draw(list, ui.find("bt_disenchant_I1C"), stage.at(corner.x, corner.y), scale);
+	draw_line(list, *ui.title, 30.0f * scale, stage.at(middle, corner.y + 126.0f), title_color, "Waypoint shrine", Alignment::Middle, 230.0f * scale);
+	draw_line(list, *ui.text, 32.0f * scale, stage.at(middle, corner.y + 192.0f), bright_color, game->get_open_shrine()->title, Alignment::Middle, 470.0f * scale);
+	const std::vector<const world::Shrine*> destinations = game->get_destinations();
+	const std::size_t last_first = destinations.size() > row_count ? destinations.size() - row_count : 0;
+	if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) first_shrine = wheel < 0.0f ? first_shrine + 1 : first_shrine - std::min<std::size_t>(first_shrine, 1);
+	first_shrine = std::min(first_shrine, last_first);
+	for (std::size_t i = first_shrine; i < std::min(first_shrine + row_count, destinations.size()); i++)
+	{
+		const float y = list_y + row_height * float(i - first_shrine);
+		const bool is_hovered = is_mouse_in(stage.at(list_x, y), stage.at(list_x + row_width, y + row_height));
+		if (is_hovered) list.AddRectFilled(stage.at(list_x, y), stage.at(list_x + row_width, y + row_height), IM_COL32(250, 150, 70, 35), 4.0f * scale);
+		draw_line(list, *ui.text, 31.0f * scale, stage.at(list_x + 18.0f, y + row_height / 2.0f), is_hovered ? bright_color : text_color, destinations[i]->title, Alignment::Left, (row_width - 36.0f) * scale);
+		if (i + 1 < destinations.size()) GameUi::draw(list, ui.find("bt_alchemistGarden_I5"), stage.at(list_x, y + row_height - 26.0f), scale);
+		if (!is_hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) continue;
+		input.command = {.kind = Kind::Travel, .number = uint32_t(i), .slot = {}};
+		context.sounds.post("buttonPressed");
+	}
+	const GameUi::Picture& cross = ui.find("battleTower_main_IC");
+	constexpr float cross_scale = 0.55f;
+	const ImVec2 start = stage.at(corner.x + 646.0f, corner.y + 139.0f);
+	const ImVec2 end(start.x + cross.width * cross_scale * scale, start.y + cross.height * cross_scale * scale);
+	GameUi::draw(list, cross, start, cross_scale * scale);
+	if (is_mouse_in(start, end) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) input.command = {.kind = Kind::CloseShrine, .number = 0, .slot = {}};
+}
+
 void GameView::forget_map_pictures()
 {
 	std::vector<uint64_t> ids;

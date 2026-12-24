@@ -136,6 +136,8 @@ void Game::add_story_calls()
 		{"ItemSoundEvent", &Game::call_item_sound},
 		{"EngineLoadSoundBank", &Game::call_load_sound_bank},
 		{"ShowMarker", &Game::call_show_marker},
+		{"ItemSetWaypointActive", &Game::call_set_shrine_active},
+		{"ItemSetWaypointDiscovered", &Game::call_set_shrine_known},
 		{"CharacterPlayEffect", &Game::call_character_effect},
 		{"CharacterStopEffect", &Game::call_character_stop_effect},
 		{"TriggerPlayEffect", &Game::call_trigger_effect},
@@ -744,6 +746,21 @@ void Game::call_item_effect(Values parameters)
 void Game::call_item_stop_effect(Values parameters)
 {
 	stop_effects(Effect::Carrier::Item, get_name(parameters, 0));
+}
+
+void Game::call_set_shrine_active(Values parameters)
+{
+	const std::string item = get_name(parameters, 0);
+	if (get_integer(parameters, 1) != 0) closed_shrines.erase(item);
+	else closed_shrines.insert(item);
+}
+
+void Game::call_set_shrine_known(Values parameters)
+{
+	const auto shrine = std::ranges::find(map_data.shrines, get_name(parameters, 0), &world::Shrine::item);
+	if (shrine == map_data.shrines.end()) return;
+	if (get_integer(parameters, 1) != 0) known_markers.insert(shrine->marker);
+	else known_markers.erase(shrine->marker);
 }
 
 void Game::call_show_marker(Values parameters)

@@ -39,4 +39,4 @@ of them; that of the markers is `SaveLoadPreMisc - CGameLogic_MapMarker_Manager`
 | string | title |
 | u32 | 0xffffffff |
 
-A string is its length (u32) and its characters. The original adds the markers of the waypoint shrines when the player finds them; `waypoints.xml` has their titles and the names of the points in front of them.
+A string is its length (u32) and its characters. The original adds the markers of the waypoint shrines when the player finds them; `waypoints.xml` has their titles and the names of the points in front of them. Each has the item that players use there (`ItemUUID`) and the trigger where they arrive (`DestinationTrigger`).

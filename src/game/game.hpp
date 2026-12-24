@@ -78,7 +78,10 @@ struct PlayerInput
 			// one of the trader's goods, or one of what is in the bag
 			Buy,
 			Sell,
-			CloseTrade
+			CloseTrade,
+			// to one of the shrines that can be chosen
+			Travel,
+			CloseShrine
 		};
 
 		Kind kind = Kind::Take;
@@ -302,6 +305,9 @@ public:
 	};
 	// the newest one comes last
 	std::vector<QuestEntry> get_quests() const;
+	// The shrine that is used, null if there is none, and where one can go from there.
+	const world::Shrine* get_open_shrine() const { return open_shrine; }
+	std::vector<const world::Shrine*> get_destinations() const;
 	const world::MapData& get_map_data() const { return map_data; }
 	bool is_marker_known(const world::Marker& marker) const { return known_markers.contains(marker.name); }
 	bool has_event(const std::string& name) const { return global_events.contains(name); }
@@ -355,6 +361,8 @@ private:
 	std::vector<std::pair<std::string, std::string>> quest_log;
 	// by name
 	std::set<std::string> known_markers;
+	// the items of shrines that don't work at the moment
+	std::set<std::string> closed_shrines;
 	std::vector<LastingEffect> lasting_effects;
 	std::vector<Effect> effects;
 	Cheats cheats;
@@ -412,6 +420,8 @@ private:
 	std::optional<std::string> trader;
 	std::optional<std::string> open_container;
 	glm::vec3 open_container_position{0.0f};
+	const world::Shrine* open_shrine = nullptr;
+	glm::vec3 open_shrine_position{0.0f};
 	// rewards that the player may choose from, one after the other
 	std::deque<Offer> offers;
 	bool cutscene = false;
@@ -480,6 +490,8 @@ private:
 	// one that the story knows; the owner is a character, a container or nobody
 	void give_item(const std::string& item, const std::string& owner);
 	void use_door(const world::Item& door);
+	void use_shrine(const world::Shrine& shrine, glm::vec3 position);
+	void go_to(const world::Point& point);
 	void open(const world::Item& container);
 	void run_command(const PlayerInput::Command& command);
 	void consume(std::size_t number);
@@ -583,6 +595,8 @@ private:
 	void call_item_sound(Values parameters);
 	void call_load_sound_bank(Values parameters);
 	void call_show_marker(Values parameters);
+	void call_set_shrine_active(Values parameters);
+	void call_set_shrine_known(Values parameters);
 	void call_character_effect(Values parameters);
 	void call_character_stop_effect(Values parameters);
 	void call_trigger_effect(Values parameters);

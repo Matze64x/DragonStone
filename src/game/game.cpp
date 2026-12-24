@@ -97,6 +97,7 @@ void Game::enter(const world::Level& new_level)
 	level_name = new_level.name;
 	remarks.clear();
 	open_container.reset();
+	open_shrine = nullptr;
 	trader.reset();
 	// first what uses the others
 	simulation.reset();
@@ -177,7 +178,12 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_timers();
 	tick_areas();
 	if (open_container && glm::distance(open_container_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_container.reset();
-	if (is_watching) open_container.reset();
+	if (open_shrine && glm::distance(open_shrine_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_shrine = nullptr;
+	if (is_watching)
+	{
+		open_container.reset();
+		open_shrine = nullptr;
+	}
 	else if (input.interacts) interact(0);
 }
 
@@ -245,6 +251,8 @@ void Game::discover_markers()
 	for (const world::Marker& marker : map_data.markers)
 	{
 		if (marker.belongs_to_story || glm::distance(marker.position, position) > max_distance || !is_here(marker.level_directory)) continue;
+		// those that the story has closed stay hidden
+		if (marker.kind == "WaypointShrine" && std::ranges::any_of(map_data.shrines, [&](const world::Shrine& shrine) { return shrine.marker == marker.name && closed_shrines.contains(shrine.item); })) continue;
 		known_markers.insert(marker.name);
 	}
 }

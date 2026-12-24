@@ -367,6 +367,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.item_records["chest"] = {.is_locked = true, .position = glm::vec3(4.0f), .contents = {{.prototype = "ring", .name = "her_ring"}}};
 	data.hidden_scenery = {"rock"};
 	data.known_markers = {"cave"};
+	data.closed_shrines = {"mine"};
 	data.lasting_effects = {{.effect = {.name = "Fire", .carrier = game::Effect::Carrier::Item, .object = "candle", .height = 0.5f}, .ending = "FireEnd"}};
 	data.dialog_flags["talk"] = {"1;asked"};
 	data.faction_attitudes[{"evil", "player"}] = 0;
@@ -389,6 +390,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);
 	CHECK(read.heroes.at(0).inventory.get_worn().at("torso").prototype == "coat");
 	CHECK(read.known_markers == data.known_markers);
+	CHECK(read.closed_shrines == data.closed_shrines);
 	CHECK(read.lasting_effects.at(0).effect.object == "candle");
 	CHECK(read.lasting_effects.at(0).ending == "FireEnd");
 	CHECK(read.heroes.at(0).skills == hero.skills);
@@ -433,4 +435,48 @@ TEST_CASE("cheats change the hero and lead everywhere")
 	game.travel({.level_directory = "World/City/Main", .position = {1.0f, 2.0f, 3.0f}});
 	REQUIRE(game.get_level_request());
 	CHECK(game.get_level_request()->level_directory == "World/City/Main");
+}
+
+TEST_CASE("shrines lead to those that the players have found")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_vector = [](const std::string& x) { return make_element("NiPoint3", {{"x", x}, {"y", "0"}, {"z", "0"}}); };
+	const auto make_trigger = [&](const std::string& name, const std::string& x) { return make_element("Trigger", {{"UUID", name}, {"Type", "2"}}, {make_element("Trigger", {}, {make_element("Trigger_Point", {}, {make_vector(x)}), make_element("Trigger_base", {{"Region", "Valley"}, {"SubRegion", "Main"}})})}); };
+	const auto make_shrine = [](const std::string& item, const std::string& name) { return make_element("waypoint", {{"ItemUUID", item}, {"Name", name}, {"DestinationTrigger", item + "_Point"}}); };
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_itemprototypes.xml", make_xml(make_element("Items", {}, {make_element("item", {{"UUID", "Panel"}, {"ItemType", "Trigger"}, {"CanInteract", "1"}})}))},
+		{episode + "Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("Village", "Panel", 0), make_item("Mine", "Panel", 10)}))},
+		{episode + "Triggers\\a.xml", make_xml(make_element("CRpgStats_V2_TriggerManager", {}, {make_trigger("Village_Point", "1"), make_trigger("Mine_Point", "101")}))},
+		{episode + "waypoints.xml", make_xml(make_element("waypoints", {}, {make_shrine("Village", "Village Waypoint"), make_shrine("Mine", "Old Mine")}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main", .position = {50.0f, 0.0f, 0.0f}});
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game.enter(level);
+	read_messages(game);
+	const auto tick = [&](const game::PlayerInput& input) { game.tick(std::span(&input, 1)); };
+	const auto use = [&](float x)
+	{
+		game.get_simulation()->move_player(0, {x, 0.0f, 0.0f}, 0.0f);
+		tick({.interacts = true});
+	};
+	// nobody knows another one
+	use(0.0f);
+	CHECK_FALSE(game.get_open_shrine());
+	use(100.0f);
+	REQUIRE(game.get_open_shrine());
+	CHECK(game.get_open_shrine()->title == "Old Mine");
+	REQUIRE(game.get_destinations().size() == 1);
+	CHECK(game.get_destinations()[0]->title == "Village");
+	using Kind = game::PlayerInput::Command::Kind;
+	tick({.command = game::PlayerInput::Command{.kind = Kind::Travel, .number = 5}});
+	CHECK(game.get_open_shrine());
+	tick({.command = game::PlayerInput::Command{.kind = Kind::Travel, .number = 0}});
+	CHECK_FALSE(game.get_open_shrine());
+	CHECK(game.get_simulation()->get_player(0).position.x < 2.0f);
 }

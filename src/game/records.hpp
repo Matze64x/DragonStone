@@ -151,6 +151,7 @@ struct SaveData
 	// on the map; nullopt in older saved games
 	std::optional<std::set<std::string>> known_markers;
 	std::vector<LastingEffect> lasting_effects;
+	std::set<std::string> closed_shrines;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

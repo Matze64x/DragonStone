@@ -59,7 +59,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !game->get_open_container() && !game->get_open_shrine() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
@@ -141,6 +141,7 @@ private:
 		bool is_dragged = false;
 	};
 	MapView map_view;
+	std::size_t first_shrine = 0;
 	// names of its pictures that were loaded
 	std::set<std::string> map_parts;
 	// these are given back before the next frame
@@ -253,6 +254,7 @@ private:
 	void draw_window_tabs();
 	void draw_game_overlay();
 	void draw_map();
+	void draw_shrine();
 	void draw_map_picture(ImDrawList& list, const world::Map& map, ImVec2 origin, float size, ImVec2 start, ImVec2 end);
 	void draw_marker(ImDrawList& list, const std::string& kind, ImVec2 middle, float size, ImU32 color = IM_COL32_WHITE);
 	void forget_map_pictures();

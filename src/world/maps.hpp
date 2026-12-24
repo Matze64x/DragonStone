@@ -46,11 +46,24 @@ struct Marker
 	bool is_known = false;
 };
 
+// where players can travel to from the others
+struct Shrine
+{
+	// of what one uses there, in lower case
+	std::string item;
+	std::string title;
+	// where one arrives
+	std::string point;
+	// that shows it on the map; it is known when that is
+	std::string marker;
+};
+
 struct MapData
 {
 	// by level, in lower case
 	std::unordered_map<std::string, Map> maps;
 	std::vector<Marker> markers;
+	std::vector<Shrine> shrines;
 
 	const Map* find_map(std::string_view level_directory) const;
 	const Marker* find_marker(std::string_view name) const;

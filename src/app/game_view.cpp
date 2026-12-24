@@ -312,6 +312,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		else if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (book) book.reset();
+		else if (game->get_open_shrine()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseShrine, .number = 0, .slot = {}};
 		else if (window != Window::None) open_window(Window::None);
 		else return open_menu(MenuScreen::Page::Pause);
 	}
@@ -436,7 +437,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	scene.get_environment().seconds += seconds;
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	load_icons();
-	target = game->get_trade() || game->get_message() || game->get_open_container() ? std::nullopt : game->find_target(own_player);
+	target = game->get_trade() || game->get_message() || game->get_open_container() || game->get_open_shrine() ? std::nullopt : game->find_target(own_player);
 	const auto get_index = [&](game::Target::Kind kind) { return target && target->kind == kind ? std::optional(target->index) : std::nullopt; };
 	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position, get_index(game::Target::Kind::Item));
 	// one would look into the body
@@ -606,6 +607,7 @@ void GameView::draw_game_overlay()
 	}
 	draw_fight();
 	if (game->get_open_container()) draw_container();
+	if (game->get_open_shrine()) return draw_shrine();
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
 	draw_text(insert_keys(context.keys, game->get_notice()), 0.6f, true, 0.8f);
 	if (game->get_dialog() || game->get_message()) return;

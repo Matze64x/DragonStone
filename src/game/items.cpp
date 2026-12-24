@@ -71,6 +71,7 @@ void Game::use_item(const world::Item& item)
 	const auto record = item_records.find(item.id);
 	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
 	if (is_locked) return show_notice("It is locked.");
+	if (const auto shrine = std::ranges::find(map_data.shrines, item.id, &world::Shrine::item); shrine != map_data.shrines.end()) return use_shrine(*shrine, glm::vec3(get_item_transform(item)[3]));
 	if (item.type == "Door") return use_door(item);
 	if (item.type == "Container") return open(item);
 	if (!item.can_pick_up) return;
@@ -93,10 +94,38 @@ void Game::use_door(const world::Item& door)
 	}
 	const world::Point* const point = find_point(door.destination);
 	// the story may have sent the player elsewhere already
-	if (!point || level_request) return;
-	const float yaw = std::atan2(point->direction.x, point->direction.y);
-	if (is_here(point->level_directory)) simulation->move_player(0, point->position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
-	else level_request = LevelRequest{.level_directory = point->level_directory, .position = point->position, .yaw = yaw};
+	if (point) go_to(*point);
+}
+
+void Game::go_to(const world::Point& point)
+{
+	if (level_request) return;
+	const float yaw = std::atan2(point.direction.x, point.direction.y);
+	if (is_here(point.level_directory)) simulation->move_player(0, point.position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
+	else level_request = LevelRequest{.level_directory = point.level_directory, .position = point.position, .yaw = yaw};
+}
+
+void Game::use_shrine(const world::Shrine& shrine, glm::vec3 position)
+{
+	if (closed_shrines.contains(shrine.item)) return show_notice("The shrine has no power.");
+	known_markers.insert(shrine.marker);
+	open_shrine = &shrine;
+	open_shrine_position = position;
+	if (get_destinations().empty())
+	{
+		open_shrine = nullptr;
+		show_notice("You don't know any other shrine yet.");
+	}
+}
+
+std::vector<const world::Shrine*> Game::get_destinations() const
+{
+	std::vector<const world::Shrine*> destinations;
+	for (const world::Shrine& shrine : map_data.shrines)
+	{
+		if (&shrine != open_shrine && known_markers.contains(shrine.marker) && !closed_shrines.contains(shrine.item)) destinations.push_back(&shrine);
+	}
+	return destinations;
 }
 
 void Game::open(const world::Item& container)
@@ -144,6 +173,16 @@ void Game::run_command(const PlayerInput::Command& command)
 			break;
 		}
 		case Kind::CloseContainer: open_container.reset(); break;
+		case Kind::CloseShrine: open_shrine = nullptr; break;
+		case Kind::Travel:
+		{
+			const std::vector<const world::Shrine*> destinations = get_destinations();
+			if (!open_shrine || command.number >= destinations.size()) return;
+			open_shrine = nullptr;
+			if (const world::Point* const point = find_point(destinations[command.number]->point)) go_to(*point);
+			add_player_effect("Teleport_In");
+			break;
+		}
 		case Kind::Wear:
 		{
 			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();

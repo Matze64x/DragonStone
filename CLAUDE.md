@@ -41,6 +41,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/update`: how an installed program updates itself (Windows only): reads the newest release's signed manifest, loads the installer and starts it when the program ends. `src/app/updates`
   decides when. `cmake/installer.iss.in` is the installer's part of it. The same as in Epochwright.
 - `src/video`: reads videos with the decoders of Windows (Media Foundation, loaded only when needed). `src/app/video_player` shows them.
+- `src/audio`: unpacks the game's sounds and mixes them (`Mixer` plays events of the banks; docs/formats/sounds.md). The tables for unpacking are found in the original's program at runtime. `src/app/sound_player` has its threads and
+  the loudspeakers. `asset_tool play` writes an event into a WAV file; `SDL_AUDIO_DRIVER=disk` with `SDL_AUDIO_DISK_OUTPUT_FILE` writes everything that would be heard (raw, 48 kHz, two floats).
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
   modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. It owns the window and draws the frames. Only this and `src/app` may use vkte.
 - `src/app`: the executable. It begins with the main menu (`main_menu`, `menu_screen`, with the pictures and fonts of the original from `game_ui`), then comes the game (`game_view`). With
@@ -65,6 +67,7 @@ cmake --preset debug && cmake --build --preset debug
 cmake --preset release && cmake --build --preset release
 ctest --preset debug
 ./build/release/src/tools/asset_tool verify gamedata/Divinity2      # after every change to the parsers; there must be no failures
+./build/release/src/tools/asset_tool verify-sounds gamedata/Divinity2    # for src/audio and the sound banks
 ./build/release/src/tools/asset_tool verify-models gamedata/Divinity2    # the same for src/model
 ./build/release/src/tools/asset_tool verify-scripts gamedata/Divinity2   # the two that nothing uses fail
 ./build/release/src/tools/asset_tool verify-story gamedata/Divinity2     # for src/story

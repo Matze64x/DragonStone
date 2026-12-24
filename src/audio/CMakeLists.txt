@@ -24,8 +24,10 @@ target_link_libraries(vorbis_decoder PUBLIC ogg)
 add_library(audio STATIC
 	codebooks.cpp
 	codebooks.hpp
+	mixer.cpp
+	mixer.hpp
 	sound_decoder.cpp
 	sound_decoder.hpp
 )
 target_include_directories(audio PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(audio PUBLIC formats PRIVATE vorbis_decoder engine_options)
+target_link_libraries(audio PUBLIC formats glm::glm PRIVATE vorbis_decoder engine_options)

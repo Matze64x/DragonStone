@@ -8,6 +8,7 @@
 #include "app/game_ui.hpp"
 #include "app/save_store.hpp"
 #include "app/settings.hpp"
+#include "app/sound_player.hpp"
 #include "app/updates.hpp"
 #include "world/episode.hpp"
 
@@ -22,6 +23,7 @@ struct MenuContext
 	std::filesystem::path settings_path;
 	// null if there are none for this program
 	Updates* updates = nullptr;
+	SoundPlayer& sounds;
 
 	// what has been changed; if it can't be written, it only lasts until the end
 	void save_settings() const;
@@ -77,6 +79,8 @@ private:
 		bool is_enabled = true;
 		// one of the settings that it turns on or off
 		bool Settings::* setting = nullptr;
+		// or one that it raises until it begins again at 0
+		float Settings::* volume = nullptr;
 	};
 
 	MenuContext& context;
@@ -85,6 +89,8 @@ private:
 	std::vector<Button> buttons;
 	float seconds = 0.0f;
 	std::optional<std::size_t> selected;
+	// in the last frame
+	std::optional<std::size_t> last_selected;
 
 	void show_page();
 	void go_back();

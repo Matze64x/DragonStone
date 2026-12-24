@@ -33,6 +33,7 @@
 #include "app/options.hpp"
 #include "app/product.hpp"
 #include "app/settings.hpp"
+#include "app/sound_player.hpp"
 #include "app/updates.hpp"
 #include "app/viewer.hpp"
 #include "formats/game_files.hpp"
@@ -287,11 +288,15 @@ void run(const app::Options& options, app::Updates* updates)
 		return;
 	}
 
+	// automated checks are silent, except if they choose the driver for it
+	const bool has_sound = !options.is_automated() || SDL_getenv("SDL_AUDIO_DRIVER");
+	app::SoundPlayer sounds(files, *game_directory, has_sound);
 	// automated checks only write into a directory of their own
 	const bool has_user_data = !options.is_automated() || options.user_directory;
-	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates};
+	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds};
+	sounds.set_volumes(context.settings);
 	if (context.settings.is_fullscreen && !options.window_size) app::set_fullscreen(true);
-	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = !options.is_automated()};
+	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = has_sound};
 	bool shows_menu = options.level_name.empty();
 	while (true)
 	{

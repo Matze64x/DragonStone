@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "audio/codebooks.hpp"
+#include "audio/mixer.hpp"
 #include "audio/sound_decoder.hpp"
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
@@ -37,6 +38,7 @@
 #include "formats/nif.hpp"
 #include "formats/osiris.hpp"
 #include "formats/sound_bank.hpp"
+#include "formats/sound_objects.hpp"
 #include "formats/spt.hpp"
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
@@ -70,6 +72,7 @@ constexpr std::string_view usage =
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
 	"  animations <game directory> <name>           list the animations of a KFM or CAT file\n"
 	"  sounds <game directory> <bank> <directory>   unpack the sounds of a bank as WAV files\n"
+	"  play <game directory> <bank> <event> <seconds> <file>   play an event into a WAV file\n"
 	"  verify-sounds <game directory>               unpack every sound\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
@@ -397,6 +400,45 @@ audio::Codebooks load_codebooks(const std::filesystem::path& game_directory)
 	return audio::Codebooks(std::as_bytes(std::span(data)));
 }
 
+void write_wav(const std::filesystem::path& path, std::span<const float> samples, uint32_t channel_count, uint32_t sample_rate)
+{
+	std::ofstream file(path, std::ios::binary);
+	const auto write = [&](uint32_t value, int size) { file.write(reinterpret_cast<const char*>(&value), size); };
+	const uint32_t frame_size = channel_count * uint32_t(sizeof(int16_t));
+	const uint32_t byte_size = uint32_t(samples.size() * sizeof(int16_t));
+	file << "RIFF";
+	write(36 + byte_size, 4);
+	file << "WAVEfmt ";
+	write(16, 4);
+	write(1, 2);
+	write(channel_count, 2);
+	write(sample_rate, 4);
+	write(sample_rate * frame_size, 4);
+	write(frame_size, 2);
+	write(16, 2);
+	file << "data";
+	write(byte_size, 4);
+	for (const float sample : samples) write(uint32_t(uint16_t(int16_t(std::clamp(sample, -1.0f, 1.0f) * 32767.0f))), 2);
+	if (!file) throw std::runtime_error(path.string() + " can't be written");
+}
+
+// plays an event of a bank into a WAV file
+void render_event(const formats::GameFiles& files, const audio::Codebooks& codebooks, std::string_view bank, std::string_view event, double seconds, const std::filesystem::path& path)
+{
+	audio::Mixer mixer(codebooks);
+	for (const std::string_view name : {std::string_view("Sound/Soundbanks/Win32/2009_1/Init.bnk"), bank})
+	{
+		const formats::GameFiles::Entry* const entry = files.find(name);
+		if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
+		mixer.add_bank(files.read(*entry));
+	}
+	if (!mixer.post(formats::get_sound_id(event))) throw std::runtime_error(std::format("The bank has no event \"{}\"", event));
+	std::vector<float> samples(std::size_t(seconds * audio::Mixer::sample_rate) * 2);
+	constexpr std::size_t block_size = 1024;
+	for (std::size_t i = 0; i < samples.size(); i += block_size) mixer.mix(std::span(samples).subspan(i, std::min(block_size, samples.size() - i)));
+	write_wav(path, samples, 2, audio::Mixer::sample_rate);
+}
+
 // writes the sounds of a bank as WAV files
 void extract_sounds(const formats::GameFiles& files, const audio::Codebooks& codebooks, std::string_view name, const std::filesystem::path& directory)
 {
@@ -408,28 +450,9 @@ void extract_sounds(const formats::GameFiles& files, const audio::Codebooks& cod
 	for (const formats::SoundBank::Sound& sound : bank.sounds)
 	{
 		audio::SoundDecoder decoder(sound.data, codebooks);
-		std::vector<int16_t> samples;
-		for (std::vector<float> part = decoder.read(); !part.empty(); part = decoder.read())
-		{
-			for (const float sample : part) samples.push_back(int16_t(std::clamp(sample, -1.0f, 1.0f) * 32767.0f));
-		}
-		std::ofstream file(directory / std::format("{}.wav", sound.id), std::ios::binary);
-		const auto write = [&](uint32_t value, int size) { file.write(reinterpret_cast<const char*>(&value), size); };
-		const uint32_t byte_size = uint32_t(samples.size() * sizeof(int16_t));
-		const uint32_t frame_size = decoder.get_channel_count() * uint32_t(sizeof(int16_t));
-		file << "RIFF";
-		write(36 + byte_size, 4);
-		file << "WAVEfmt ";
-		write(16, 4);
-		write(1, 2);
-		write(decoder.get_channel_count(), 2);
-		write(decoder.get_sample_rate(), 4);
-		write(decoder.get_sample_rate() * frame_size, 4);
-		write(frame_size, 2);
-		write(16, 2);
-		file << "data";
-		write(byte_size, 4);
-		file.write(reinterpret_cast<const char*>(samples.data()), std::streamsize(byte_size));
+		std::vector<float> samples;
+		for (std::vector<float> part = decoder.read(); !part.empty(); part = decoder.read()) samples.insert(samples.end(), part.begin(), part.end());
+		write_wav(directory / std::format("{}.wav", sound.id), samples, decoder.get_channel_count(), decoder.get_sample_rate());
 		std::println("{}: {:.2f} s, {} channels, {} Hz", sound.id, decoder.get_seconds(), decoder.get_channel_count(), decoder.get_sample_rate());
 	}
 }
@@ -463,6 +486,8 @@ std::size_t verify_sounds(const formats::GameFiles& files, const audio::Codebook
 				const std::vector<std::byte> data = files.read(*banks[i]);
 				const formats::SoundBank bank = formats::read_sound_bank(data);
 				object_count += bank.objects.size();
+				formats::SoundObjects objects;
+				for (const std::string& problem : formats::add_sound_objects(bank, objects)) fail(banks[i]->name, problem);
 				for (const formats::SoundBank::Sound& sound : bank.sounds)
 				{
 					// a few are empty
@@ -898,7 +923,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || (command == "play" && count == 6) || ((command == "verify-levels" || command == "verify-game") && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -909,6 +934,7 @@ int run(std::span<const char* const> arguments)
 	if (command == "list") list(files, count == 3 ? arguments[2] : "");
 	else if (command == "extract") extract(files, arguments[2], count == 4 ? arguments[3] : "");
 	else if (command == "animations") print_animations(files, arguments[2]);
+	else if (command == "play") render_event(files, load_codebooks(game_directory), arguments[2], arguments[3], std::stod(arguments[4]), arguments[5]);
 	else if (command == "sounds") extract_sounds(files, load_codebooks(game_directory), arguments[2], arguments[3]);
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
 	else if ((command == "verify" ? verify(files) : command == "verify-sounds" ? verify_sounds(files, load_codebooks(arguments[1])) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;

@@ -12,6 +12,10 @@ struct Settings
 	// whether an installed program looks for newer versions and installs them
 	bool updates_automatically = true;
 	bool is_fullscreen = false;
+	// from 0 to 1
+	float music_volume = 0.8f;
+	float speech_volume = 1.0f;
+	float effect_volume = 0.8f;
 };
 
 // the usual settings if there is no file yet; unknown lines are ignored

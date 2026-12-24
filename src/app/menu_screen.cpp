@@ -135,6 +135,9 @@ void MenuScreen::show_page()
 			break;
 		case Page::Options:
 			add("Full screen", Kind::None).setting = &Settings::is_fullscreen;
+			add("Music", Kind::None).volume = &Settings::music_volume;
+			add("Speech", Kind::None).volume = &Settings::speech_volume;
+			add("Sounds", Kind::None).volume = &Settings::effect_volume;
 			if (context.updates) add("Update automatically", Kind::None).setting = &Settings::updates_automatically;
 			add_page("Controls", Page::Controls);
 			break;
@@ -145,6 +148,16 @@ void MenuScreen::show_page()
 
 MenuScreen::Action MenuScreen::choose(const Button& button)
 {
+	context.sounds.post("buttonPressed");
+	if (button.volume)
+	{
+		constexpr float step = 0.2f;
+		float& value = context.settings.*button.volume;
+		value = value > 0.99f ? 0.0f : std::min(value + step, 1.0f);
+		context.save_settings();
+		context.sounds.set_volumes(context.settings);
+		return {};
+	}
 	if (button.setting)
 	{
 		bool& value = context.settings.*button.setting;
@@ -256,6 +269,7 @@ std::optional<std::size_t> MenuScreen::draw_buttons()
 		}
 		std::string text = button.text;
 		if (button.setting) text += context.settings.*button.setting ? ": on" : ": off";
+		if (button.volume) text += std::format(": {} %", std::lround(context.settings.*button.volume * 100.0f));
 		// long ones become smaller
 		const float width = end.x - start.x - (label_offset.x + 20.0f) * scale;
 		float size = label_size * scale;
@@ -297,6 +311,8 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 		while (!buttons[std::size_t(next)].is_enabled);
 		selected = std::size_t(next);
 	}
+	if (selected && selected != last_selected) context.sounds.post("buttonRollOver");
+	last_selected = selected;
 	if (selected && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) chosen = selected;
 	// the one that opened the menu doesn't close it
 	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && seconds > 0.1f)

@@ -1,0 +1,109 @@
+// how a game is saved and continued
+#include <utility>
+
+#include "formats/error.hpp"
+#include "formats/text.hpp"
+#include "game/game.hpp"
+
+namespace game
+{
+bool Game::can_save() const
+{
+	return simulation && !level_request && !dialog && !message && !cutscene && !camera_shot && !trader && !is_dead(0) && !simulation->is_fighting(0) && simulation->get_player(0).is_on_ground;
+}
+
+bool Game::take_autosave_request()
+{
+	return can_save() && std::exchange(wants_autosave, false);
+}
+
+SaveData Game::save()
+{
+	const sim::PlayerState& player = simulation->get_player(0);
+	SaveData data{.episode = setup.episode, .place = {.level_directory = level_name, .position = player.position, .yaw = player.yaw}, .story = story_machine->get_state(), .character_records = character_records, .item_records = item_records, .hidden_scenery = hidden_scenery, .global_events = global_events, .dialog_flags = dialog_flags, .faction_attitudes = faction_changes, .timers = timers, .later_events = later_events, .registrations = registrations, .quest_log = quest_log, .heroes = heroes, .characters = {}, .created_count = created_count, .random = random.get_state(), .tick_count = tick_count};
+	const sim::Characters& characters = *simulation->get_characters();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		const world::Character& source = characters.get_source(i);
+		// those that are elsewhere come back by their records
+		if (!characters.get_state(i).is_on_stage) continue;
+		const std::string name = formats::to_lower(source.name);
+		data.characters.push_back({.name = name, .prototype = created_characters.contains(name) ? formats::to_lower(source.prototype) : std::string(), .memory = characters.remember(i)});
+	}
+	return data;
+}
+
+void Game::load(SaveData data)
+{
+	if (data.episode != setup.episode || data.story.goals.size() != story_machine->get_state().goals.size()) throw formats::FormatError("The saved game belongs to another story");
+	// whatever goes on now has never happened
+	dialog.reset();
+	remarks.clear();
+	held_characters.clear();
+	message.reset();
+	next_messages.clear();
+	offers.clear();
+	trader.reset();
+	open_container.reset();
+	camera_shot.reset();
+	camera_shot_text.clear();
+	hint.clear();
+	hint_name.clear();
+	notice.clear();
+	cutscene = wants_autosave = false;
+	simulation.reset();
+	navigation.reset();
+	collision.reset();
+
+	story_machine->restore(std::move(data.story));
+	character_records = std::move(data.character_records);
+	item_records = std::move(data.item_records);
+	hidden_scenery = std::move(data.hidden_scenery);
+	global_events = std::move(data.global_events);
+	dialog_flags = std::move(data.dialog_flags);
+	factions = original_factions;
+	faction_changes = std::move(data.faction_attitudes);
+	for (const auto& [groups, attitude] : faction_changes) factions.set_attitude(groups.first, groups.second, attitude);
+	timers = std::move(data.timers);
+	later_events = std::move(data.later_events);
+	registrations = std::move(data.registrations);
+	quest_log = std::move(data.quest_log);
+	heroes = std::move(data.heroes);
+	created_count = data.created_count;
+	created_characters.clear();
+	random.set_state(data.random);
+	tick_count = cutscene_tick = data.tick_count;
+	last_hit_tick = 0;
+	outfit_version++;
+	visibility_version++;
+	// the story already knows that the players are there
+	level_name = data.place.level_directory;
+	level_request = std::move(data.place);
+	returning_characters = std::move(data.characters);
+	returns = true;
+}
+
+void Game::bring_back_characters()
+{
+	sim::Characters& characters = *simulation->get_characters();
+	for (const SaveData::Present& present : std::exchange(returning_characters, {}))
+	{
+		std::optional<std::size_t> character = characters.find_index(present.name);
+		if (!character)
+		{
+			const auto prototype = character_prototypes.find(present.prototype);
+			const auto source = all_characters.find(present.name);
+			if (prototype == character_prototypes.end() && source == all_characters.end()) continue;
+			world::Character added = prototype == character_prototypes.end() ? source->second : prototype->second;
+			added.name = present.name;
+			added.level_directory = level_name;
+			added.position = present.memory.position;
+			character = characters.add(std::move(added));
+			if (prototype != character_prototypes.end()) created_characters.insert(present.name);
+			update_character(present.name);
+		}
+		characters.set_on_stage(*character, true);
+		characters.restore(*character, present.memory);
+	}
+}
+} // namespace game

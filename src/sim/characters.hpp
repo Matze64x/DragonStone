@@ -55,6 +55,18 @@ struct CharacterState
 	float max_health = 1.0f;
 };
 
+// what is saved about a character
+struct CharacterMemory
+{
+	glm::vec3 position{0.0f};
+	float yaw = 0.0f;
+	// as a part of the whole
+	float health = 1.0f;
+	bool is_dead = false;
+	// where its script lets it return to
+	std::optional<glm::vec3> start_position;
+};
+
 // what the characters have to know about a player
 struct PlayerBody
 {
@@ -178,6 +190,9 @@ public:
 	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	void shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength);
 	void kill(std::size_t character, CharacterId attacker);
+	CharacterMemory remember(std::size_t character) const;
+	// nobody is told if it is dead
+	void restore(std::size_t character, const CharacterMemory& memory);
 	const std::vector<Projectile>& get_projectiles() const { return projectiles; }
 	// Tells all scripts that asked for it. Their functions for it are named "Event<name>_True" and "Event<name>_False".
 	void raise_event(const std::string& name, bool value);

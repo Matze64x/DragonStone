@@ -44,7 +44,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), original_factions(factions), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
@@ -110,22 +110,29 @@ void Game::enter(const world::Level& new_level)
 	std::vector<world::Character> characters = new_level.characters;
 	for (world::Character& character : characters) equip(character);
 	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = std::move(characters), .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
-	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, 0.1f), request.yaw);
-	arrival = request;
+	const bool is_return = std::exchange(returns, false);
+	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw);
 	armed_version.reset();
+	created_characters.clear();
 	// what the story did to them while nobody was here
 	std::vector<std::string> names;
 	for (const auto& [name, record] : character_records) names.push_back(name);
 	for (const std::string& name : names) update_character(name);
+	bring_back_characters();
 	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
 	for (const world::Item& item : new_level.items)
 	{
 		const auto record = item_records.find(item.id);
 		if (!is_item_visible(item) || (record != item_records.end() && record->second.is_open)) collision->set_solid("item/" + item.id, false);
 	}
-	for (Registration& registration : registrations) registration.is_inside = false;
+	// after loading, the story knows it already
+	if (!is_return)
+	{
+		for (Registration& registration : registrations) registration.is_inside = false;
+	}
 	camera_shot.reset();
 	const world::LevelName name = world::split_level(level_name);
+	wants_autosave = wants_autosave || is_new;
 	if (is_new) raise("EngineRegionLoaded", {std::string(engine_object), name.region, name.part});
 }
 
@@ -230,6 +237,7 @@ void Game::tick_areas()
 		else if (const std::optional<std::size_t> character = find_character(registration.character)) is_inside = area->second.contains(simulation->get_characters()->get_state(*character).position + offset);
 		if (is_inside == registration.is_inside) continue;
 		registration.is_inside = is_inside;
+		if (is_inside && registration.character == player_name && area->second.kind == world::Area::Kind::Checkpoint) wants_autosave = true;
 		events.emplace_back(is_inside ? "CharacterInTrigger" : "CharacterLeavesTrigger", story::Tuple{"CHARACTER_" + registration.character, "TRIGGER_" + registration.area});
 	}
 	// the rules may register others

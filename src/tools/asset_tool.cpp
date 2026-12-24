@@ -569,7 +569,7 @@ public:
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		std::println("  {} trades, {} things bought", trade_count, bought_count);
-		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died", fight_count, answer_count, hit_count, death_count);
+		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded", fight_count, answer_count, hit_count, death_count, load_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
 		return endless_count;
@@ -595,6 +595,8 @@ private:
 	std::size_t answer_count = 0;
 	std::size_t hit_count = 0;
 	std::size_t death_count = 0;
+	std::size_t load_count = 0;
+	std::optional<std::vector<std::byte>> last_save;
 	std::set<std::string> problems;
 
 	std::shared_ptr<const sim::AnimationTimes> get_animation_times(const std::string& file)
@@ -664,6 +666,9 @@ private:
 			if (formats::to_lower(level.name) != formats::to_lower(place.level_directory) || game.get_level_request()) continue;
 			count++;
 			fight_count++;
+			// until the last fight is forgotten
+			for (int tick_count = 0; tick_count < max_ticks && !game.can_save() && !game.is_dead(0) && !game.get_level_request(); tick_count++) tick({});
+			if (game.can_save()) last_save = game::write_save(game.save());
 			bool has_answered = false;
 			const uint64_t last_hit_tick = game.get_last_hit_tick();
 			for (int tick_count = 0; tick_count < max_ticks && !game.get_level_request(); tick_count++)
@@ -680,8 +685,14 @@ private:
 			hit_count += game.get_last_hit_tick() != last_hit_tick ? 1 : 0;
 			const sim::Characters& all = *game.get_simulation()->get_characters();
 			death_count += i < all.get_count() && all.get_state(i).is_dead ? 1 : 0;
-			// until the player stands again
-			for (int tick_count = 0; tick_count < max_ticks && game.is_dead(0) && !game.get_level_request(); tick_count++) tick({});
+			if (!last_save || !game.is_dead(0)) continue;
+			game.load(game::read_save(*last_save));
+			follow(place);
+			load_count++;
+			// everything has to be as it was
+			if (!game.is_dead(0) && game::write_save(game.save()) == *last_save) continue;
+			problems.insert(std::format("A game that was saved in {} isn't the same after loading", level.name));
+			endless_count++;
 		}
 	}
 

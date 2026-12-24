@@ -156,7 +156,7 @@ void Game::run_command(const PlayerInput::Command& command)
 	}
 }
 
-Game::CharacterRecord& Game::stock_trader(const std::string& name)
+CharacterRecord& Game::stock_trader(const std::string& name)
 {
 	CharacterRecord& record = character_records[name];
 	const auto source = all_characters.find(name);

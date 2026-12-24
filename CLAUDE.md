@@ -32,7 +32,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
   Recast to find ways (`Navigation`), which only its `.cpp` files include. How characters fight is in `fights.cpp`; blows happen when the animations say so. Without vkte.
 - `src/story`: `StoryMachine` runs the rules of the original's compiled story (docs/formats/osiris.md). It knows nothing about the game but what `StoryHost` tells.
 - `src/game`: `Game` is the whole campaign without a picture: the current level's simulation, the story (`story_calls.cpp` has what it can tell the game to do), dialogs, quests, and what
-  is kept about characters and items while the players are elsewhere. Whoever runs it loads the levels that it asks for.
+  is kept about characters and items while the players are elsewhere. Whoever runs it loads the levels that it asks for. What a saved game has is `SaveData` (`records.hpp`); `save_file.cpp`
+  describes it once for reading and writing. New state has to be added there, and `save_version` raised. `verify-game` compares games after loading.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the
   animations of a KFM file or a character with their events.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.

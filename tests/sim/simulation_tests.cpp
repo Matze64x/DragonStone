@@ -245,7 +245,7 @@ TEST_CASE("a player's arrows hit who is aimed at")
 	CHECK(std::isfinite(duel.simulation.get_player(0).yaw));
 }
 
-TEST_CASE("dead players do nothing until they are revived")
+TEST_CASE("dead players do nothing")
 {
 	Duel duel;
 	duel.simulation.kill_player(0);
@@ -255,7 +255,4 @@ TEST_CASE("dead players do nothing until they are revived")
 	CHECK(duel.simulation.get_player(0).is_dead);
 	CHECK(glm::length(glm::vec2(duel.simulation.get_player(0).position)) < 0.05f);
 	CHECK(duel.get_health() == health);
-	duel.simulation.revive_player(0, {5.0f, 0.0f, 0.0f}, 0.0f);
-	CHECK_FALSE(duel.simulation.get_player(0).is_dead);
-	CHECK(duel.simulation.get_player(0).animation.empty());
 }

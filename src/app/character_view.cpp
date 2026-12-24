@@ -20,6 +20,7 @@ constexpr float fall_delay = 0.18f;
 CharacterView::CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model) : source(std::move(source)), renderer_model(renderer_model), last_poses(this->source->model.get_poses())
 {
 	update({}, 0.0f);
+	was_alive = false;
 }
 
 const CharacterView::Clip& CharacterView::get_clip(const std::string& name)
@@ -56,9 +57,10 @@ float CharacterView::choose(const Motion& motion)
 {
 	if (motion.is_dead)
 	{
-		play(motion.animation, motion.animation_start);
+		if (play(motion.animation, motion.animation_start) && !was_alive) current_seconds = get_clip(current).animation->get_duration();
 		return 1.0f;
 	}
+	was_alive = true;
 	// a blow comes before everything else
 	if (!motion.ending.empty() && !motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
 	const bool is_moving = motion.speed > 0.1f;

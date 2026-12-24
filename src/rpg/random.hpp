@@ -18,6 +18,9 @@ public:
 		const uint32_t rotation = uint32_t(old >> 59u);
 		return (shifted >> rotation) | (shifted << ((32u - rotation) & 31u));
 	}
+	// for saving; the state may be anything
+	uint64_t get_state() const { return state; }
+	void set_state(uint64_t saved) { state = saved; }
 	// both are possible
 	int next_int(int min, int max)
 	{

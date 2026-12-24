@@ -103,6 +103,43 @@ void Characters::teleport(std::size_t index, glm::vec3 position, std::optional<f
 	put_on_ground(character, 1.0f, 2.0f);
 }
 
+CharacterMemory Characters::remember(std::size_t index) const
+{
+	const CharacterState& state = characters.at(index).state;
+	CharacterMemory memory{.position = state.position, .yaw = state.yaw, .health = state.health / state.max_health, .is_dead = state.is_dead};
+	const auto variable = variable_indices.find(get_variable_key(to_id(index), "StartPos"));
+	if (variable == variable_indices.end() || !variables[variable->second].is_used) return memory;
+	glm::vec3 position(0.0f);
+	const std::vector<ScriptValue>& values = variables[variable->second].values;
+	for (std::size_t i = 0; i < 3; i++)
+	{
+		const double* const value = i < values.size() ? std::get_if<double>(&values[i]) : nullptr;
+		if (!value) return memory;
+		position[int(i)] = float(*value);
+	}
+	memory.start_position = position;
+	return memory;
+}
+
+void Characters::restore(std::size_t index, const CharacterMemory& memory)
+{
+	Character& character = characters.at(index);
+	character.state.position = memory.position;
+	character.state.yaw = memory.yaw;
+	if (memory.start_position)
+	{
+		const CharacterId owner = to_id(index);
+		Variable variable{.owner = owner, .name = "StartPos", .values = give(*memory.start_position).values};
+		const auto [entry, is_new] = variable_indices.try_emplace(get_variable_key(owner, variable.name), variables.size());
+		if (is_new) variables.push_back(std::move(variable));
+		else variables[entry->second] = std::move(variable);
+	}
+	set_health(index, memory.health);
+	if (!memory.is_dead) return;
+	kill(index, no_character);
+	std::erase_if(reports, [&](const Report& report) { return report.kind == Report::Kind::Death && report.character == index; });
+}
+
 void Characters::set_speeds(std::size_t index, std::optional<float> walking_speed, std::optional<float> running_speed)
 {
 	Character& character = characters.at(index);

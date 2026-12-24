@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <set>
@@ -17,6 +18,7 @@
 #include "app/character_view.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
+#include "app/save_store.hpp"
 #include "app/viewer.hpp"
 #include "game/game.hpp"
 #include "model/character_library.hpp"
@@ -36,6 +38,8 @@ public:
 		// yaw and pitch of the camera in degrees
 		std::optional<std::array<float, 2>> direction;
 		std::string lighting_name;
+		// empty if nothing is to be saved
+		std::filesystem::path save_directory;
 	};
 
 	// the scene has to outlive it
@@ -45,9 +49,10 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade(); }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_end() && !asks_for_start; }
 
 private:
+	const formats::GameFiles& files;
 	LevelScene& scene;
 	render::Renderer& renderer;
 	model::CharacterLibrary library;
@@ -55,6 +60,22 @@ private:
 	std::optional<CharacterView> player_view;
 	std::string lighting_name;
 	std::unique_ptr<game::Game> game;
+	SaveStore saves;
+	// for a new game
+	std::optional<game::LevelRequest> first_level;
+	world::Episode episode = world::Episode::EgoDraconis;
+	// whether to go on with the last game or to begin a new one
+	bool asks_for_start = false;
+	// what the player has chosen in a window; done before the next tick
+	enum class Wish
+	{
+		None,
+		Save,
+		Load,
+		Begin
+	};
+	Wish wish = Wish::None;
+	float dead_seconds = 0.0f;
 	// the one of whoever sits at this machine
 	std::size_t own_player = 0;
 	// between the last two ticks, for what is shown
@@ -93,6 +114,12 @@ private:
 	// of the scene, with the characters
 	std::span<const render::ModelInstance> instances;
 
+	void begin_game();
+	void save_game(bool is_automatic);
+	// the newest one that can be read
+	void load_game();
+	bool shows_end() const;
+	void draw_choice(const char* title, const std::string& text);
 	// after the character has changed its clothes
 	void dress_player();
 	// loads the level that the game asks for

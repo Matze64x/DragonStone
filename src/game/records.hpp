@@ -1,0 +1,131 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "rpg/hero.hpp"
+#include "sim/characters.hpp"
+#include "story/story_machine.hpp"
+#include "world/episode.hpp"
+
+// What is kept about a campaign. All names are in lower case, items have their ids.
+namespace game
+{
+struct LevelRequest
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	float yaw = 0.0f;
+};
+
+// what the story changed about a character, wherever it is
+struct CharacterRecord
+{
+	std::optional<bool> is_on_stage;
+	bool is_dead = false;
+	bool can_attack = true;
+	bool can_be_attacked = true;
+	bool can_be_hurt = true;
+	bool can_die = true;
+	// what it thinks of groups and characters, instead of what its group does
+	std::map<std::string, int> faction_attitudes;
+	std::map<std::string, int> character_attitudes;
+	std::optional<std::string> script;
+	std::optional<std::string> dialog;
+	std::optional<LevelRequest> place;
+	std::optional<float> walking_speed;
+	std::optional<float> running_speed;
+	// a mark above its head: 0 nothing, 1 has a quest, 2 waits for it, 3 has a reward
+	int quest_mark = 0;
+	// for sale: what it always has, and what the story gives it from time to time
+	std::vector<rpg::ItemStack> goods;
+	int gold = 0;
+	bool has_inventory = false;
+	// of the players; it lowers the prices
+	int opinion = 0;
+};
+
+struct ItemRecord
+{
+	std::optional<bool> is_on_stage;
+	std::optional<bool> is_locked;
+	bool is_open = false;
+	bool can_be_used = true;
+	// where the story has moved it to
+	std::optional<glm::vec3> position;
+	// the character or item that has it; empty if it lies in the level
+	std::string owner;
+	// what is in it; the treasure only comes to it when somebody opens it
+	std::vector<rpg::ItemStack> contents;
+	bool has_treasure = false;
+};
+
+struct Timer
+{
+	std::string name;
+	uint64_t end_tick = 0;
+};
+
+// what the story is told later
+struct LaterEvent
+{
+	uint64_t tick = 0;
+	std::string name;
+	story::Tuple parameters;
+};
+
+// the story wants to know when a character comes into an area
+struct Registration
+{
+	std::string area;
+	std::string character;
+	bool is_inside = false;
+};
+
+// everything that a saved game has
+struct SaveData
+{
+	// a character in the level where the players are
+	struct Present
+	{
+		std::string name;
+		// only of one that the story created
+		std::string prototype;
+		sim::CharacterMemory memory;
+	};
+
+	world::Episode episode = world::Episode::EgoDraconis;
+	LevelRequest place;
+	story::StoryMachine::State story;
+	std::unordered_map<std::string, CharacterRecord> character_records;
+	std::unordered_map<std::string, ItemRecord> item_records;
+	std::unordered_set<std::string> hidden_scenery;
+	std::set<std::string> global_events;
+	std::unordered_map<std::string, std::set<std::string>> dialog_flags;
+	std::map<std::pair<std::string, std::string>, int> faction_attitudes;
+	std::vector<Timer> timers;
+	std::vector<LaterEvent> later_events;
+	std::vector<Registration> registrations;
+	std::vector<std::pair<std::string, std::string>> quest_log;
+	std::vector<rpg::Hero> heroes;
+	std::vector<Present> characters;
+	uint64_t created_count = 0;
+	uint64_t random = 0;
+	uint64_t tick_count = 0;
+};
+
+std::vector<std::byte> write_save(const SaveData& data);
+// Throws a FormatError if it is damaged or of a version that can't be continued.
+SaveData read_save(std::span<const std::byte> file);
+} // namespace game

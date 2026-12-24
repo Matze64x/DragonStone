@@ -7,6 +7,7 @@
 
 #include "formats/archive_writer.hpp"
 #include "formats/byte_writer.hpp"
+#include "formats/damage.hpp"
 #include "formats/game_files.hpp"
 #include "formats/nif_writer.hpp"
 #include "formats/xml_writer.hpp"
@@ -323,16 +324,60 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	CHECK(game.get_hero(0).experience == 13);
 	CHECK_FALSE(game.has_loot(0));
 
+	const std::vector<std::byte> save = game::write_save(game.save());
 	fight(50.0f, 600, [&] { return game.is_dead(0); });
 	CHECK(game.is_dead(0));
 	CHECK(game.get_simulation()->get_player(0).is_dead);
-	fight(50.0f, 600, [&] { return !game.is_dead(0); });
-	CHECK_FALSE(game.is_dead(0));
-	CHECK(game.get_hero(0).health == float(rpg::get_max_health(game.get_hero(0))));
+	CHECK_FALSE(game.can_save());
 
 	// whoever died isn't there anymore when the players come back
 	game.request_level({.level_directory = "World/Valley/Main"});
 	game.enter(level);
 	CHECK_FALSE(get_state(0).is_on_stage);
 	CHECK(get_state(1).is_on_stage);
+
+	game.load(game::read_save(save));
+	REQUIRE(game.get_level_request());
+	CHECK(game.get_level_request()->level_directory == "World/Valley/Main");
+	game.enter(level);
+	CHECK_FALSE(game.is_dead(0));
+	CHECK(game.get_hero(0).experience == 13);
+	// the body lies there, and the story isn't told again that the players come
+	CHECK(get_state(0).is_on_stage);
+	CHECK(get_state(0).is_dead);
+	CHECK_FALSE(game.get_message());
+	CHECK(game::write_save(game.save()) == save);
+}
+
+TEST_CASE("saved games have everything, and damaged ones are rejected")
+{
+	game::SaveData data{.episode = world::Episode::FlamesOfVengeance, .place = {.level_directory = "World/Valley/Main", .position = {1.0f, 2.0f, 3.0f}, .yaw = 0.5f}};
+	data.story.goals = {story::StoryMachine::GoalState::Waiting, story::StoryMachine::GoalState::Completed};
+	data.story.facts["known/4"] = {{int32_t(-5), 2.5f, std::string("Rose"), story::Value()}};
+	data.character_records["rose"] = {.is_on_stage = false, .can_die = false, .faction_attitudes = {{"evil", 50}}, .place = game::LevelRequest{.level_directory = "World/Other/Main"}, .goods = {{.prototype = "apple", .amount = 3}}};
+	data.item_records["chest"] = {.is_locked = true, .position = glm::vec3(4.0f), .contents = {{.prototype = "ring", .name = "her_ring"}}};
+	data.hidden_scenery = {"rock"};
+	data.dialog_flags["talk"] = {"1;asked"};
+	data.faction_attitudes[{"evil", "player"}] = 0;
+	data.timers = {{.name = "Door", .end_tick = uint64_t(1) << 40u}};
+	data.later_events = {{.tick = 7, .name = "Event", .parameters = {int32_t(1)}}};
+	rpg::Hero& hero = data.heroes.emplace_back();
+	hero.level = 9;
+	hero.experience = -1;
+	hero.inventory = rpg::Inventory({{.prototype = "apple"}}, {{"torso", {.prototype = "coat"}}});
+	data.characters = {{.name = "troll", .prototype = "weak", .memory = {.health = 0.5f, .start_position = glm::vec3(1.0f)}}};
+	const std::vector<std::byte> file = game::write_save(data);
+	const game::SaveData read = game::read_save(file);
+	CHECK(read.episode == data.episode);
+	CHECK(read.place.position == data.place.position);
+	CHECK(read.story.facts.at("known/4") == data.story.facts.at("known/4"));
+	CHECK(read.character_records.at("rose").goods.at(0).amount == 3);
+	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);
+	CHECK(read.heroes.at(0).inventory.get_worn().at("torso").prototype == "coat");
+	CHECK(read.characters.at(0).memory.start_position == glm::vec3(1.0f));
+	CHECK(game::write_save(read) == file);
+	check_damaged(file, [](std::span<const std::byte> bytes) { game::read_save(bytes); });
+	std::vector<std::byte> newer = file;
+	newer[4] = std::byte(255);
+	CHECK_THROWS_AS(game::read_save(newer), formats::FormatError);
 }

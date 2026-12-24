@@ -84,8 +84,6 @@ public:
 	void move_player(std::size_t player, glm::vec3 position, float yaw);
 	void set_weapon(std::size_t player, PlayerWeapon weapon);
 	void kill_player(std::size_t player);
-	// also brings it back to life
-	void revive_player(std::size_t player, glm::vec3 position, float yaw);
 	bool is_fighting(std::size_t player) const { return get_player(player).fight_end_tick > tick_count; }
 	// keeps the weapon in the hands for a while
 	void alert_player(std::size_t player);

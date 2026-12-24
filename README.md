@@ -5,7 +5,7 @@ A modern engine for playing Divinity II: Developer's Cut on current systems.
 It is an independent project with its own code. It contains nothing of the original game and needs an installed copy of it, from which it
 reads the art, sounds, levels and data. It is not affiliated with the game's owners.
 
-Status: early. One can walk through the levels, talk to people, get quests, find, wear and trade things, and fight. There are no sounds, skills or saved games yet.
+Status: early. One can walk through the levels, talk to people, get quests, find, wear and trade things, and fight. There are no sounds or skills yet.
 
 ## Installing
 

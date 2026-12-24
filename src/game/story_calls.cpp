@@ -129,6 +129,7 @@ void Game::add_story_calls()
 		{"PlatFormMoveSinToTrigger", &Game::call_platform_move},
 		{"EngineCutsceneStart", &Game::call_cutscene_start},
 		{"EngineCutsceneStop", &Game::call_cutscene_stop},
+		{"EngineAutosave", &Game::call_autosave},
 		// what only makes sense for the original
 		{"EngineCheckCrc", &Game::call_nothing},
 		{"EnginePreloadDialog", &Game::call_nothing},
@@ -393,6 +394,7 @@ void Game::call_create_character(Values parameters)
 	character.level_directory = point->level_directory;
 	character.position = point->position;
 	character.direction = point->direction;
+	created_characters.insert(formats::to_lower(character.name));
 	simulation->get_characters()->add(std::move(character));
 }
 
@@ -421,8 +423,7 @@ void Game::call_align_character_to_faction(Values parameters)
 	const std::string faction = formats::to_lower(get_text(parameters, 1));
 	if (name == player_name)
 	{
-		factions.set_attitude(player_name, faction, get_integer(parameters, 2));
-		return update_factions();
+		return align_factions(player_name, faction, get_integer(parameters, 2));
 	}
 	character_records[name].faction_attitudes[faction] = get_integer(parameters, 2);
 	if (const std::optional<std::size_t> character = find_character(name)) apply_attitudes(*character, character_records[name]);
@@ -441,8 +442,7 @@ void Game::call_align_character_to_character(Values parameters)
 void Game::call_align_faction_to_faction(Values parameters)
 {
 	parameters = skip_engine(parameters);
-	factions.set_attitude(get_text(parameters, 0), get_text(parameters, 1), get_integer(parameters, 2));
-	update_factions();
+	align_factions(get_text(parameters, 0), get_text(parameters, 1), get_integer(parameters, 2));
 }
 
 void Game::call_align_faction_to_character(Values parameters)
@@ -450,8 +450,7 @@ void Game::call_align_faction_to_character(Values parameters)
 	parameters = skip_engine(parameters);
 	// the rules only do that with the players
 	if (get_name(parameters, 1) != player_name) return;
-	factions.set_attitude(get_text(parameters, 0), player_name, get_integer(parameters, 2));
-	update_factions();
+	align_factions(get_text(parameters, 0), player_name, get_integer(parameters, 2));
 }
 
 void Game::call_add_quest(Values parameters)

@@ -295,7 +295,7 @@ void run(const app::Options& options, app::Updates* updates)
 	if (options.model_name.empty()) scene.emplace(files, *renderer);
 	if (!options.model_name.empty()) viewer = std::make_unique<app::ModelViewer>(files, *renderer, options.model_name, options.animation_name, options.animation_time);
 	else if (options.flies) viewer = std::make_unique<app::LevelViewer>(files, *scene, *renderer, app::LevelViewer::Start{.level_name = flown_level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
-	else viewer = std::make_unique<app::GameView>(files, *scene, *renderer, app::GameView::Start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
+	else viewer = std::make_unique<app::GameView>(files, *scene, *renderer, app::GameView::Start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save_directory = options.is_automated() && !options.user_directory ? std::filesystem::path() : get_save_directory(options)});
 	Shell shell(options, *renderer, *viewer, updates);
 	while (shell.show()) {}
 }

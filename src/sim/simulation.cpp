@@ -183,12 +183,6 @@ void Simulation::kill_player(std::size_t index)
 	player.state.animation_tick = tick_count;
 }
 
-void Simulation::revive_player(std::size_t index, glm::vec3 position, float yaw)
-{
-	move_player(index, position, yaw);
-	players[index]->attack.reset();
-}
-
 void Simulation::fight(std::size_t index)
 {
 	constexpr uint32_t blow_count = 5;

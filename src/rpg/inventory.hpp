@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "world/item_data.hpp"
@@ -24,6 +25,10 @@ struct ItemStack
 class Inventory
 {
 public:
+	Inventory() = default;
+	// what was saved
+	Inventory(std::vector<ItemStack> bag, std::map<std::string, ItemStack> worn) : bag(std::move(bag)), worn(std::move(worn)) {}
+
 	// puts it to others of its kind, unless it is something to wear or has a name
 	void add(ItemStack stack, const world::ItemData& data);
 	// Takes away so many of a kind, wherever they are. Returns how many there were, at most the amount.

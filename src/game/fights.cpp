@@ -55,16 +55,11 @@ void Game::equip(world::Character& character) const
 void Game::tick_heroes()
 {
 	constexpr uint64_t rest_ticks = 5 * sim::ticks_per_second;
-	constexpr uint64_t death_ticks = 4 * sim::ticks_per_second;
 	// of the whole health and mana, per second
 	constexpr float healing = 0.05f;
 	rpg::Hero& hero = heroes.front();
-	if (is_dead(0))
-	{
-		if (tick_count < death_tick + death_ticks) return;
-		hero.health = float(rpg::get_max_health(hero));
-		simulation->revive_player(0, arrival.position + glm::vec3(0.0f, 0.0f, 0.1f), arrival.yaw);
-	}
+	// only a saved game helps then
+	if (is_dead(0)) return;
 	const rpg::Fighter fighter = rpg::make_fighter(hero, item_data);
 	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);
@@ -101,10 +96,8 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		hero.health = std::max(hero.health - report.blow.damage, 0.0f);
 		if (is_dead(0))
 		{
-			death_tick = tick_count;
 			simulation->kill_player(0);
 			open_container.reset();
-			show_notice("You have died.");
 		}
 	}
 	if (attacker.empty() || victim.empty()) return;
@@ -162,8 +155,10 @@ void Game::apply_attitudes(std::size_t character, const CharacterRecord& record)
 	}
 }
 
-void Game::update_factions()
+void Game::align_factions(const std::string& first, const std::string& second, int attitude)
 {
+	faction_changes[{formats::to_lower(first), formats::to_lower(second)}] = attitude;
+	factions.set_attitude(first, second, attitude);
 	if (simulation) simulation->get_characters()->set_factions(factions);
 }
 } // namespace game

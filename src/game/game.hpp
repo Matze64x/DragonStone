@@ -20,6 +20,7 @@
 #include "formats/game_files.hpp"
 #include "formats/osiris.hpp"
 #include "game/dialog_player.hpp"
+#include "game/records.hpp"
 #include "model/loader.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/random.hpp"
@@ -74,13 +75,6 @@ struct PlayerInput
 		std::string slot;
 	};
 	std::optional<Command> command;
-};
-
-struct LevelRequest
-{
-	std::string level_directory;
-	glm::vec3 position{0.0f};
-	float yaw = 0.0f;
 };
 
 // something that a player could use
@@ -147,6 +141,16 @@ public:
 	// the level has to stay until the next one
 	void enter(const world::Level& level);
 	void tick(std::span<const PlayerInput> inputs);
+
+	// not while something goes on that isn't saved, such as a fight or a dialog
+	bool can_save() const;
+	// Whether the game should be saved now, as the story has got further. Only once for each time.
+	bool take_autosave_request();
+	SaveData save();
+	// Afterwards, a level is requested. Throws a FormatError if it belongs to another story.
+	void load(SaveData data);
+	// for a moment, on the screen
+	void show_notice(std::string text);
 
 	// null before the first level
 	sim::Simulation* get_simulation() { return simulation.get(); }
@@ -223,46 +227,6 @@ public:
 private:
 	using Values = std::span<const story::Value>;
 
-	// what the story changed about a character, wherever it is
-	struct CharacterRecord
-	{
-		std::optional<bool> is_on_stage;
-		bool is_dead = false;
-		bool can_attack = true;
-		bool can_be_attacked = true;
-		bool can_be_hurt = true;
-		bool can_die = true;
-		// what it thinks of groups and characters, instead of what its group does; in lower case
-		std::map<std::string, int> faction_attitudes;
-		std::map<std::string, int> character_attitudes;
-		std::optional<std::string> script;
-		std::optional<std::string> dialog;
-		std::optional<LevelRequest> place;
-		std::optional<float> walking_speed;
-		std::optional<float> running_speed;
-		// a mark above its head: 0 nothing, 1 has a quest, 2 waits for it, 3 has a reward
-		int quest_mark = 0;
-		// for sale: what it always has, and what the story gives it from time to time
-		std::vector<rpg::ItemStack> goods;
-		int gold = 0;
-		bool has_inventory = false;
-		// of the players; it lowers the prices
-		int opinion = 0;
-	};
-	struct ItemRecord
-	{
-		std::optional<bool> is_on_stage;
-		std::optional<bool> is_locked;
-		bool is_open = false;
-		bool can_be_used = true;
-		// where the story has moved it to
-		std::optional<glm::vec3> position;
-		// the character or item that has it, in lower case; empty if it lies in the level
-		std::string owner;
-		// what is in it; the treasure only comes to it when somebody opens it
-		std::vector<rpg::ItemStack> contents;
-		bool has_treasure = false;
-	};
 	struct Offer
 	{
 		// what is given for each choice
@@ -270,19 +234,6 @@ private:
 		std::vector<int> experiences;
 		int left = 0;
 	};
-	struct Timer
-	{
-		std::string name;
-		uint64_t end_tick = 0;
-	};
-	struct Registration
-	{
-		// both in lower case
-		std::string area;
-		std::string character;
-		bool is_inside = false;
-	};
-
 	const formats::GameFiles& files;
 	Setup setup;
 	formats::OsirisStory story;
@@ -297,6 +248,8 @@ private:
 	world::ItemData item_data;
 	// the story changes them
 	world::Factions factions;
+	world::Factions original_factions;
+	std::map<std::pair<std::string, std::string>, int> faction_changes;
 	// the kinds of those that the story knows
 	std::unordered_map<std::string, std::string> story_items;
 
@@ -308,13 +261,6 @@ private:
 	// by dialog, the flags that belong to it
 	std::unordered_map<std::string, std::set<std::string>> dialog_flags;
 	std::vector<Timer> timers;
-	// what the story is told later
-	struct LaterEvent
-	{
-		uint64_t tick = 0;
-		std::string name;
-		story::Tuple parameters;
-	};
 	std::vector<LaterEvent> later_events;
 	std::vector<Registration> registrations;
 	// names of quests and statuses, in the order in which they changed
@@ -322,11 +268,14 @@ private:
 	// by player
 	std::vector<rpg::Hero> heroes{1};
 	uint64_t last_hit_tick = 0;
-	uint64_t death_tick = 0;
 	// of those that the story let appear, for their names
 	uint64_t created_count = 0;
-	// where the players came into the level
-	LevelRequest arrival;
+	// those in this level
+	std::unordered_set<std::string> created_characters;
+	// in the level that is entered next, out of a saved game
+	std::vector<SaveData::Present> returning_characters;
+	bool returns = false;
+	bool wants_autosave = false;
 	std::optional<uint64_t> armed_version;
 	rpg::Random random;
 	uint64_t outfit_version = 0;
@@ -395,10 +344,10 @@ private:
 	void equip(world::Character& character) const;
 	void change_character(const std::string& name, bool CharacterRecord::* what, bool value);
 	bool is_in_area(const std::string& area, glm::vec3 position) const;
-	void update_factions();
+	void bring_back_characters();
+	void align_factions(const std::string& first, const std::string& second, int attitude);
 	void end_camera_shot();
 	void show_message(Message next);
-	void show_notice(std::string text);
 	void answer_message(uint32_t button);
 	void interact(std::size_t player);
 	void use_item(const world::Item& item);
@@ -503,6 +452,7 @@ private:
 	void call_platform_move(Values parameters);
 	void call_cutscene_start(Values parameters);
 	void call_cutscene_stop(Values parameters);
+	void call_autosave(Values) { wants_autosave = true; }
 	void call_nothing(Values) {}
 };
 } // namespace game

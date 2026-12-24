@@ -1,6 +1,7 @@
 add_library(game STATIC
 	buildings.cpp
 	cheats.cpp
+	creature.cpp
 	dialog_player.cpp
 	dialog_player.hpp
 	dragon.cpp

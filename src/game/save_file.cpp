@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 9;
+constexpr uint32_t format_version = 10;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -27,6 +27,7 @@ constexpr uint32_t summon_version = 6;
 constexpr uint32_t dragon_version = 7;
 constexpr uint32_t look_version = 8;
 constexpr uint32_t crafting_version = 9;
+constexpr uint32_t creature_version = 10;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -317,6 +318,7 @@ void transfer(Archive& archive, rpg::Hero& value)
 	for (std::string& slot : value.slots) transfer(archive, slot);
 	if (archive.version >= look_version) transfer_all(archive, value.head, value.hair);
 	if (archive.version >= crafting_version) transfer(archive, value.skill_caps);
+	if (archive.version >= creature_version) transfer(archive, value.creature);
 }
 
 template<class Archive>
@@ -350,6 +352,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= summon_version) transfer(archive, value.summons);
 	if (archive.version >= dragon_version) transfer_all(archive, value.can_be_dragon, value.disabled_dragon_zones);
 	if (archive.version >= crafting_version) transfer(archive, value.known_formulas);
+	if (archive.version >= creature_version) transfer(archive, value.has_creature);
 }
 
 // FNV-1a; against damage, not against cheating

@@ -671,3 +671,32 @@ TEST_CASE("towers fight dragons until they are destroyed")
 		CHECK(world.get(0).position.y == Approx(30.0f));
 	}
 }
+
+TEST_CASE("skills with values of their own hurt and kill")
+{
+	const auto fight = [](const std::string& skill, const world::SkillPower& power, float distance)
+	{
+		TestWorld world;
+		add_enemy(world, "Creature", {0.0f, 0.0f, 0.0f}, "local function BehaveCombatPrimary(OwnerId)\n	while 1 do\n		local Enemy = Script.GiveEnemy()\n		if (Enemy ~= -1) then Script.UseSkill(\"" + skill + "\", Script.GiveCreatureSkillLevel(0), Enemy) end\n		Script.Wait(0.2)\n	end\nend\n");
+		world.setup.characters.back().skill_powers = {{skill, power}};
+		world.setup.characters.back().sight = 40.0f;
+		// two that stand next to each other
+		add_enemy(world, "Goblin", {0.0f, distance, 0.0f}, "");
+		world.setup.characters.back().faction = "Goblins";
+		world.setup.characters.back().combat.vitality = 100.0f;
+		add_enemy(world, "Other", {1.5f, distance, 0.0f}, "");
+		world.setup.characters.back().faction = "Goblins";
+		world.setup.factions.set_attitude("Evil", "Goblins", world::Factions::hostile);
+		world.player_can_be_attacked = false;
+		world.run(8.0f, {{0.0f, -30.0f, 0.0f}});
+		CHECK(world.characters->take_problems().empty());
+		return std::pair(world.get(1), world.get(2));
+	};
+	const auto [burned, neighbor] = fight("creature_fireball", {.level = 3, .damage = 9.0f, .radius = 4.0f}, 12.0f);
+	CHECK(burned.health < burned.max_health);
+	CHECK(neighbor.health < neighbor.max_health);
+	const auto struck = fight("creature_rushattack", {.is_blow = true, .strength = 2.0f}, 6.0f).first;
+	CHECK(struck.health < struck.max_health);
+	CHECK_FALSE(struck.is_dead);
+	CHECK(fight("creature_fatality", {.is_blow = true, .strength = 1.0f, .deadly_part = 1.1f}, 6.0f).first.is_dead);
+}

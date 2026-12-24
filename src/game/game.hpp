@@ -85,6 +85,10 @@ struct PlayerInput
 			Brew,
 			Enchant,
 			CloseWorkshop,
+			// gives the creature the limb in the slot's place
+			AttachLimb,
+			// lets the creature come, or go
+			CallCreature,
 			// to one of the shrines that can be chosen
 			Travel,
 			CloseShrine,
@@ -191,7 +195,8 @@ public:
 		{
 			Training,
 			Alchemy,
-			Enchanting
+			Enchanting,
+			Necromancy
 		};
 		Kind kind = Kind::Training;
 		// in lower case; only for training
@@ -236,6 +241,8 @@ public:
 	void teach_all_skills();
 	// anywhere; a trainer is found for training
 	void open_workshop(Workshop::Kind kind);
+	// with some limbs for the hero's level
+	void give_creature();
 	// for all potions and enchantments, with the formulas
 	void give_ingredients();
 	void give(const std::string& prototype, int amount);
@@ -330,6 +337,8 @@ public:
 	// nullopt if there is no trade
 	std::optional<Trade> get_trade() const;
 	const std::optional<Workshop>& get_workshop() const { return workshop; }
+	// how black the story wants the picture to be, from 0 to 1
+	float get_darkness() const;
 	// of the trainer in the workshop
 	std::vector<world::Lesson> get_lessons() const;
 	// those that somebody has explained, and those in the bag; only for potions, or only for enchanting
@@ -500,6 +509,18 @@ private:
 	std::optional<std::string> trader;
 	std::optional<Workshop> workshop;
 	std::set<std::string> known_formulas;
+	// from one darkness to the other
+	struct Fade
+	{
+		float start = 0.0f;
+		float end = 0.0f;
+		uint64_t tick = 0;
+		float seconds = 0.0f;
+	};
+	Fade fade;
+	bool has_creature = false;
+	// when it can come again after its death
+	uint64_t creature_tick = 0;
 	std::optional<std::string> open_container;
 	glm::vec3 open_container_position{0.0f};
 	const world::Shrine* open_shrine = nullptr;
@@ -673,11 +694,21 @@ private:
 	void call_open_alchemy(Values parameters);
 	void call_open_enchanting(Values parameters);
 	void call_add_formula(Values parameters);
+	void call_fade_out(Values parameters);
+	void call_fade_in(Values parameters);
 	void call_set_lesson_limit(Values parameters);
 	void run_workshop_command(const PlayerInput::Command& command);
 	// what the enchantments of the hero's things do besides raising values
 	void apply_enchantments(const sim::Characters::Report& report);
 	void tick_auras();
+	// what the creature is called among the characters
+	static constexpr const char* creature_name = "Player_NecromancerCreature";
+	bool can_call_creature() const;
+	void call_creature();
+	void add_creature();
+	void remove_creature();
+	void tick_creature();
+	void call_open_necromancy(Values parameters);
 	void call_generate_treasure(Values parameters);
 	void call_clear_inventory(Values parameters);
 	void call_add_opinion(Values parameters);

@@ -111,6 +111,8 @@ struct ItemPrototype
 	// that it always has, by their names in lower case
 	std::vector<std::string> enchantments;
 	int charm_slots = 0;
+	// of limbs: the script and skills that a creature has with them, such as "script=creature_mage.lua skill1=... skilllevel1=2"
+	std::string parameters;
 	// what is in it: the names of a treasure and an inventory; may be empty
 	std::string treasure;
 	std::string inventory;

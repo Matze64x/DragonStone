@@ -1,6 +1,7 @@
 // the windows of trainers, alchemists and enchanters, a part of GameView's interface
 #include <algorithm>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -9,6 +10,7 @@
 #include "app/game_view.hpp"
 #include "app/stage.hpp"
 #include "rpg/crafting.hpp"
+#include "rpg/creature.hpp"
 
 namespace app
 {
@@ -89,7 +91,7 @@ void GameView::draw_workshop()
 	const float middle = has_two_lists ? 1030.0f : 760.0f;
 	list.AddLine(stage.at(middle - 25.0f, top), stage.at(middle - 25.0f, bottom), line_color, 2.0f * scale);
 	using Workshop = game::Game::Workshop;
-	draw_line(list, *ui.title, 44.0f * scale, stage.at((left + right) / 2.0f, 155.0f), title_color, workshop.kind == Workshop::Kind::Training ? "Training" : workshop.kind == Workshop::Kind::Alchemy ? "Alchemy" : "Enchanting", Alignment::Middle);
+	draw_line(list, *ui.title, 44.0f * scale, stage.at((left + right) / 2.0f, 155.0f), title_color, workshop.kind == Workshop::Kind::Training ? "Training" : workshop.kind == Workshop::Kind::Alchemy ? "Alchemy" : workshop.kind == Workshop::Kind::Necromancy ? "Necromancy" : "Enchanting", Alignment::Middle);
 	draw_line(list, *ui.text, 28.0f * scale, stage.at(right, 195.0f), title_color, std::format("{} gold", hero.gold), Alignment::Right);
 	if (draw_close_button(list, stage.at(right + 10.0f, 150.0f), 18.0f * scale)) input.command = {.kind = Kind::CloseWorkshop, .number = 0, .slot = {}};
 
@@ -165,6 +167,61 @@ void GameView::draw_workshop()
 		write(dark_color, std::format("You have {} of them.", hero.inventory.count(formula.potion)));
 		write_ingredients(formula);
 		if (draw_button("Brew", rpg::has_ingredients(hero, formula))) input.command = {.kind = Kind::Brew, .number = 0, .slot = name};
+		return;
+	}
+
+	if (workshop.kind == Workshop::Kind::Necromancy)
+	{
+		const std::map<std::string, std::string> limbs = rpg::get_limbs(hero);
+		// first what the creature has now
+		std::vector<std::string> names;
+		for (const auto& [part, limb] : limbs)
+		{
+			names.push_back(limb);
+			rows.push_back(make_row(limb, get_title(data, limb) + " (now)", true));
+		}
+		const std::size_t own_count = names.size();
+		for (const rpg::ItemStack& stack : hero.inventory.get_bag())
+		{
+			const world::ItemPrototype* const prototype = data.find(stack.prototype);
+			if (!prototype || prototype->type != "Limb") continue;
+			names.push_back(stack.prototype);
+			rows.push_back(make_row(stack.prototype, prototype->min_level > 1 ? std::format("{} (level {})", get_title(data, stack.prototype), prototype->min_level) : get_title(data, stack.prototype), !rpg::find_limb_obstacle(hero, data, stack.prototype)));
+		}
+		draw_workshop_list(rows, workshop_rows[0], workshop_first[0], left, middle - left - 60.0f);
+		const std::string& name = names[workshop_rows[0]];
+		const auto write_limb = [&](const std::string& item)
+		{
+			const world::ItemPrototype* const limb = data.find(item);
+			if (!limb) return;
+			bool does_something = !limb->parameters.empty();
+			for (const world::ItemPrototype::Modifier& modifier : limb->modifiers)
+			{
+				const std::string text = describe(modifier);
+				if (text.empty()) continue;
+				write(text_color, text);
+				does_something = true;
+			}
+			if (!does_something) write(dark_color, "Only the look changes in this version yet.");
+			const std::string& parameters = limb->parameters;
+			if (parameters.contains("mage")) write(text_color, "The creature fights with magic.");
+			else if (parameters.contains("ranger")) write(text_color, "The creature throws fireballs.");
+			else if (parameters.contains("brute")) write(text_color, "The creature rushes at its enemies.");
+			else if (parameters.contains("normal")) write(text_color, "The creature strikes with its claws.");
+		};
+		write(title_color, get_title(data, name), 38.0f, true);
+		write_limb(name);
+		const world::ItemPrototype* const chosen = data.find(name);
+		if (workshop_rows[0] < own_count || !chosen || chosen->slots.empty()) return;
+		if (const auto old = limbs.find(chosen->slots.front()); old != limbs.end())
+		{
+			y += 12.0f;
+			write(dark_color, std::format("Instead of: {}", get_title(data, old->second)));
+			write_limb(old->second);
+		}
+		const std::optional<std::string> obstacle = rpg::find_limb_obstacle(hero, data, name);
+		if (obstacle) write(bad_color, *obstacle);
+		if (draw_button("Attach", !obstacle)) input.command = {.kind = Kind::AttachLimb, .number = 0, .slot = name};
 		return;
 	}
 

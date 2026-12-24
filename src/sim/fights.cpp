@@ -514,13 +514,20 @@ bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
 		switch (attack.kind)
 		{
 			case Attack::Kind::Melee:
-				if (can_be_target(attack.target) && get_horizontal_distance(*target, character.state.position) < character.source.radius + get_radius(attack.target) + reach + blow_margin && std::abs(target->z - character.state.position.z) < max_blow_height && std::abs(get_turn(character.state.yaw, get_yaw(*target - character.state.position))) < max_blow_angle) hit(own, attack.target, {.kind = rpg::DamageKind::Melee, .strength = attack.strength});
+				if (can_be_target(attack.target) && get_horizontal_distance(*target, character.state.position) < character.source.radius + get_radius(attack.target) + reach + blow_margin && std::abs(target->z - character.state.position.z) < max_blow_height && std::abs(get_turn(character.state.yaw, get_yaw(*target - character.state.position))) < max_blow_angle) 
+				{
+					Impact impact{.kind = rpg::DamageKind::Melee, .strength = attack.strength};
+					if (attack.power) impact.deadly_part = attack.power->deadly_part;
+					constexpr float stun_seconds = 3.0f;
+					if (attack.power && attack.power->stun_chance > 0.0f) impact.condition = Condition{.kind = Condition::Kind::Stunned, .seconds = stun_seconds, .chance = attack.power->stun_chance, .look = "Stunned"};
+					hit(own, attack.target, impact);
+				}
 				break;
 			case Attack::Kind::Shot:
 				if (character.source.flight_weapon.count > 0) shoot_flight_weapon(character, hands, aim, make_shot(character, attack));
 				else launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim);
 				break;
-			case Attack::Kind::Spell: launch({.position = hands, .owner = own, .impact = make_shot(character, attack)}, aim); break;
+			case Attack::Kind::Spell: launch({.position = hands, .owner = own, .impact = make_shot(character, attack), .explosion_radius = attack.power ? attack.power->radius : 0.0f}, aim); break;
 			case Attack::Kind::Healing:
 				if (attack.target >= 0 && attack.target < first_character_id) reports.push_back({.kind = Report::Kind::Healing, .victim = attack.target, .attacker = own, .blow = {.damage = healed_part}});
 				else if (Character* const patient = find(attack.target); patient && !patient->state.is_dead) patient->state.health = std::min(patient->state.health + patient->state.max_health * healed_part, patient->state.max_health);
@@ -593,7 +600,8 @@ Impact Characters::make_shot(const Character& character, const Attack& attack)
 	};
 	if (attack.kind == Attack::Kind::Spell)
 	{
-		if (attack.spell == "fireball" || attack.spell == "firewall") set_looks("FireBall_Travel_Low", "FireBall_Impact");
+		if (attack.power) impact.extra_damage = attack.power->damage;
+		if (attack.spell == "fireball" || attack.spell == "creature_fireball" || attack.spell == "firewall") set_looks("FireBall_Travel_Low", "FireBall_Impact");
 		else if (attack.spell == "poison arrows") set_looks("Arrow_Poison_Fly", "Arrow_Poison_Impact");
 		else if (attack.spell == "stun arrows") set_looks("Arrow_Stun_Fly", "Arrow_Stun_Impact");
 		else if (attack.spell == "explosive arrows") set_looks("Arrow_Explosive_Fly", "Arrow_Explosive_Impact");
@@ -812,6 +820,8 @@ void Characters::kill(std::size_t index, CharacterId attacker)
 	const uint32_t choice = random.next();
 	character.state.animation.clear();
 	for (uint32_t i = 0; i < count && character.state.animation.empty(); i++) character.state.animation = find_variant(character, std::format("die_melee_0{}", (choice + i) % count + 1));
+	// some have only one
+	if (character.state.animation.empty()) character.state.animation = find_variant(character, "die_01");
 	character.state.animation_tick = tick_count;
 	reports.push_back({.kind = Report::Kind::Death, .character = index, .victim = to_id(index), .attacker = attacker});
 }
@@ -966,6 +976,18 @@ void Characters::add_fight_functions()
 		const std::string name = formats::to_lower(get_text(arguments, 0));
 		Attack attack{.target = get_id(arguments, 2), .kind = Attack::Kind::Gesture};
 		const auto spell = std::ranges::find(spells, std::string_view(name), &std::pair<std::string_view, float>::first);
+		// its own values count more
+		const std::vector<std::pair<std::string, world::SkillPower>>& powers = get_current().source.skill_powers;
+		const auto power = std::ranges::find(powers, name, &std::pair<std::string, world::SkillPower>::first);
+		if (power != powers.end())
+		{
+			attack.power = power->second;
+			attack.kind = power->second.is_blow ? Attack::Kind::Melee : Attack::Kind::Spell;
+			attack.runs_in = power->second.is_blow;
+			attack.spell = name;
+			attack.strength = power->second.strength;
+			return begin({.task = std::move(attack), .end_tick = get_end(max_seconds)});
+		}
 		if (spell != spells.end()) attack.kind = Attack::Kind::Spell;
 		attack.spell = name;
 		if (spell != spells.end()) attack.strength = spell->second;

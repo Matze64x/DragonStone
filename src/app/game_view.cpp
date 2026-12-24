@@ -350,6 +350,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (!is_free) window = Window::None;
 	if (window != Window::Inventory) book.reset();
 	if (keys.was_pressed(KeyAction::Dragon)) input.command = {.kind = game::PlayerInput::Command::Kind::ChangeForm, .number = 0, .slot = {}};
+	if (keys.was_pressed(KeyAction::Creature)) input.command = {.kind = game::PlayerInput::Command::Kind::CallCreature, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Walk)) walks = !walks;
 	if (captures_mouse())
@@ -656,6 +657,8 @@ void GameView::draw_game_overlay()
 {
 	if (video.is_playing() || game->get_video()) return video.draw();
 	if (is_loading()) return draw_loading_screen(context.ui);
+	// behind what is written
+	if (const float darkness = game->get_darkness(); darkness > 0.0f) ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, int(darkness * 255.0f)));
 	if (shows_menu)
 	{
 		menu_action = menu.draw(game->can_save());

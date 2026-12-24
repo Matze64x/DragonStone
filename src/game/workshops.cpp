@@ -7,6 +7,7 @@
 #include "formats/text.hpp"
 #include "game/game.hpp"
 #include "rpg/crafting.hpp"
+#include "rpg/creature.hpp"
 
 namespace game
 {
@@ -53,6 +54,13 @@ void Game::run_workshop_command(const PlayerInput::Command& command)
 	{
 		if (!std::ranges::contains(get_formulas(true), command.slot) || !rpg::brew(hero, item_data, command.slot)) return;
 		add_item_sound(item_data.formulas.at(command.slot).potion, "AddItemToInventory");
+	}
+	else if (command.kind == Kind::AttachLimb)
+	{
+		if (!rpg::attach_limb(hero, item_data, command.slot)) return;
+		add_item_sound(command.slot, "ItemEquipSucces");
+		// it comes back with it
+		if (has_creature) remove_creature();
 	}
 	else if (command.kind == Kind::Enchant)
 	{

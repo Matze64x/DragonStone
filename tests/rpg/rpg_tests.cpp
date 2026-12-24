@@ -5,6 +5,7 @@
 
 #include "rpg/combat.hpp"
 #include "rpg/crafting.hpp"
+#include "rpg/creature.hpp"
 #include "rpg/equipment.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/inventory.hpp"
@@ -418,4 +419,32 @@ TEST_CASE("lessons raise how far a skill can be learned")
 	CHECK(hero.gold == 50);
 	CHECK(rpg::get_skill_cap(hero, "Fireball") == 10);
 	CHECK(rpg::can_take_lesson(hero, lesson) == rpg::LessonResult::Known);
+}
+
+TEST_CASE("a creature is as good as its limbs")
+{
+	world::ItemData data;
+	data.prototypes["head"] = {.name = "Head", .type = "Limb", .mesh = "Creature_Head", .slots = {"head"}, .min_level = 3, .modifiers = {{.type = "hppercentilemods", .value = 50.0f}}, .parameters = "script=creature_brute.lua class=fighter skill1=creature_rushattack skilllevel1=2 skill2=creature_fatality skilllevel2=9"};
+	world::SkillData skills;
+	skills.skills["creature_rushattack"] = {.name = "Rush Attack", .levels = {{.parameters = {1.0f, 30.0f}}, {.parameters = {2.0f, 40.0f}}}, .place = {}};
+	skills.skills["creature_fatality"] = {.name = "Fatality", .levels = {{.parameters = {10.0f}}}, .place = {}};
+	rpg::Hero hero;
+	hero.level = 2;
+	const float health = rpg::make_fighter(rpg::make_creature(hero, data, skills, {}).combat).max_health;
+	hero.inventory.add({.prototype = "head", .name = {}, .amount = 1}, data);
+	CHECK_FALSE(rpg::attach_limb(hero, data, "head"));
+	hero.level = 3;
+	CHECK(rpg::attach_limb(hero, data, "head"));
+	CHECK(hero.inventory.count("head") == 0);
+	// the old one isn't lost
+	CHECK(hero.inventory.get_bag().size() == 1);
+	const world::Character creature = rpg::make_creature(hero, data, skills, {});
+	CHECK(creature.script == "creature_brute.lua");
+	CHECK(creature.held_weapons.at("head") == "Creature_Head");
+	CHECK(rpg::make_fighter(creature.combat).max_health > health * 1.5f);
+	REQUIRE(creature.skill_powers.size() == 2);
+	CHECK(creature.skill_powers[0].second.strength == 2.0f);
+	// there are no more levels than that
+	CHECK(creature.skill_powers[1].second.level == 1);
+	CHECK(creature.skill_powers[1].second.is_blow);
 }

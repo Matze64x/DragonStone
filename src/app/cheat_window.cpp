@@ -205,12 +205,15 @@ void CheatWindow::draw_world(game::Game& game, std::span<const std::string> ligh
 	if (ImGui::Button("Kill all enemies within 40 m")) game.kill_enemies(40.0f);
 	if (ImGui::Button("Show all places on the map")) game.show_all_markers();
 	using Workshop = game::Game::Workshop;
-	for (const auto& [name, kind] : {std::pair("Training", Workshop::Kind::Training), std::pair("Alchemy", Workshop::Kind::Alchemy), std::pair("Enchanting", Workshop::Kind::Enchanting)})
+	for (const auto& [name, kind] : {std::pair("Training", Workshop::Kind::Training), std::pair("Alchemy", Workshop::Kind::Alchemy), std::pair("Enchanting", Workshop::Kind::Enchanting), std::pair("Necromancy", Workshop::Kind::Necromancy)})
 	{
 		if (ImGui::Button(name)) game.open_workshop(kind);
 		ImGui::SameLine();
 	}
+	ImGui::NewLine();
 	if (ImGui::Button("Get all recipes, ingredients and charms")) game.give_ingredients();
+	ImGui::SameLine();
+	if (ImGui::Button("Get a creature")) game.give_creature();
 	const sim::Simulation* const simulation = game.get_simulation();
 	if (!simulation) return;
 	const sim::PlayerState& state = simulation->get_player(0);

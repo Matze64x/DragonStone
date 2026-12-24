@@ -79,6 +79,8 @@ struct Hero
 	std::array<std::string, 8> slots;
 	// the seconds until they can be used again
 	std::map<std::string, float> cooldowns;
+	// the limbs of the hero's creature, by the part of the body: "head", "body", "arms" and "legs"
+	std::map<std::string, std::string> creature;
 	// these aren't saved
 	std::vector<ActiveEffect> effects;
 	// only while the hero is a dragon; not saved either

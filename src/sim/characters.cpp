@@ -905,7 +905,12 @@ void Characters::add_question_functions()
 	});
 	add("IsActiveInRegion", [this](Arguments arguments) { return give(find(get_id(arguments, 0)) != nullptr); });
 	add("GiveNumberSummoned", [](Arguments) { return give(0.0); });
-	add("GiveCreatureSkillLevel", [](Arguments) { return give(1.0); });
+	add("GiveCreatureSkillLevel", [this](Arguments arguments)
+	{
+		const std::vector<std::pair<std::string, world::SkillPower>>& powers = get_current().source.skill_powers;
+		const double index = get_number(arguments, 0);
+		return give(index >= 0.0 && index < double(powers.size()) ? double(powers[std::size_t(index)].second.level) : 1.0);
+	});
 	add("GetSassanTriggerIndex", [](Arguments) { return give(0.0); });
 	add("CanFleeAgain", [](Arguments) { return give(true); });
 	// the friends nearby

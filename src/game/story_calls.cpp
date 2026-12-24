@@ -98,6 +98,9 @@ void Game::add_story_calls()
 		{"EngineOpenInterfaceAlchemy", &Game::call_open_alchemy},
 		{"EngineOpenInterfaceEnchantments", &Game::call_open_enchanting},
 		{"EngineAddEnchantmentFormula", &Game::call_add_formula},
+		{"EngineFadeOut", &Game::call_fade_out},
+		{"EngineFadeIn", &Game::call_fade_in},
+		{"EngineOpenInterfaceNecromancer", &Game::call_open_necromancy},
 		{"CharacterSetTrainerSkillLimit", &Game::call_set_lesson_limit},
 		{"CharacterGenerateTreasure", &Game::call_generate_treasure},
 		{"CharacterClearGeneratedInventory", &Game::call_clear_inventory},
@@ -543,6 +546,25 @@ void Game::call_open_alchemy(Values)
 void Game::call_open_enchanting(Values)
 {
 	workshop = Workshop{.kind = Workshop::Kind::Enchanting, .trainer = {}};
+}
+
+float Game::get_darkness() const
+{
+	// If something goes wrong in the story, nobody should have to sit in the dark.
+	constexpr float max_seconds = 15.0f;
+	const float seconds = float(tick_count - std::min(fade.tick, tick_count)) * sim::seconds_per_tick;
+	const float part = fade.seconds > 0.0f ? std::min(seconds / fade.seconds, 1.0f) : 1.0f;
+	return seconds > max_seconds ? 0.0f : fade.start + (fade.end - fade.start) * part;
+}
+
+void Game::call_fade_out(Values parameters)
+{
+	fade = {.start = get_darkness(), .end = 1.0f, .tick = tick_count, .seconds = std::clamp(get_number(parameters, 1), 0.0f, 10.0f)};
+}
+
+void Game::call_fade_in(Values parameters)
+{
+	fade = {.start = get_darkness(), .end = 0.0f, .tick = tick_count, .seconds = std::clamp(get_number(parameters, 1), 0.0f, 10.0f)};
 }
 
 void Game::call_add_formula(Values parameters)

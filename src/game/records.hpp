@@ -172,6 +172,8 @@ struct SaveData
 	std::set<std::string> disabled_dragon_zones;
 	// that somebody has explained
 	std::set<std::string> known_formulas;
+	// whether the hero's creature follows the hero
+	bool has_creature = false;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

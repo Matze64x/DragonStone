@@ -362,6 +362,7 @@ private:
 		float strength = 1.0f;
 		// of Spell, in lower case
 		std::string spell;
+		std::optional<world::SkillPower> power;
 		Chase chase;
 		// once it is close enough
 		bool has_begun = false;

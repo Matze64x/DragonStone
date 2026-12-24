@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -97,6 +98,23 @@ struct Building
 	bool has_laser = false;
 };
 
+// how strong a skill of a character is, if that doesn't only depend on its weapon
+struct SkillPower
+{
+	int level = 1;
+	// with the weapon, instead of something that flies
+	bool is_blow = false;
+	// a factor for the damage of the weapon, and what comes on top of that
+	float strength = 0.0f;
+	float damage = 0.0f;
+	// everybody that near is hit as well
+	float radius = 0.0f;
+	// in percent
+	float stun_chance = 0.0f;
+	// whoever has less than this part of its health left dies at once
+	float deadly_part = 0.0f;
+};
+
 // Somebody in a level: people, animals and monsters.
 struct Character
 {
@@ -114,6 +132,8 @@ struct Character
 	std::string dialog;
 	// what it teaches, among the lessons of the items' data; may be empty
 	std::string lessons;
+	// by their names in lower case, in the order in which scripts ask for them
+	std::vector<std::pair<std::string, SkillPower>> skill_powers;
 	// what it has, among the inventories of the items' data
 	std::string inventory;
 	// that decides who are its friends

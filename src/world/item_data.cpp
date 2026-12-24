@@ -113,6 +113,7 @@ ItemPrototype read_prototype(const formats::XmlElement& source)
 	prototype.book = get_text(source, "BookContentUUID");
 	prototype.can_be_used = get_integer(source, "CanInteract") != 0;
 	prototype.charm_slots = get_integer(source, "NumberOfCharmSlots");
+	prototype.parameters = get_key(source, "DefaultFunctionParameter");
 	prototype.gold = get_integer(source, "GoldValue");
 	prototype.min_level = get_integer(source, "MinLevel");
 	prototype.max_level = get_integer(source, "MaxLevel");

@@ -240,7 +240,8 @@ void Game::run_command(const PlayerInput::Command& command)
 		{
 			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 			const world::ItemPrototype* const prototype = command.number < bag.size() ? item_data.find(bag[command.number].prototype) : nullptr;
-			if (prototype && rpg::can_consume(*prototype)) consume(command.number);
+			if (prototype && formats::to_lower(prototype->name) == "it_unique_crystal_skull") call_creature();
+			else if (prototype && rpg::can_consume(*prototype)) consume(command.number);
 			else if (prototype && !prototype->book.empty())
 			{
 				// whoever plays sees what is in it, but the story may want to know
@@ -280,7 +281,11 @@ void Game::run_command(const PlayerInput::Command& command)
 		case Kind::TakeLesson:
 		case Kind::Brew:
 		case Kind::Enchant:
+		case Kind::AttachLimb:
 		case Kind::CloseWorkshop: return run_workshop_command(command);
+		case Kind::CallCreature:
+			if (dialog || cutscene || camera_shot || message) return;
+			return call_creature();
 		case Kind::Learn: rpg::learn(hero, skill_data, command.slot); break;
 		case Kind::SetSlot:
 		{

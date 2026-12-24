@@ -194,6 +194,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_magic();
 	tick_buildings();
 	tick_auras();
+	tick_creature();
 	tick_dialogs();
 	tick_timers();
 	tick_areas();

@@ -33,6 +33,8 @@ struct Placement
 	float max_distance = std::numeric_limits<float>::max();
 	// whether one can't walk through it
 	bool is_solid = true;
+	// some only keep others from going there
+	bool is_visible = true;
 };
 
 // Something that nobody can see, but that keeps characters from going there.

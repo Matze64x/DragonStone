@@ -36,6 +36,29 @@ std::string make_square_file()
 const TestElement quarter_turn{.name = "NiMatrix3", .attributes = {}, .children = {make_vector("NiPoint3", "0", "0", "1"), make_vector("NiPoint3", "1", "0", "0"), make_vector("NiPoint3", "0", "-1", "0")}, .text = {}};
 } // namespace
 
+TEST_CASE("what only blocks the way can't be seen")
+{
+	const auto make_prototype = [](const std::string& name) { return TestElement{.name = "sceneryitem", .attributes = {{"UUID", name}, {"NIFFile", "Assets\\Scenery\\" + name}}, .children = {{.name = "NXBFiles", .attributes = {}, .children = {{.name = "File", .attributes = {}, .children = {}, .text = {}}}, .text = {}}}, .text = {}}; };
+	const auto make_scenery = [](const std::string& prototype) { return TestElement{.name = "Scenery", .attributes = {{"PrototypeUUID", prototype}, {"UUID", prototype}, {"Scale", "1"}}, .children = {quarter_turn, make_vector("NiPoint3", "5", "6", "7")}, .text = {}}; };
+	const TestElement prototypes{.name = "root", .attributes = {}, .children = {{.name = "scenery", .attributes = {}, .children = {make_prototype("Rock"), make_prototype("P_Gameplay_FloorBlocker"), make_prototype("P_Gameplay_AntiDragonDevice")}, .text = {}}}, .text = {}};
+	const TestElement scenery{.name = "root", .attributes = {}, .children = {{.name = "CRpgStats_V2_SceneryManager", .attributes = {}, .children = {make_scenery("Rock"), make_scenery("P_Gameplay_FloorBlocker"), make_scenery("P_Gameplay_AntiDragonDevice")}, .text = {}}}, .text = {}};
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{"World\\Test\\Main\\StaticMeshes.nif", make_square_file()},
+		{"World\\Test\\Main\\scenery.xml", to_text(make_xml_file(scenery))},
+		{"rpgstats_sceneryprototypes.xml", to_text(make_xml_file(prototypes))},
+		{"Win32\\Scenery\\Scenery\\Rock.item", make_square_file()},
+		{"Win32\\Scenery\\Scenery\\P_Gameplay_FloorBlocker.item", make_square_file()},
+		{"Win32\\Scenery\\Scenery\\P_Gameplay_AntiDragonDevice.item", make_square_file()}
+	}))});
+	model::TextureCache textures(files);
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Test/Main", textures);
+	REQUIRE(level.placements.size() == 4);
+	CHECK((level.placements[1].is_visible && level.placements[1].is_solid));
+	CHECK((!level.placements[2].is_visible && level.placements[2].is_solid));
+	CHECK((!level.placements[3].is_visible && !level.placements[3].is_solid));
+}
+
 TEST_CASE("a level has its scene in meters and scenery at its places")
 {
 	const TestElement prototypes{.name = "root", .attributes = {}, .children = {{.name = "scenery", .attributes = {}, .children = {{.name = "sceneryitem", .attributes = {{"UUID", "Rock"}, {"CullDistance", "50"}, {"NIFFile", "Assets\\Scenery\\Rock"}}, .children = {}, .text = {}}, {.name = "sceneryitem", .attributes = {{"UUID", "Lost"}, {"NIFFile", "Assets\\Scenery\\Lost"}}, .children = {}, .text = {}}}, .text = {}}}, .text = {}};

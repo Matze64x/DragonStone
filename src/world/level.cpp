@@ -299,6 +299,14 @@ private:
 			glm::mat4 transform(read_rotation(*rotation) * parse_float(get_attribute(scenery, "Scale")));
 			transform[3] = glm::vec4(read_vector(*place), 1.0f);
 			Placement placement{.name = std::string(scenery.find_attribute("UUID").value_or("")), .model = *model, .transform = transform, .is_solid = prototype->second.is_solid};
+			// Their pictures are only there for the level's makers. Those against dragons don't stop anybody else.
+			const std::string& file = prototype->second.file;
+			const bool is_against_dragons = file.contains("antidragondevice");
+			if (file.contains("/p_gameplay_") && (is_against_dragons || file.contains("blocker")))
+			{
+				placement.is_visible = false;
+				if (is_against_dragons) placement.is_solid = false;
+			}
 			// its own distance counts more; 0 is none
 			const float own_distance = parse_float(scenery.find_attribute("CullingDistance").value_or("0"));
 			const float distance = own_distance > 0.0f ? own_distance : prototype->second.max_distance;

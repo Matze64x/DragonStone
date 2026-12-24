@@ -99,6 +99,7 @@ void LevelScene::filter(const std::function<bool(const std::string&)>& is_scener
 	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .max_distance = max_distance}); };
 	for (const world::Placement& placement : level.placements)
 	{
+		if (!placement.is_visible) continue;
 		if (placement.name.empty() || is_scenery_visible(formats::to_lower(placement.name))) add_instance(placement.model, placement.transform, placement.max_distance);
 	}
 	item_instances.assign(level.items.size(), std::nullopt);

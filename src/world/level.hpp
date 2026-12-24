@@ -6,12 +6,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "formats/character_catalog.hpp"
 #include "formats/game_files.hpp"
+#include "model/animation.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
 #include "world/characters.hpp"
@@ -71,6 +73,11 @@ struct Level
 	std::vector<Item> items;
 	// the model of each item, if it has one
 	std::vector<std::optional<std::size_t>> item_models;
+	// by model, for those that can move, such as doors and levers
+	std::unordered_map<std::size_t, std::vector<model::Animation>> model_animations;
+
+	// ignores the case; null if the item can't do it
+	const model::Animation* find_animation(std::size_t item, std::string_view animation_name) const;
 	// what couldn't be loaded and is left out, for the log
 	std::vector<std::string> problems;
 };

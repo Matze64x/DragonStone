@@ -46,6 +46,10 @@ public:
 	// Turns the weapon of a building, in radians: to the left, and up. Once per frame as well, as filter() turns it back.
 	void turn_weapon(std::size_t item, float turn, float pitch);
 
+	// These as well: shows an animation of an item after so many seconds, or at its end; and an item that is on its way.
+	void animate_item(std::size_t item, const std::string& name, float seconds);
+	void move_item(std::size_t item, const glm::mat4& transform);
+
 	// Lets fires burn. Once per frame, after collect_instances().
 	void update_particles(glm::vec3 camera_position, float seconds) { particles.update(std::span(instances).first(lasting_count), camera_position, seconds); }
 	std::span<const render::ParticleBatch> get_particles() const { return particles.get_batches(); }

@@ -203,6 +203,14 @@ void Simulation::alert_player(std::size_t player)
 	players.at(player)->state.fight_end_tick = tick_count + ticks;
 }
 
+void Simulation::carry_player(std::size_t index, glm::vec3 way)
+{
+	Player& player = *players.at(index);
+	player.state.position += way;
+	player.state.safe_position += way;
+	player.character->SetPosition(to_jolt(player.state.position));
+}
+
 void Simulation::kill_player(std::size_t index)
 {
 	Player& player = *players.at(index);

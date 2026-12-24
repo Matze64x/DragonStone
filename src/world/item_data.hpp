@@ -92,6 +92,7 @@ struct ItemPrototype
 	std::vector<std::string> slots;
 	bool can_pick_up = false;
 	bool can_be_used = false;
+	bool can_walk_through = false;
 	int gold = 0;
 	int min_level = 0;
 	int max_level = 0;

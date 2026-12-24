@@ -282,7 +282,8 @@ private:
 	void draw_workshop();
 	// what a modifier of an item does, for the player; empty if it does nothing here
 	static std::string describe(const world::ItemPrototype::Modifier& modifier);
-	void turn_weapons();
+	// doors, platforms and the weapons of towers
+	void move_items();
 	void update_effects(float seconds);
 	void open_window(Window next);
 	// what the cheats want, before the next frame

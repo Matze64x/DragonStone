@@ -29,6 +29,10 @@ public:
 
 	// takes away or brings back everything with this name; see SolidPlacement
 	void set_solid(const std::string& name, bool is_solid);
+	// moves everything with this name
+	void move(const std::string& name, glm::vec3 way);
+	// whether somebody whose feet are there stands on something with this name
+	bool is_standing_on(const std::string& name, glm::vec3 feet) const;
 	// how far one can look from there before something is in the way; none if nothing is
 	std::optional<float> cast_ray(glm::vec3 start, glm::vec3 direction, float max_distance) const;
 	// the same for a ball

@@ -130,6 +130,7 @@ void Game::enter(const world::Level& new_level)
 	for (const auto& [name, record] : character_records) names.push_back(name);
 	for (const std::string& name : names) update_character(name);
 	bring_back_characters();
+	restore_item_places();
 	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
 	for (const world::Item& item : new_level.items)
 	{
@@ -181,6 +182,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	if (wanted_skill && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
 	tick_jump_attack(is_watching ? PlayerInput() : input);
 	tick_dragon(is_watching ? PlayerInput() : input);
+	tick_item_moves();
 	simulation->tick();
 	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
 	handle_reports();
@@ -610,12 +612,18 @@ std::optional<Target> Game::find_target(std::size_t player) const
 	{
 		const world::Item& item = level->items[i];
 		// scenery with a name that nobody can do anything with
-		if (!is_item_visible(item) || !(item.can_pick_up || item.type == "Container" || item.type == "Door" || (item.can_be_used && item.belongs_to_story))) continue;
+		if (!is_item_visible(item) || !(item.can_pick_up || item.type == "Container" || item.type == "Door" || item.type == "Ladder" || (item.can_be_used && item.belongs_to_story))) continue;
 		const auto record = item_records.find(item.id);
 		// the origin of some doors is at their top
 		const bool is_empty = record != item_records.end() && item.type == "Container" && record->second.has_treasure && record->second.contents.empty();
 		const bool is_open = record != item_records.end() && record->second.is_open;
-		if (!is_empty && !is_open && (record == item_records.end() || record->second.can_be_used)) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(item.transform[3]), 2.0f);
+		if (is_empty || is_open || (record != item_records.end() && !record->second.can_be_used)) continue;
+		// a platform may have taken it along
+		glm::vec3 place(record != item_records.end() && record->second.position ? *record->second.position : glm::vec3(item.transform[3]));
+		// one can get onto a ladder at both ends
+		if (const auto ladder = ladders.find(i); ladder != ladders.end()) place = position.z > (ladder->second.first.z + ladder->second.second.z) / 2.0f ? ladder->second.second : ladder->second.first;
+		// and some end above the floor or below it
+		consider({.kind = Target::Kind::Item, .index = i}, place, item.type == "Ladder" ? 3.5f : 2.0f);
 	}
 	return nearest;
 }
@@ -633,8 +641,10 @@ bool Game::is_item_visible(const world::Item& item) const
 {
 	if (item.type == world::building_type) return is_building_visible(item.id);
 	const auto record = item_records.find(item.id);
-	// how doors open isn't shown yet, so an open one is gone
-	return record == item_records.end() || (record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !record->second.is_open);
+	if (record == item_records.end()) return true;
+	// those that can't open visibly are gone then
+	const bool is_gone = record->second.is_open && !(level && level->find_animation(std::size_t(&item - level->items.data()), "opening"));
+	return record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !is_gone;
 }
 
 std::vector<Game::QuestEntry> Game::get_quests() const

@@ -8,6 +8,7 @@ add_library(game STATIC
 	fights.cpp
 	game.cpp
 	game.hpp
+	item_motion.cpp
 	items.cpp
 	magic.cpp
 	records.hpp

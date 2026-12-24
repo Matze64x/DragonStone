@@ -310,6 +310,16 @@ public:
 	const std::string& get_notice() const { return notice; }
 	std::optional<Target> find_target(std::size_t player) const;
 	bool is_item_visible(const world::Item& item) const;
+	// an animation that an item plays or has played, and for how long; it stays at its end
+	struct ItemMotion
+	{
+		std::string name;
+		float seconds = 0.0f;
+	};
+	// the number is that in the level
+	std::optional<ItemMotion> find_motion(std::size_t item) const;
+	// Whether anything is on its way. Then get_item_transform() changes all the time.
+	bool has_moving_items() const { return !item_moves.empty(); }
 	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
 	const world::ItemData& get_item_data() const { return item_data; }
 	const world::SkillData& get_skill_data() const { return skill_data; }
@@ -519,6 +529,11 @@ private:
 	};
 	Fade fade;
 	bool has_creature = false;
+	std::vector<ItemMove> item_moves;
+	// of the level, by their number: the lower and the upper end
+	std::unordered_map<std::size_t, std::pair<glm::vec3, glm::vec3>> ladders;
+	std::map<std::string, std::string> item_links;
+	std::map<std::string, std::string> passengers;
 	// when it can come again after its death
 	uint64_t creature_tick = 0;
 	std::optional<std::string> open_container;
@@ -708,6 +723,21 @@ private:
 	void add_creature();
 	void remove_creature();
 	void tick_creature();
+	void play_animation(const std::string& item, const std::string& animation);
+	// Moves an item and everything that is linked to it or stands on it.
+	void move_item(const std::string& item, glm::vec3 way, int depth = 0);
+	void tick_item_moves();
+	// puts everything solid where it was moved to earlier
+	void restore_item_places();
+	void set_door_open(const std::string& item, bool is_open);
+	void climb(const world::Item& ladder);
+	// both ends of a ladder; none if it has no shape
+	std::optional<std::pair<glm::vec3, glm::vec3>> measure_ladder(const world::Item& ladder) const;
+	void call_item_play_animation(Values parameters);
+	void call_item_link(Values parameters);
+	void call_item_link_to_character(Values parameters);
+	void call_platform_move_smoothly(Values parameters);
+	void move_platform(Values parameters, bool is_smooth);
 	void call_open_necromancy(Values parameters);
 	void call_generate_treasure(Values parameters);
 	void call_clear_inventory(Values parameters);

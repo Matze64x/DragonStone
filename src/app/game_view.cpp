@@ -474,7 +474,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
-	turn_weapons();
+	move_items();
 	scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all, get_index(game::Target::Kind::Character));
@@ -486,12 +486,19 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	instances = all;
 }
 
-void GameView::turn_weapons()
+void GameView::move_items()
 {
 	const std::vector<world::Item>& items = scene.get_level().items;
 	const sim::Characters& all = *game->get_simulation()->get_characters();
 	for (std::size_t i = 0; i < items.size(); i++)
 	{
+		const std::optional<std::size_t>& model = scene.get_level().item_models[i];
+		if (!model) continue;
+		if (scene.get_level().model_animations.contains(*model))
+		{
+			if (const std::optional<game::Game::ItemMotion> motion = game->find_motion(i)) scene.animate_item(i, motion->name, motion->seconds);
+		}
+		if (game->has_moving_items()) scene.move_item(i, game->get_item_transform(items[i]));
 		if (items[i].type != world::building_type || !items[i].id.starts_with(world::building_start)) continue;
 		const std::optional<std::size_t> building = all.find_index(items[i].id);
 		if (!building || all.get_source(*building).building->turn_speed <= 0.0f) continue;
@@ -766,6 +773,8 @@ void GameView::draw_target()
 		const world::Item& item = scene.get_level().items[target->index];
 		name = item.title;
 		place = glm::vec3(game->get_item_transform(item)[3]) + glm::vec3(0.0f, 0.0f, item.type == "Door" ? 1.6f : 0.9f);
+		// it begins far below when one stands at the top
+		if (item.type == "Ladder") place.z = std::max(place.z, shown_position.z + 0.9f);
 	}
 	const std::string text = std::format("{}: {}", context.keys.get_name(KeyAction::Interact), name.empty() ? std::string(action) : name);
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;

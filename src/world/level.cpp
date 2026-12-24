@@ -93,7 +93,9 @@ private:
 		if (!is_new) return found->second;
 		try
 		{
-			found->second = add_model(model::load_model(files, catalog, name, textures).model);
+			model::AnimatedModel loaded = model::load_model(files, catalog, name, textures);
+			found->second = add_model(std::move(loaded.model));
+			if (!loaded.animations.empty()) level.model_animations.emplace(*found->second, std::move(loaded.animations));
 		}
 		catch (const std::exception& e)
 		{
@@ -455,6 +457,15 @@ std::vector<std::string> find_levels(const formats::GameFiles& files)
 		if (formats::normalize_path(entry.name).ends_with(ending)) levels.insert(entry.name.substr(0, entry.name.size() - ending.size()));
 	}
 	return {levels.begin(), levels.end()};
+}
+
+const model::Animation* Level::find_animation(std::size_t item, std::string_view animation_name) const
+{
+	const auto animations = item < item_models.size() && item_models[item] ? model_animations.find(*item_models[item]) : model_animations.end();
+	if (animations == model_animations.end()) return nullptr;
+	const std::string wanted = formats::to_lower(animation_name);
+	const auto found = std::ranges::find_if(animations->second, [&](const model::Animation& animation) { return formats::to_lower(animation.get_name()) == wanted; });
+	return found == animations->second.end() ? nullptr : &*found;
 }
 
 Level load_level(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, Episode episode, std::string_view directory, model::TextureCache& textures)

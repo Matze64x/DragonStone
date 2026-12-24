@@ -383,3 +383,33 @@ TEST_CASE("nobody becomes a dragon below a ceiling")
 	CHECK_FALSE(simulation.set_dragon(0, true));
 	CHECK_FALSE(simulation.get_player(0).is_dragon);
 }
+
+TEST_CASE("a platform takes along who stands on it")
+{
+	TestLevel level;
+	level.add_box({4.0f, 4.0f, 0.5f}, {0.0f, 0.0f, 0.0f});
+	level.placements.back().name = "item/platform";
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.6f}, 0.0f);
+	run(simulation, 0.5f);
+	const glm::vec3 start = simulation.get_player(0).position;
+	CHECK(collision.is_standing_on("item/platform", start));
+	CHECK_FALSE(collision.is_standing_on("item/other", start));
+	CHECK_FALSE(collision.is_standing_on("item/platform", {5.0f, 0.0f, 0.0f}));
+	// up and sideways, then down again
+	for (const float direction : {1.0f, -1.0f})
+	{
+		for (int i = 0; i < 2 * sim::ticks_per_second; i++)
+		{
+			const glm::vec3 way = glm::vec3(1.0f, 0.0f, 3.0f) * direction / float(sim::ticks_per_second);
+			REQUIRE(collision.is_standing_on("item/platform", simulation.get_player(0).position));
+			simulation.carry_player(0, way);
+			collision.move("item/platform", way);
+			simulation.tick();
+			REQUIRE(simulation.get_player(0).is_on_ground);
+		}
+		if (direction > 0.0f) CHECK(simulation.get_player(0).position.z == Approx(start.z + 6.0f).margin(0.05));
+	}
+	CHECK(glm::distance(simulation.get_player(0).position, start) < 0.05f);
+}

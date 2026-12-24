@@ -89,6 +89,8 @@ public:
 	const PlayerState& get_player(std::size_t player) const;
 	void turn_player(std::size_t player, float yaw);
 	void move_player(std::size_t player, glm::vec3 position, float yaw);
+	// what they stand on takes them along
+	void carry_player(std::size_t player, glm::vec3 way);
 	void set_weapon(std::size_t player, PlayerWeapon weapon);
 	void kill_player(std::size_t player);
 	// goes where it aims, through everything

@@ -74,6 +74,9 @@ struct ItemRecord
 	// what is in it; the treasure only comes to it when somebody opens it
 	std::vector<rpg::ItemStack> contents;
 	bool has_treasure = false;
+	// the last one that it has played, such as "opening", and since when
+	std::string animation;
+	uint64_t animation_tick = 0;
 };
 
 struct Timer
@@ -137,6 +140,18 @@ struct Registration
 	bool is_inside = false;
 };
 
+// something that is on its way
+struct ItemMove
+{
+	std::string item;
+	glm::vec3 start{0.0f};
+	glm::vec3 end{0.0f};
+	uint64_t tick = 0;
+	float seconds = 0.0f;
+	// whether it begins and ends slowly
+	bool is_smooth = false;
+};
+
 // everything that a saved game has
 struct SaveData
 {
@@ -174,6 +189,11 @@ struct SaveData
 	std::set<std::string> known_formulas;
 	// whether the hero's creature follows the hero
 	bool has_creature = false;
+	std::vector<ItemMove> item_moves;
+	// what goes along with another item, by its name
+	std::map<std::string, std::string> item_links;
+	// the characters that a platform takes along, although they don't stand on it, by its name
+	std::map<std::string, std::string> passengers;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

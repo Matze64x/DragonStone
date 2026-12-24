@@ -221,4 +221,21 @@ void LevelScene::turn_weapon(std::size_t item, float turn, float pitch)
 	}
 	instances[*item_instances[item]].nodes = places;
 }
+
+void LevelScene::animate_item(std::size_t item, const std::string& name, float seconds)
+{
+	const model::Animation* const animation = level.find_animation(item, name);
+	if (!animation || item >= item_instances.size() || !item_instances[item]) return;
+	const model::Model& model = level.models[*level.item_models[item]];
+	std::vector<model::Pose> poses = model.get_poses();
+	animation->apply(animation->is_repeated() ? seconds : std::min(seconds, animation->get_duration() * 0.999f), animation->find_nodes(model), poses);
+	std::vector<glm::mat4>& places = turned_nodes[item];
+	places = model.place_nodes(poses);
+	instances[*item_instances[item]].nodes = places;
+}
+
+void LevelScene::move_item(std::size_t item, const glm::mat4& transform)
+{
+	if (item < item_instances.size() && item_instances[item]) instances[*item_instances[item]].transform = transform;
+}
 } // namespace app

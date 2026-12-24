@@ -175,6 +175,29 @@ void Collision::set_solid(const std::string& name, bool is_solid)
 	}
 }
 
+void Collision::move(const std::string& name, glm::vec3 way)
+{
+	JPH::BodyInterface& bodies = system->GetBodyInterface();
+	const auto [first, last] = named_bodies.equal_range(name);
+	for (auto entry = first; entry != last; ++entry)
+	{
+		const JPH::BodyID body(entry->second);
+		bodies.SetPosition(body, bodies.GetPosition(body) + to_jolt(way), JPH::EActivation::DontActivate);
+	}
+}
+
+bool Collision::is_standing_on(const std::string& name, glm::vec3 feet) const
+{
+	// also while it goes down quickly
+	constexpr float above = 0.5f;
+	constexpr float below = 0.6f;
+	const JPH::RRayCast ray(to_jolt(feet + glm::vec3(0.0f, 0.0f, above)), to_jolt(glm::vec3(0.0f, 0.0f, -above - below)));
+	JPH::RayCastResult hit;
+	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, JPH::SpecifiedObjectLayerFilter(solid_layer))) return false;
+	const auto [first, last] = named_bodies.equal_range(name);
+	return std::any_of(first, last, [&](const auto& entry) { return JPH::BodyID(entry.second) == hit.mBodyID; });
+}
+
 std::optional<float> Collision::cast_ray(glm::vec3 start, glm::vec3 direction, float max_distance) const
 {
 	const JPH::RRayCast ray(to_jolt(start), to_jolt(direction * max_distance));

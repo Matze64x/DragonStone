@@ -51,6 +51,8 @@ struct Item
 	int lock_level = 0;
 	bool can_pick_up = false;
 	bool can_be_used = false;
+	// although it is in the way
+	bool can_walk_through = false;
 	// what is in it, for containers: the names of a treasure and an inventory; may be empty
 	std::string treasure;
 	std::string inventory;

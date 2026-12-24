@@ -140,7 +140,10 @@ void Game::add_story_calls()
 		{"EngineCameraSnapToTriggerNoLoading", &Game::call_camera_shot},
 		{"EngineCameraSnapStop", &Game::call_camera_shot_stop},
 		{"PlatFormMoveToTrigger", &Game::call_platform_move},
-		{"PlatFormMoveSinToTrigger", &Game::call_platform_move},
+		{"PlatFormMoveSinToTrigger", &Game::call_platform_move_smoothly},
+		{"ItemPlayAnimation", &Game::call_item_play_animation},
+		{"ItemLinkToItem", &Game::call_item_link},
+		{"ItemLinkToCharacter", &Game::call_item_link_to_character},
 		{"EngineCutsceneStart", &Game::call_cutscene_start},
 		{"EngineCutsceneStop", &Game::call_cutscene_stop},
 		{"EngineAutosave", &Game::call_autosave},
@@ -696,10 +699,7 @@ void Game::call_item_set_lock(Values parameters)
 
 void Game::call_item_set_open(Values parameters)
 {
-	const std::string name = get_name(parameters, 0);
-	item_records[name].is_open = get_integer(parameters, 1) != 0;
-	visibility_version++;
-	if (collision) collision->set_solid("item/" + name, !item_records[name].is_open);
+	set_door_open(get_name(parameters, 0), get_integer(parameters, 1) != 0);
 }
 
 void Game::call_item_set_can_interact(Values parameters)
@@ -965,16 +965,46 @@ void Game::call_camera_shot_stop(Values)
 
 void Game::call_platform_move(Values parameters)
 {
+	move_platform(parameters, false);
+}
+
+void Game::call_platform_move_smoothly(Values parameters)
+{
+	move_platform(parameters, true);
+}
+
+void Game::move_platform(Values parameters, bool is_smooth)
+{
 	const std::string name = get_name(parameters, 0);
 	const world::Point* const point = find_point(get_name(parameters, 1));
-	const auto item = level ? std::ranges::find_if(level->items, [&](const world::Item& candidate) { return formats::to_lower(candidate.name) == name; }) : std::vector<world::Item>::const_iterator();
+	const auto item = level ? std::ranges::find(level->items, name, &world::Item::id) : std::vector<world::Item>::const_iterator();
 	float seconds = 0.0f;
-	if (point && level && item != level->items.end()) seconds = glm::distance(glm::vec3(get_item_transform(*item)[3]), point->position) / std::max(get_number(parameters, 2), 0.1f);
-	// what happens in between isn't shown yet
-	if (point) item_records[name].position = point->position;
-	visibility_version++;
+	std::erase_if(item_moves, [&](const ItemMove& move) { return move.item == name; });
+	if (point && level && item != level->items.end())
+	{
+		const glm::vec3 start(get_item_transform(*item)[3]);
+		seconds = glm::distance(start, point->position) / std::max(get_number(parameters, 2), 0.1f);
+		item_moves.push_back({.item = name, .start = start, .end = point->position, .tick = tick_count, .seconds = seconds, .is_smooth = is_smooth});
+	}
+	else if (point) item_records[name].position = point->position;
 	const std::string& text = get_text(parameters, 3);
 	if (!text.empty()) later_events.push_back({.tick = tick_count + uint64_t(seconds * float(sim::ticks_per_second)) + 1, .name = "ItemTextEvent", .parameters = {"ITEM_" + name, text}});
+}
+
+void Game::call_item_play_animation(Values parameters)
+{
+	play_animation(get_name(parameters, 0), get_text(parameters, 1));
+}
+
+void Game::call_item_link(Values parameters)
+{
+	// the first one takes the second one along
+	item_links[get_name(parameters, 1)] = get_name(parameters, 0);
+}
+
+void Game::call_item_link_to_character(Values parameters)
+{
+	passengers[get_name(parameters, 0)] = get_name(parameters, 1);
 }
 
 void Game::call_cutscene_start(Values)

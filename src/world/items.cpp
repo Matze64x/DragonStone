@@ -57,6 +57,7 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 		item.lock_level = int(parse_float(source.find_attribute("LockpickLevel").value_or("0")));
 		item.can_pick_up = prototype->second.can_pick_up;
 		item.can_be_used = prototype->second.can_be_used;
+		item.can_walk_through = prototype->second.can_walk_through;
 		// its own ones count more than those of its kind
 		item.treasure = formats::to_lower(source.find_attribute("TreasurePrototype").value_or(""));
 		if (item.treasure.empty()) item.treasure = prototype->second.treasure;

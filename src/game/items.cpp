@@ -121,6 +121,7 @@ void Game::use_item(const world::Item& item)
 	}
 	if (const auto shrine = std::ranges::find(map_data.shrines, item.id, &world::Shrine::item); shrine != map_data.shrines.end()) return use_shrine(*shrine, glm::vec3(get_item_transform(item)[3]));
 	if (item.type == "Door") return use_door(item);
+	if (item.type == "Ladder") return climb(item);
 	if (item.type == "Container") return open(item);
 	if (!item.can_pick_up) return;
 	if (item.belongs_to_story) return give_item(item.id, player_name);
@@ -135,9 +136,7 @@ void Game::use_door(const world::Item& door)
 	{
 		// it stays open
 		add_item_sound(door.prototype, "opening", door.id);
-		item_records[door.id].is_open = true;
-		visibility_version++;
-		if (collision) collision->set_solid("item/" + door.id, false);
+		set_door_open(door.id, true);
 		return;
 	}
 	const world::Point* const point = find_point(door.destination);
@@ -190,6 +189,7 @@ void Game::open(const world::Item& container)
 	}
 	if (record.contents.empty()) return show_notice("It is empty.");
 	open_container = container.id;
+	if (level->find_animation(std::size_t(&container - level->items.data()), "opening") && record.animation != "opening") play_animation(container.id, "opening");
 	add_item_sound(container.prototype, "Open", container.id);
 	open_container_position = glm::vec3(container.transform[3]);
 }

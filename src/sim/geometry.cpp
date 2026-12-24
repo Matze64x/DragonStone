@@ -1,5 +1,6 @@
 #include "sim/geometry.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -24,6 +25,19 @@ std::string find_texture(const model::Material& material)
 	std::string name = formats::to_lower(texture->name);
 	name.erase(0, name.find_last_of("/\\") + 1);
 	return name.substr(0, name.rfind('.'));
+}
+
+// large things that nobody can carry away
+bool is_fixture(const world::Item& item, const model::Model& model)
+{
+	constexpr float min_width = 0.5f;
+	constexpr float min_height = 0.4f;
+	if (item.can_pick_up || item.can_walk_through || item.type == "Ladder") return false;
+	// light and smoke
+	if (std::ranges::any_of(model.meshes, [](const model::Mesh& mesh) { return mesh.material.blend != model::Material::Blend::None; })) return false;
+	const model::Bounds bounds = model::find_bounds(model, model.place_nodes(model.get_poses()));
+	const glm::vec3 size = bounds.max - bounds.min;
+	return item.type == "PressurePlate" || (std::min(size.x, size.y) > min_width && size.z > min_height);
 }
 } // namespace
 
@@ -64,8 +78,10 @@ Geometry build_geometry(const world::Level& level)
 	for (std::size_t i = 0; i < level.items.size(); i++)
 	{
 		// the small ones lie around, and nobody should stumble over them
-		const bool is_door = level.items[i].type == "Door";
-		if (level.item_models[i] && (is_door || level.items[i].type == "Container" || level.items[i].type == world::building_type)) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + level.items[i].id);
+		const world::Item& item = level.items[i];
+		// ways don't lead over what may move away
+		const bool can_move = item.type == "Door" || item.type == "Platform";
+		if (level.item_models[i] && (can_move || item.type == "Container" || item.type == world::building_type || is_fixture(item, level.models[*level.item_models[i]]))) add_placement(*level.item_models[i], item.transform, can_move, "item/" + item.id);
 	}
 	const auto add_invisible = [&](const world::Barrier& barrier, bool is_water)
 	{

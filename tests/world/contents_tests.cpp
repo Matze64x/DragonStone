@@ -9,6 +9,7 @@
 #include "world/dialogs.hpp"
 #include "world/episode.hpp"
 #include "world/factions.hpp"
+#include "world/item_data.hpp"
 #include "world/items.hpp"
 #include "world/quests.hpp"
 #include "world/skills.hpp"
@@ -342,4 +343,13 @@ TEST_CASE("a level has its own sounds")
 	REQUIRE(sounds.music.size() == 1);
 	CHECK(sounds.music[0].name == "musicarea_camp");
 	CHECK(sounds.music[0].area.contains({3.0f, 1.0f, 0.0f}));
+}
+
+TEST_CASE("a book has pages")
+{
+	const TestElement book = make_element("root", {}, {make_element("std_vector", {}, {make_element("Page", {}, {make_text("Text", "One.\\n\\nTwo.")}), make_element("Page", {}, {make_text("Text", "")}), make_element("Page", {}, {make_text("Text", "Three.")})})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{"Books\\English\\Win32\\Counting.xml", to_file(book)}}))});
+	CHECK(world::load_book(files, "counting") == std::vector<std::string>{"One.\n\nTwo.", "Three."});
+	CHECK(world::load_book(files, "Reading").empty());
 }

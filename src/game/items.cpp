@@ -149,6 +149,13 @@ void Game::run_command(const PlayerInput::Command& command)
 			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 			const world::ItemPrototype* const prototype = command.number < bag.size() ? item_data.find(bag[command.number].prototype) : nullptr;
 			if (prototype && rpg::can_consume(*prototype)) consume(command.number);
+			else if (prototype && !prototype->book.empty())
+			{
+				// whoever plays sees what is in it, but the story may want to know
+				const std::string name = bag[command.number].prototype;
+				add_item_sound(name, "ActionOnItemInInventory");
+				raise("CharacterItemPrototypeUsed", {std::string(player_object), "ITEMPROTOTYPE_" + name});
+			}
 			else
 			{
 				const std::string worn = prototype ? bag[command.number].prototype : std::string();

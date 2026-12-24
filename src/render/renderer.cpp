@@ -1,6 +1,7 @@
 #include "render/renderer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <fstream>
 #include <stdexcept>
@@ -123,6 +124,9 @@ ImFont* Renderer::add_font(std::vector<std::byte> file, float size)
 	font_files.push_back(std::move(file));
 	ImFontConfig config;
 	config.FontDataOwnedByAtlas = false;
+	// Latin letters, and dashes, quotation marks and dots of printed texts
+	static constexpr std::array<ImWchar, 5> ranges{0x0020, 0x00ff, 0x2010, 0x2026, 0};
+	config.GlyphRanges = ranges.data();
 	return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(font_files.back().data(), int(font_files.back().size()), size, &config);
 }
 

@@ -270,6 +270,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (shows_skills) shows_skills = false;
+		else if (book) book.reset();
 		else if (shows_inventory) shows_inventory = false;
 		else if (shows_quests) shows_quests = false;
 		else return open_menu(MenuScreen::Page::Pause);
@@ -288,6 +289,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		if (!is_open && is_free) context.sounds.post("openMenu");
 	}
 	if (!is_free) shows_inventory = shows_skills = shows_quests = false;
+	if (!shows_inventory) book.reset();
 	if (event_handler.was_key_pressed(vkte::Key::R) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::Tab)) walks = !walks;
 	if (captures_mouse())
@@ -478,6 +480,7 @@ void GameView::draw_overlay()
 	draw_dialog();
 	draw_message();
 	if (shows_skills) return draw_skills();
+	if (shows_inventory && book) return draw_book();
 	if (shows_inventory) return draw_inventory();
 	if (shows_quests) return draw_quests();
 	draw_fight();

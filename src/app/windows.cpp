@@ -9,6 +9,7 @@
 
 #include "app/game_view.hpp"
 #include "app/stage.hpp"
+#include "formats/text.hpp"
 #include "rpg/equipment.hpp"
 
 namespace app
@@ -354,11 +355,99 @@ void GameView::draw_inventory()
 	{
 		input.command = {.kind = Kind::Wear, .number = uint32_t(*selection.clicked), .slot = {}};
 		context.sounds.post("slotPressed");
+		open_book(bag[*selection.clicked]);
 	}
 	// the red one is a part of the frame
 	if (is_mouse_in(stage.at(1536.0f, 60.0f), stage.at(1576.0f, 100.0f)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) shows_inventory = false;
 	note_hover(std::move(hovered));
 	if (described) draw_item_description(*described, {});
+}
+
+void GameView::open_book(const rpg::ItemStack& stack)
+{
+	const world::ItemPrototype* const prototype = game->get_item_data().find(stack.prototype);
+	if (!prototype || prototype->book.empty()) return;
+	Book next{.title = prototype->title, .pages = world::load_book(files, prototype->book), .is_scroll = formats::to_lower(prototype->model_file).contains("scroll")};
+	if (!next.pages.empty()) book = std::move(next);
+}
+
+void GameView::draw_book()
+{
+	constexpr ImU32 ink_color = IM_COL32(48, 30, 16, 255);
+	constexpr ImU32 title_ink_color = IM_COL32(110, 40, 15, 255);
+	// The places for the text: both sides of the book, or the whole letter.
+	struct Side
+	{
+		ImVec2 start;
+		ImVec2 size;
+	};
+	const std::vector<Side> places = book->is_scroll ? std::vector<Side>{{{512.0f, 170.0f}, {552.0f, 760.0f}}} : std::vector<Side>{{{326.0f, 225.0f}, {425.0f, 700.0f}}, {{862.0f, 225.0f}, {425.0f, 700.0f}}};
+	const GameUi& ui = context.ui;
+	const Stage stage(ImGui::GetIO().DisplaySize);
+	const float scale = stage.scale;
+	ImDrawList& list = *ImGui::GetBackgroundDrawList();
+	list.AddRectFilled(ImVec2(0.0f, 0.0f), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, 130));
+	if (book->is_scroll) GameUi::draw(list, ui.find("scroll_I3"), stage.at(420.0f, 80.0f), scale);
+	else GameUi::draw(list, ui.find("book_IE"), stage.at(0.0f, 0.0f), scale);
+
+	// The lines are broken anew in every frame, as that depends on the size of the window. Each page of the book begins on a new side.
+	const float size = 28.0f * scale;
+	const float title_size = 36.0f * scale;
+	const float width = places.front().size.x * scale;
+	const float height = places.front().size.y * scale;
+	const float title_height = ui.title->CalcTextSizeA(title_size, 100000.0f, width, book->title.c_str()).y + 18.0f * scale;
+	std::vector<std::string> sides;
+	for (const std::string& page : book->pages)
+	{
+		float left = 0.0f;
+		const char* position = page.data();
+		const char* const end = page.data() + page.size();
+		while (position < end)
+		{
+			if (left < size)
+			{
+				left = height - (sides.empty() ? title_height : 0.0f);
+				sides.emplace_back();
+			}
+			const char* const text_end = std::find(position, end, '\n');
+			const char* line_end = position == text_end ? text_end : ui.text->CalcWordWrapPositionA(size / ui.text->FontSize, position, text_end, width);
+			if (line_end == position && position < text_end) line_end = position + 1;
+			sides.back().append(position, line_end).push_back('\n');
+			left -= size;
+			position = line_end;
+			// the space or the end of the line, at which it was broken
+			if (position < end && (*position == '\n' || *position == ' ')) position++;
+		}
+	}
+	const std::size_t count = places.size();
+	const std::size_t last = sides.empty() ? 0 : (sides.size() - 1) / count * count;
+	const auto draw_arrow = [&](const char* name, float x, bool is_possible)
+	{
+		const GameUi::Picture& picture = ui.find(name);
+		const ImVec2 start = stage.at(x, 583.0f);
+		if (!is_possible) return false;
+		const bool is_hovered = is_mouse_in(start, ImVec2(start.x + picture.width * scale, start.y + picture.height * scale));
+		GameUi::draw(list, picture, start, scale, is_hovered ? IM_COL32_WHITE : IM_COL32(190, 190, 190, 255));
+		return is_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+	};
+	const std::size_t old_side = std::min(book->side, last);
+	book->side = old_side;
+	if (draw_arrow("book_I25", book->is_scroll ? 380.0f : 140.0f, book->side > 0) || (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) && book->side > 0)) book->side -= count;
+	else if (draw_arrow("book_I29", book->is_scroll ? 1172.0f : 1412.0f, book->side < last) || (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && book->side < last)) book->side += count;
+	for (std::size_t i = 0; i < count && old_side + i < sides.size(); i++)
+	{
+		ImVec2 place = stage.at(places[i].start.x, places[i].start.y);
+		if (old_side + i == 0)
+		{
+			ImVec2 title_place = place;
+			draw_wrapped(list, *ui.title, title_size, title_place, width, title_ink_color, book->title);
+			place.y += title_height;
+		}
+		list.AddText(ui.text, size, place, ink_color, sides[old_side + i].c_str());
+		if (sides.size() > 1) draw_line(list, *ui.text, 24.0f * scale, stage.at(places[i].start.x + places[i].size.x / 2.0f, places[i].start.y + places[i].size.y + 22.0f), title_ink_color, std::to_string(old_side + i + 1), Alignment::Middle);
+	}
+	const ImVec2 corner = book->is_scroll ? ImVec2(1140.0f, 120.0f) : ImVec2(1448.0f, 168.0f);
+	if (draw_close_button(list, stage.at(corner.x, corner.y), 16.0f * scale)) book.reset();
 }
 
 bool GameView::place_inventory_camera()

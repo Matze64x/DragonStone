@@ -53,6 +53,8 @@ struct ItemPrototype
 	int melee_armor = 0;
 	int ranged_armor = 0;
 	int magic_armor = 0;
+	// what one can read in it, see load_book(); may be empty
+	std::string book;
 	// only of what is used up that way
 	std::vector<ItemEffect> effects;
 	// what is in it: the names of a treasure and an inventory; may be empty
@@ -118,4 +120,6 @@ struct ItemData
 
 std::unordered_map<std::string, ItemPrototype> load_item_prototypes(const formats::GameFiles& files, Episode episode);
 ItemData load_item_data(const formats::GameFiles& files, Episode episode);
+// The texts of its pages; empty if there is no such book.
+std::vector<std::string> load_book(const formats::GameFiles& files, std::string_view name);
 } // namespace world

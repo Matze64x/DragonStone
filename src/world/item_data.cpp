@@ -109,6 +109,7 @@ ItemPrototype read_prototype(const formats::XmlElement& source)
 {
 	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .icon = {}, .sound_tag = get_text(source, "SoundTag"), .slots = {}};
 	prototype.can_pick_up = get_integer(source, "CanPickUp") != 0;
+	prototype.book = get_text(source, "BookContentUUID");
 	prototype.can_be_used = get_integer(source, "CanInteract") != 0;
 	prototype.gold = get_integer(source, "GoldValue");
 	prototype.min_level = get_integer(source, "MinLevel");
@@ -226,5 +227,29 @@ ItemData load_item_data(const formats::GameFiles& files, Episode episode)
 	}
 	if (const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_questprototypes")) read_rewards(document->get_root(), data);
 	return data;
+}
+
+std::vector<std::string> load_book(const formats::GameFiles& files, std::string_view name)
+{
+	std::vector<std::string> pages;
+	const std::optional<formats::XmlDocument> document = read_xml(files, std::format("Books/English/Win32/{}.xml", name));
+	const std::optional<formats::XmlElement> list = document ? document->get_root().find_child("std_vector") : std::nullopt;
+	if (!list) return pages;
+	for (const formats::XmlElement page : list->get_children())
+	{
+		const std::optional<formats::XmlElement> source = page.find_child("Text");
+		if (!source) continue;
+		// the ends of lines are written with two characters
+		std::string text;
+		const std::string_view raw = source->get_text();
+		for (std::size_t i = 0; i < raw.size(); i++)
+		{
+			const bool is_line_end = raw[i] == '\\' && i + 1 < raw.size() && raw[i + 1] == 'n';
+			text += is_line_end ? '\n' : raw[i];
+			if (is_line_end) i++;
+		}
+		if (!text.empty()) pages.push_back(std::move(text));
+	}
+	return pages;
 }
 } // namespace world

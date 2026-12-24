@@ -116,6 +116,17 @@ private:
 	ItemList bag_view;
 	ItemList container_view;
 	ItemList trader_view;
+	struct Book
+	{
+		std::string title;
+		std::vector<std::string> pages;
+		// a letter on a single sheet
+		bool is_scroll = false;
+		// the first side that is shown
+		std::size_t side = 0;
+	};
+	// that is read now; only with the inventory
+	std::optional<Book> book;
 	std::string last_hovered;
 	std::string selected_quest;
 	std::size_t first_quest = 0;
@@ -171,6 +182,8 @@ private:
 	void draw_container();
 	void draw_trade();
 	void draw_hero_bars();
+	void open_book(const rpg::ItemStack& stack);
+	void draw_book();
 	struct Grid
 	{
 		// on the screen

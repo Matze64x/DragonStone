@@ -52,7 +52,7 @@ Fighter make_fighter(const world::CombatValues& values)
 Fighter make_fighter(const Hero& hero, const world::ItemData& data, const world::SkillData& skills)
 {
 	const Range damage = get_damage(hero, data);
-	Fighter fighter{.level = hero.level, .max_health = float(get_max_health(hero)), .melee_damage = damage, .ranged_damage = damage, .magic_damage = get_magic_damage(hero, data), .armor = get_armor(hero, data), .critical_chance = hero_critical_chance};
+	Fighter fighter{.level = hero.level, .max_health = float(get_max_health(hero)), .melee_damage = damage, .ranged_damage = damage, .magic_damage = get_magic_damage(hero, data), .armor = get_armor(hero, data), .critical_chance = hero_critical_chance + hero.bonuses.get_points("critchance")};
 	const auto get = [&](const char* name, std::size_t parameter)
 	{
 		const world::Skill::Level* const level = find_skill_level(hero, skills, name);

@@ -68,11 +68,39 @@ std::optional<std::size_t> find_item(const Hero& hero, const world::ItemData& da
 }
 } // namespace
 
-void set_dragon(Hero& hero, std::optional<world::DragonStats> stats)
+float Bonuses::get_points(const std::string& type) const
+{
+	const auto found = points.find(type);
+	return found == points.end() ? 0.0f : found->second;
+}
+
+float Bonuses::apply(const std::string& type, float value) const
+{
+	const auto percent = percents.find(type);
+	return value * (1.0f + (percent == percents.end() ? 0.0f : percent->second / 100.0f)) + get_points(type);
+}
+
+void update_bonuses(Hero& hero, const world::ItemData& data)
+{
+	Bonuses bonuses;
+	for (const auto& [slot, stack] : hero.inventory.get_worn())
+	{
+		const world::ItemPrototype* const prototype = data.find(stack.prototype);
+		if (!prototype || is_dragon_slot(slot) != hero.dragon.has_value()) continue;
+		for (const world::ItemPrototype::Modifier& modifier : prototype->modifiers) (modifier.is_percent ? bonuses.percents : bonuses.points)[modifier.type] += modifier.value;
+		for (const world::ItemPrototype::SkillBoost& boost : prototype->skill_boosts) bonuses.skills[boost.skill] += boost.levels;
+	}
+	hero.bonuses = std::move(bonuses);
+	hero.health = std::min(hero.health, float(get_max_health(hero)));
+	hero.mana = std::min(hero.mana, float(get_max_mana(hero)));
+}
+
+void set_dragon(Hero& hero, std::optional<world::DragonStats> stats, const world::ItemData& data)
 {
 	const float health_part = hero.health / float(get_max_health(hero));
 	const float mana_part = hero.mana / float(get_max_mana(hero));
 	hero.dragon = std::move(stats);
+	update_bonuses(hero, data);
 	hero.health = float(get_max_health(hero)) * health_part;
 	hero.mana = float(get_max_mana(hero)) * mana_part;
 }
@@ -80,6 +108,7 @@ void set_dragon(Hero& hero, std::optional<world::DragonStats> stats)
 Stats get_stats(const Hero& hero)
 {
 	Stats stats = hero.stats;
+	for (const auto& [type, stat] : {std::pair("vitality", &stats.vitality), std::pair("strength", &stats.strength), std::pair("dexterity", &stats.dexterity), std::pair("intelligence", &stats.intelligence), std::pair("stamina", &stats.spirit)}) *stat = int(std::lround(hero.bonuses.apply(type, float(*stat))));
 	for (const ActiveEffect& effect : hero.effects)
 	{
 		if (effect.type == "strength") stats.strength += int(effect.value);
@@ -138,12 +167,14 @@ std::optional<std::size_t> find_mana_item(const Hero& hero, const world::ItemDat
 
 int get_max_health(const Hero& hero)
 {
-	return base_health + health_per_level * hero.level + health_per_vitality * (hero.dragon ? hero.dragon->vitality : hero.stats.vitality);
+	const int health = base_health + health_per_level * hero.level + health_per_vitality * (hero.dragon ? hero.dragon->vitality : get_stats(hero).vitality);
+	return std::max(int(std::lround(float(health) * (1.0f + hero.bonuses.get_points("hppercentilemods") / 100.0f) + hero.bonuses.get_points("hpflatmods"))), 1);
 }
 
 int get_max_mana(const Hero& hero)
 {
-	return base_mana + mana_per_level * hero.level + mana_per_spirit * (hero.dragon ? hero.dragon->spirit : hero.stats.spirit);
+	const int mana = base_mana + mana_per_level * hero.level + mana_per_spirit * (hero.dragon ? hero.dragon->spirit : get_stats(hero).spirit);
+	return std::max(int(std::lround(float(mana) * (1.0f + hero.bonuses.get_points("endpercentilemods") / 100.0f) + hero.bonuses.get_points("endflatmods"))), 1);
 }
 
 Range get_damage(const Hero& hero, const world::ItemData& data)
@@ -162,6 +193,8 @@ Range get_damage(const Hero& hero, const world::ItemData& data)
 		damage.min += prototype->min_damage;
 		damage.max += prototype->max_damage;
 	}
+	const int more = int(hero.bonuses.get_points(is_bow ? "rangeddamageflatmods" : "meleedamageflatmods"));
+	damage = {.min = damage.min + more, .max = damage.max + more};
 	return add_bonus(damage, is_bow ? get_stats(hero).dexterity : get_stats(hero).strength);
 }
 
@@ -175,12 +208,14 @@ Range get_magic_damage(const Hero& hero, const world::ItemData& data)
 		damage.min += prototype->min_magic_damage;
 		damage.max += prototype->max_magic_damage;
 	}
+	const int more = int(hero.bonuses.get_points("magicdamageflatmods"));
+	damage = {.min = damage.min + more, .max = damage.max + more};
 	return add_bonus(damage, get_stats(hero).intelligence);
 }
 
 Armor get_armor(const Hero& hero, const world::ItemData& data)
 {
-	Armor armor;
+	Armor armor{.melee = int(hero.bonuses.get_points("meleeresistanceflatmods")), .ranged = int(hero.bonuses.get_points("rangedresistanceflatmods")), .magic = int(hero.bonuses.get_points("magicresistanceflatmods"))};
 	for (const auto& [slot, stack] : hero.inventory.get_worn())
 	{
 		const world::ItemPrototype* const prototype = data.find(stack.prototype);

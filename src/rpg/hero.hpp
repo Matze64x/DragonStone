@@ -40,6 +40,20 @@ struct ActiveEffect
 	std::string source;
 };
 
+// what everything that one wears adds; see world::ItemPrototype
+struct Bonuses
+{
+	std::map<std::string, float> points;
+	std::map<std::string, float> percents;
+	// levels of skills
+	std::map<std::string, int> skills;
+
+	bool operator==(const Bonuses&) const = default;
+	// the value with what is added to it
+	float apply(const std::string& type, float value) const;
+	float get_points(const std::string& type) const;
+};
+
 // A player's character.
 struct Hero
 {
@@ -63,6 +77,8 @@ struct Hero
 	std::vector<ActiveEffect> effects;
 	// only while the hero is a dragon; not saved either
 	std::optional<world::DragonStats> dragon;
+	// kept up to date by update_bonuses()
+	Bonuses bonuses;
 };
 
 struct Range
@@ -79,7 +95,9 @@ struct Armor
 };
 
 // Turns a hero into a dragon or back, or fits a dragon to the level. The same part of the health and mana stays.
-void set_dragon(Hero& hero, std::optional<world::DragonStats> stats);
+void set_dragon(Hero& hero, std::optional<world::DragonStats> stats, const world::ItemData& data);
+// after something has been put on or off; a dragon only has those of its armor
+void update_bonuses(Hero& hero, const world::ItemData& data);
 // with what works at the moment
 Stats get_stats(const Hero& hero);
 int get_max_health(const Hero& hero);

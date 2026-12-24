@@ -680,6 +680,13 @@ private:
 	static std::string find_file(const formats::GameFiles& files, const std::string& prototype, const std::string& mesh)
 	{
 		const std::string_view prefix = prototype.ends_with("Female") ? "F_" : "M_";
+		// those for dragons have it in the middle
+		constexpr std::string_view dragon_start = "DragonArmor_";
+		if (mesh.starts_with(dragon_start))
+		{
+			const std::string path = formats::to_lower(std::format("win32/characters/{}/meshes/{}{}{}.nif", prototype, dragon_start, prefix, mesh.substr(dragon_start.size())));
+			if (files.find(path)) return path;
+		}
 		for (const std::string& path : {std::format("win32/characters/{}/meshes/{}{}.nif", formats::to_lower(prototype), prefix, mesh), std::format("win32/characters/{}/meshes/{}.nif", formats::to_lower(prototype), mesh), std::format("win32/characters/attachables/{}.nif", mesh)})
 		{
 			if (!mesh.empty() && files.find(path)) return formats::to_lower(path);

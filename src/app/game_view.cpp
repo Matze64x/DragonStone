@@ -258,7 +258,7 @@ void GameView::dress_player()
 	const std::string weapon = game->get_weapon_name(own_player);
 	weapon_ending = "_" + weapon;
 	const bool is_dragon = game->is_dragon();
-	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(dragon_file, {dragon_animations}) : library.load(character_file, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
+	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(dragon_file, {dragon_animations}, game->get_outfit(own_player, false)) : library.load(character_file, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
 	const auto [renderer_model, is_new] = player_models.try_emplace(source.get());
 	if (is_new) renderer_model->second = renderer.add_model(source->model);
 	player_view.emplace(source, renderer_model->second);
@@ -328,6 +328,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	{
 		if (!keys.was_pressed(key) || !is_free) continue;
 		if (wanted == Window::Skills) shows_dragon_skills = game->is_dragon();
+		if (wanted == Window::Inventory) shows_dragon_items = game->is_dragon();
 		open_window(window == wanted ? Window::None : wanted);
 	}
 	if (!is_free) window = Window::None;

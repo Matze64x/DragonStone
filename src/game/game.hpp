@@ -433,6 +433,8 @@ private:
 	bool arrives_as_dragon = false;
 	// of its shield, in mana per second
 	float shield_cost = 0.0f;
+	// it spits fire
+	bool is_breathing = false;
 	std::unique_ptr<DialogPlayer> dialog;
 	std::vector<std::unique_ptr<DialogPlayer>> remarks;
 	// speakers of the dialog that are held
@@ -536,6 +538,7 @@ private:
 	bool knows_dragon_skill() const;
 	void use_dragon_skill(const std::string& name, glm::vec3 aim);
 	void end_dragon_shield();
+	void set_breathing(bool breathes);
 	// what is left of the damage of a blow for the hero
 	float absorb_damage(float damage);
 	float get_dragon_damage(float damage) const;

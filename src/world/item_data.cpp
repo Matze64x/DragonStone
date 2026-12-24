@@ -129,6 +129,19 @@ ItemPrototype read_prototype(const formats::XmlElement& source)
 	{
 		for (const formats::XmlElement slot : slots->get_children()) prototype.slots.push_back(get_text(slot, "PreferredSlot"));
 	}
+	if (const std::optional<formats::XmlElement> transformers = source.find_child("transformers"))
+	{
+		for (const formats::XmlElement transformer : transformers->get_children())
+		{
+			const std::optional<formats::XmlElement> modifiers = transformer.find_child("modifiers");
+			if (!modifiers) continue;
+			for (const formats::XmlElement modifier : modifiers->get_children()) prototype.modifiers.push_back({.type = get_key(modifier, "Type"), .value = float(get_integer(modifier, "Value")), .is_percent = get_integer(modifier, "Percentile") != 0});
+		}
+	}
+	if (const std::optional<formats::XmlElement> skills = source.find_child("SkillList"))
+	{
+		for (const formats::XmlElement skill : skills->get_children()) prototype.skill_boosts.push_back({.skill = get_key(skill, "Name"), .levels = get_integer(skill, "Level")});
+	}
 	return prototype;
 }
 

@@ -315,6 +315,7 @@ TEST_CASE("a dragon has skills, points and health of its own")
 	data.skills["dragon burst"] = {.name = "Dragon Burst", .levels = {{.cost = 20, .cooldown = 5.0f, .required_level = 1}, {.cost = 30, .cooldown = 5.0f, .required_level = 1}}, .place = world::Skill::Place{.column = 0, .row = 11}};
 	rpg::Hero hero;
 	hero.level = 2;
+	data.skills["fireball"] = {.name = "Fireball", .levels = {{.cost = 20}}, .place = {}};
 	hero.slots[0] = "fireball";
 	hero.health = float(rpg::get_max_health(hero)) / 2.0f;
 	CHECK(rpg::get_dragon_points(hero, data) == 2);
@@ -322,15 +323,44 @@ TEST_CASE("a dragon has skills, points and health of its own")
 	CHECK(rpg::learn(hero, data, "Dragon Burst"));
 	CHECK(rpg::get_dragon_points(hero, data) == 0);
 	CHECK(hero.skill_points == 0);
+	rpg::set_skill_level(hero, data, "fireball", 1);
 	CHECK(rpg::get_slots(hero) == hero.slots);
 	const float health = hero.health;
 	const int max_health = rpg::get_max_health(hero);
-	rpg::set_dragon(hero, world::DragonStats{.level = 2, .vitality = 50, .spirit = 50});
+	rpg::set_dragon(hero, world::DragonStats{.level = 2, .vitality = 50, .spirit = 50}, world::ItemData{});
 	CHECK(rpg::get_max_health(hero) > max_health);
 	CHECK(std::abs(hero.health - float(rpg::get_max_health(hero)) / 2.0f) < 0.01f);
 	CHECK_FALSE(std::ranges::contains(rpg::get_slots(hero), std::string("fireball")));
 	CHECK(std::ranges::contains(rpg::get_slots(hero), std::string("dragon burst")));
-	rpg::set_dragon(hero, std::nullopt);
+	rpg::set_dragon(hero, std::nullopt, world::ItemData{});
 	CHECK(std::abs(hero.health - health) < 0.01f);
 	CHECK(rpg::get_slots(hero)[0] == "fireball");
+}
+
+TEST_CASE("what one wears raises values and skills")
+{
+	world::ItemData data;
+	data.prototypes["ring"] = {.name = "Ring", .type = "Equipment", .slots = {"RingL"}, .modifiers = {{.type = "strength", .value = 10.0f}, {.type = "hpflatmods", .value = 50.0f}, {.type = "vitality", .value = 100.0f, .is_percent = true}}, .skill_boosts = {{.skill = "fireball", .levels = 2}}};
+	data.prototypes["tail"] = {.name = "Tail", .type = "DragonArmor", .slots = {"tail"}, .modifiers = {{.type = "hppercentilemods", .value = 40.0f}}};
+	data.prototypes["torso"] = {.name = "Torso", .type = "DragonArmor", .slots = {"torso"}};
+	world::SkillData skills;
+	skills.skills["fireball"] = {.name = "Fireball", .levels = {{.cost = 1}, {.cost = 2}}, .place = {}};
+	rpg::Hero hero;
+	hero.stats.vitality = 4;
+	const int health = rpg::get_max_health(hero);
+	for (const char* const name : {"ring", "tail", "torso"}) hero.inventory.add({.prototype = name, .name = {}, .amount = 1}, data);
+	while (!hero.inventory.get_bag().empty()) CHECK(hero.inventory.wear(0, data));
+	CHECK(hero.inventory.get_worn().contains("dragon torso"));
+	rpg::update_bonuses(hero, data);
+	CHECK(rpg::get_stats(hero).strength == 11);
+	CHECK(rpg::get_max_health(hero) == health + 4 * 7 + 50);
+	CHECK(rpg::get_skill_level(hero, "Fireball") == 2);
+	CHECK(rpg::get_learned_level(hero, "Fireball") == 0);
+	CHECK(rpg::find_skill_level(hero, skills, "Fireball")->cost == 2);
+	rpg::set_dragon(hero, world::DragonStats{.vitality = 50}, data);
+	CHECK(rpg::get_skill_level(hero, "Fireball") == 0);
+	const int dragon_health = rpg::get_max_health(hero);
+	hero.inventory.take_off("dragon tail", data);
+	rpg::update_bonuses(hero, data);
+	CHECK(rpg::get_max_health(hero) < dragon_health);
 }

@@ -47,7 +47,8 @@ void Game::add_item_sound(const std::string& prototype, std::string_view what, c
 
 model::Outfit Game::get_outfit(std::size_t player, bool holds_weapons) const
 {
-	return rpg::get_worn_meshes(heroes.at(player).inventory, item_data, holds_weapons);
+	const rpg::Inventory& inventory = heroes.at(player).inventory;
+	return is_dragon() ? rpg::get_dragon_meshes(inventory, item_data) : rpg::get_worn_meshes(inventory, item_data, holds_weapons);
 }
 
 std::string Game::get_title(const rpg::ItemStack& stack) const

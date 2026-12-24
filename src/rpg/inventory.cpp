@@ -87,6 +87,7 @@ bool Inventory::wear(std::size_t index, const world::ItemData& data)
 	if (std::ranges::contains(prototype->slots, right_hand) && !worn.contains(right_hand)) slot = right_hand;
 	else if (const auto free = std::ranges::find_if(prototype->slots, [&](const std::string& candidate) { return !worn.contains(candidate); }); free != prototype->slots.end()) slot = *free;
 	else if (std::ranges::contains(prototype->slots, right_hand)) slot = right_hand;
+	if (prototype->type == "DragonArmor") slot = std::string(dragon_slot_start) + slot;
 	take_off(slot, data);
 	if (slot == left_hand || slot == right_hand)
 	{

@@ -13,5 +13,7 @@ std::string get_weapon_name(const Inventory& inventory, const world::ItemData& d
 // what the names of its sounds end with, such as "_WeaponSword1H_WeaponShield"; empty without a weapon
 std::string get_weapon_sound(const Inventory& inventory, const world::ItemData& data);
 // The meshes of everything that is worn, by the slot of the model. Weapons are in the hands or on the back.
+// the same for the armor of a dragon
+std::map<std::string, std::string> get_dragon_meshes(const Inventory& inventory, const world::ItemData& data);
 std::map<std::string, std::string> get_worn_meshes(const Inventory& inventory, const world::ItemData& data, bool holds_weapons);
 } // namespace rpg

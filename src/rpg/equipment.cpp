@@ -54,8 +54,19 @@ std::map<std::string, std::string> get_worn_meshes(const Inventory& inventory, c
 	for (const auto& [slot, stack] : inventory.get_worn())
 	{
 		const world::ItemPrototype* const prototype = data.find(stack.prototype);
-		if (!prototype || prototype->mesh.empty()) continue;
+		if (!prototype || prototype->mesh.empty() || is_dragon_slot(slot)) continue;
 		meshes[(slot == left_hand || slot == right_hand) && !holds_weapons ? get_back_slot(*prototype, slot) : slot] = prototype->mesh;
+	}
+	return meshes;
+}
+
+std::map<std::string, std::string> get_dragon_meshes(const Inventory& inventory, const world::ItemData& data)
+{
+	std::map<std::string, std::string> meshes;
+	for (const auto& [slot, stack] : inventory.get_worn())
+	{
+		const world::ItemPrototype* const prototype = data.find(stack.prototype);
+		if (prototype && !prototype->mesh.empty() && is_dragon_slot(slot)) meshes[slot.substr(dragon_slot_start.size())] = prototype->mesh;
 	}
 	return meshes;
 }

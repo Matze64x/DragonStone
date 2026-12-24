@@ -64,6 +64,7 @@ void Game::tick_heroes()
 	if (is_dead(0)) return;
 	rpg::tick_effects(hero, sim::seconds_per_tick);
 	rpg::tick_cooldowns(hero, sim::seconds_per_tick);
+	rpg::update_bonuses(hero, item_data);
 	rpg::Fighter fighter = rpg::make_fighter(hero, item_data, skill_data);
 	if (cheats.kills_at_once)
 	{
@@ -78,9 +79,11 @@ void Game::tick_heroes()
 	simulation->set_flying(0, cheats.is_flying);
 	if (const world::Skill::Level* const regeneration = rpg::find_skill_level(hero, skill_data, "regenerate")) hero.health += fighter.max_health * regeneration->get(1) / 100.0f * sim::seconds_per_tick;
 	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
+	// the original's values seem to be for a minute
+	hero.health += hero.bonuses.get_points("hpregeneration") / 60.0f * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);
 	const float max_mana = float(rpg::get_max_mana(hero));
-	const float mana_regeneration = max_mana * healing + (hero.dragon ? hero.dragon->mana_regeneration : 0.0f);
+	const float mana_regeneration = max_mana * healing + (hero.dragon ? hero.dragon->mana_regeneration : 0.0f) + hero.bonuses.get_points("endregeneration") / 60.0f;
 	hero.mana = std::min(hero.mana + mana_regeneration * sim::seconds_per_tick, max_mana);
 	simulation->get_characters()->set_player_fighter(0, fighter);
 	if (armed_version == outfit_version) return;
@@ -125,7 +128,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 	const std::string victim = get_object(report.victim);
 	if (report.blow.damage > 0.0f)
 	{
-		const std::string tag = is_player(report.victim) ? "Player" : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
+		const std::string tag = is_player(report.victim) ? (is_dragon() ? "PlayerDragon" : "Player") : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
 		const std::string object = is_player(report.victim) ? std::string("player") : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
 		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? "HumanMale_Hit" : "", .object = object});
 		add_blood(report);

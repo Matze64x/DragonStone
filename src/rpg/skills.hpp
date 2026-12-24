@@ -13,6 +13,8 @@ constexpr int max_learned_level = 5;
 // with the ones that everybody has
 void begin_skills(Hero& hero, const world::SkillData& data);
 // 0 if the hero doesn't have it
+int get_learned_level(const Hero& hero, const std::string& name);
+// with what items add; 0 if the hero can't do it
 int get_skill_level(const Hero& hero, const std::string& name);
 // what the hero's level of it does; null if the hero doesn't have it
 const world::Skill::Level* find_skill_level(const Hero& hero, const world::SkillData& data, const std::string& name);

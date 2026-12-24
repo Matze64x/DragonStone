@@ -4,6 +4,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "game/game.hpp"
 
@@ -18,6 +19,13 @@ constexpr float mouth_distance = 4.0f;
 constexpr float body_height = 2.2f;
 constexpr const char* shield_effect = "dragon shield";
 constexpr const char* shield_look = "DragonShield_Active";
+
+// what its armor adds
+float get_percent(const rpg::Hero& hero, const std::string& type)
+{
+	const auto percent = hero.bonuses.percents.find(type);
+	return percent == hero.bonuses.percents.end() ? 0.0f : percent->second;
+}
 } // namespace
 
 bool Game::is_dragon() const
@@ -63,12 +71,12 @@ void Game::update_dragon()
 		const auto next = std::ranges::upper_bound(dragon_stats, hero.level, {}, &world::DragonStats::level);
 		world::DragonStats stats = next == dragon_stats.begin() ? world::DragonStats() : *std::prev(next);
 		stats.level = hero.level;
-		rpg::set_dragon(hero, stats);
+		rpg::set_dragon(hero, stats, item_data);
 	}
 	else if (hero.dragon)
 	{
 		end_dragon_shield();
-		rpg::set_dragon(hero, std::nullopt);
+		rpg::set_dragon(hero, std::nullopt, item_data);
 	}
 }
 
@@ -81,13 +89,14 @@ void Game::end_dragon_shield()
 {
 	if (std::erase_if(heroes.front().effects, [](const rpg::ActiveEffect& effect) { return effect.type == shield_effect; }) == 0) return;
 	std::erase_if(lasting_effects, [](const LastingEffect& lasting) { return lasting.effect.name == shield_look; });
+	add_sound({.kind = Sound::Kind::Event, .name = "Status_Shield_Exit", .other_name = {}, .object = "player"});
 }
 
 float Game::absorb_damage(float damage)
 {
 	rpg::Hero& hero = heroes.front();
 	if (!hero.dragon) return damage;
-	damage /= 1.0f + hero.dragon->defence / 100.0f;
+	damage /= 1.0f + (hero.dragon->defence + get_percent(hero, "flyingdefence")) / 100.0f;
 	const auto shield = std::ranges::find(hero.effects, std::string(shield_effect), &rpg::ActiveEffect::type);
 	if (shield == hero.effects.end()) return damage;
 	// the value is what it still holds off
@@ -101,7 +110,7 @@ float Game::get_dragon_damage(float damage) const
 {
 	constexpr float deadly_damage = 1.0e6f;
 	const rpg::Hero& hero = heroes.front();
-	return cheats.kills_at_once ? deadly_damage : damage * (1.0f + (hero.dragon ? hero.dragon->offence : 0.0f) / 100.0f);
+	return cheats.kills_at_once ? deadly_damage : damage * (1.0f + (hero.dragon ? hero.dragon->offence + get_percent(hero, "flyingoffence") : 0.0f) / 100.0f);
 }
 
 glm::vec3 Game::find_mouth(glm::vec3 aim) const
@@ -173,12 +182,20 @@ void Game::use_dragon_skill(const std::string& name, glm::vec3 aim)
 	if (!look.empty()) add_player_effect(look);
 	std::string sound = "Skill_" + name + "_Cast";
 	std::erase(sound, ' ');
-	add_sound({.kind = Sound::Kind::Event, .name = sound, .other_name = {}, .object = "player"});
+	const char* const other_sound = name == "dragon burst" ? "DragonBurst" : name == "dragon shield" ? "Status_Shield_Enter" : name == "dragon summon friend" ? "DragonSpirit_Summon_Cast" : "";
+	add_sound({.kind = Sound::Kind::Event, .name = sound, .other_name = other_sound, .object = "player"});
+}
+
+void Game::set_breathing(bool breathes)
+{
+	// it sounds until it is told to stop
+	if (std::exchange(is_breathing, breathes) != breathes) add_sound({.kind = Sound::Kind::Event, .name = breathes ? "PlayerDragon_DragonFirebreathStart" : "PlayerDragon_DragonFirebreathStop", .other_name = {}, .object = "player"});
 }
 
 void Game::tick_dragon(const PlayerInput& input)
 {
 	update_dragon();
+	if (!is_dragon() || is_dead(0) || !input.movement.attacks) set_breathing(false);
 	if (!is_dragon() || is_dead(0)) return;
 	rpg::Hero& hero = heroes.front();
 	const auto shield = std::ranges::find(hero.effects, std::string(shield_effect), &rpg::ActiveEffect::type);
@@ -193,13 +210,15 @@ void Game::tick_dragon(const PlayerInput& input)
 	{
 		// its time was over
 		std::erase_if(lasting_effects, [](const LastingEffect& lasting) { return lasting.effect.name == shield_look; });
-		}
+		add_sound({.kind = Sound::Kind::Event, .name = "Status_Shield_Exit", .other_name = {}, .object = "player"});
+	}
 	const world::Skill* const skill = skill_data.find(fire_skill);
 	if (!input.movement.attacks || !skill || skill->levels.empty() || tick_count < next_fire_tick) return;
 	const std::size_t level_index = std::size_t(std::clamp(rpg::get_skill_level(hero, fire_skill), 1, int(skill->levels.size())) - 1);
 	const world::Skill::Level& fire = skill->levels[level_index];
 	const float cost = cheats.has_free_skills ? 0.0f : float(fire.cost);
-	if (hero.mana < cost) return;
+	if (hero.mana < cost) return set_breathing(false);
+	set_breathing(true);
 	hero.mana -= cost;
 	// the parameters: speed, time between two of them, the size of the explosion (5), burning (10, 11) and the damage (12, 13)
 	next_fire_tick = tick_count + uint64_t(std::max(fire.get(2), 0.1f) * float(sim::ticks_per_second));
@@ -211,6 +230,5 @@ void Game::tick_dragon(const PlayerInput& input)
 	if (fire.get(10) > 0.0f && fire.get(11) > 0.0f) impact.condition = sim::Condition{.kind = sim::Condition::Kind::Burning, .seconds = fire.get(11), .value = damage * 0.1f, .chance = fire.get(10), .look = "Burning"};
 	constexpr float usual_speed = 60.0f;
 	simulation->get_characters()->shoot_from(0, find_mouth(aim), aim, usual_speed, impact, fire.get(5));
-	add_sound({.kind = Sound::Kind::Event, .name = "Skill_Dragonball_Cast", .other_name = "Skill_Fireball_Cast", .object = "player"});
 }
 } // namespace game

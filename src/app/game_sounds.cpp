@@ -14,8 +14,9 @@ namespace
 {
 constexpr float fade_seconds = 0.1f;
 constexpr const char* player_tag = "Player";
+constexpr const char* dragon_tag = "PlayerDragon";
 // what the player's character does, and other people
-constexpr std::array<const char*, 2> player_banks{"Player_General_01", "HumanMale"};
+constexpr std::array<const char*, 3> player_banks{"Player_General_01", "HumanMale", "Player_Dragon"};
 
 // Characters, items and places are told apart by the first letter.
 SoundPlayer::Object make_object(char kind, const std::string& name)
@@ -163,7 +164,7 @@ void GameSounds::update_characters(game::Game& game, CharacterScene& characters,
 	// further away, nothing can be heard
 	constexpr float max_distance = 60.0f;
 	const sim::Collision& collision = *game.get_collision();
-	play_cues(player_view.take_cues(), player_tag, game.get_weapon_sound(0), "player", player_position, collision);
+	play_cues(player_view.take_cues(), game.is_dragon() ? dragon_tag : player_tag, game.is_dragon() ? std::string() : game.get_weapon_sound(0), "player", player_position, collision);
 	player.set_position(make_object('c', "player"), player_position);
 	const sim::Characters& all = *game.get_simulation()->get_characters();
 	for (; known_character_count < all.get_count(); known_character_count++)
@@ -177,8 +178,9 @@ void GameSounds::update_characters(game::Game& game, CharacterScene& characters,
 	{
 		const std::vector<CharacterView::Cue> cues = characters.take_cues(i);
 		const glm::vec3 position = all.get_state(i).position;
-		if (glm::distance(position, player_position) > max_distance) continue;
 		const world::Character& source = all.get_source(i);
+		// flyers are larger
+		if (glm::distance(position, player_position) > (source.flies ? max_distance * 3.0f : max_distance)) continue;
 		const std::string name = formats::to_lower(source.name);
 		player.set_position(make_object('c', name), position);
 		play_cues(cues, source.sound_tag, source.weapon_sound, name, position, collision);

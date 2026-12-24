@@ -76,11 +76,11 @@ void Game::equip_hero()
 	// the best for each slot, and one weapon of each kind
 	std::map<std::string, const world::ItemPrototype*> best;
 	std::map<std::string, std::string> names;
-	const auto rate = [](const world::ItemPrototype& item) { return std::tuple(item.min_level, item.melee_armor + item.max_damage + item.max_magic_damage); };
+	const auto rate = [](const world::ItemPrototype& item) { return std::tuple(item.min_level, item.melee_armor + item.max_damage + item.max_magic_damage, item.modifiers.size() + item.skill_boosts.size()); };
 	for (const auto& [name, item] : item_data.prototypes)
 	{
 		if (!item.can_pick_up || item.slots.empty() || item.title.empty() || item.min_level > hero.level) continue;
-		const std::string kind = item.type == "Weapon" ? item.sub_type : item.slots.front();
+		const std::string kind = item.type == "Weapon" ? item.sub_type : item.type == "DragonArmor" ? std::string(rpg::dragon_slot_start) + item.slots.front() : item.slots.front();
 		const world::ItemPrototype*& current = best[kind];
 		// the order of the prototypes isn't always the same
 		if (current && std::pair(rate(*current), names[kind]) >= std::pair(rate(item), name)) continue;

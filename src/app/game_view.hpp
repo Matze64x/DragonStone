@@ -99,6 +99,8 @@ private:
 	VideoPlayer skill_video;
 	// in the window for skills
 	bool shows_dragon_skills = false;
+	// in the inventory
+	bool shows_dragon_items = false;
 	std::string hovered_skill;
 	std::string shown_skill;
 	bool has_skill_video = false;

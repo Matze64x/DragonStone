@@ -24,6 +24,22 @@ struct ItemEffect
 // a kind of item
 struct ItemPrototype
 {
+	// what changes a value of whoever wears it
+	struct Modifier
+	{
+		// in lower case, such as "strength" or "hpflatmods"
+		std::string type;
+		float value = 0.0f;
+		// a part of what there is instead of points
+		bool is_percent = false;
+	};
+	struct SkillBoost
+	{
+		// in lower case
+		std::string skill;
+		int levels = 0;
+	};
+
 	std::string name;
 	// such as "Door", "Weapon" or "Consumable", and "WeaponSword1H"
 	std::string type;
@@ -57,6 +73,8 @@ struct ItemPrototype
 	std::string book;
 	// only of what is used up that way
 	std::vector<ItemEffect> effects;
+	std::vector<Modifier> modifiers;
+	std::vector<SkillBoost> skill_boosts;
 	// what is in it: the names of a treasure and an inventory; may be empty
 	std::string treasure;
 	std::string inventory;

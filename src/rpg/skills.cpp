@@ -40,17 +40,24 @@ void begin_skills(Hero& hero, const world::SkillData& data)
 	}
 }
 
-int get_skill_level(const Hero& hero, const std::string& name)
+int get_learned_level(const Hero& hero, const std::string& name)
 {
 	const auto level = hero.skills.find(formats::to_lower(name));
 	return level == hero.skills.end() ? 0 : level->second;
 }
 
+int get_skill_level(const Hero& hero, const std::string& name)
+{
+	const auto boost = hero.bonuses.skills.find(formats::to_lower(name));
+	return get_learned_level(hero, name) + (boost == hero.bonuses.skills.end() ? 0 : boost->second);
+}
+
 const world::Skill::Level* find_skill_level(const Hero& hero, const world::SkillData& data, const std::string& name)
 {
 	const world::Skill* const skill = data.find(name);
-	const int level = get_skill_level(hero, name);
-	return skill && level >= 1 && level <= int(skill->levels.size()) ? &skill->levels[std::size_t(level - 1)] : nullptr;
+	// items may raise it beyond the last one
+	const int level = skill ? std::min(get_skill_level(hero, name), int(skill->levels.size())) : 0;
+	return level >= 1 ? &skill->levels[std::size_t(level - 1)] : nullptr;
 }
 
 bool is_supported(const std::string& name)
@@ -61,7 +68,7 @@ bool is_supported(const std::string& name)
 LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std::string& name)
 {
 	const world::Skill* const skill = data.find(name);
-	const int level = get_skill_level(hero, name);
+	const int level = get_learned_level(hero, name);
 	if (!skill || !skill->place || level >= std::min(int(skill->levels.size()), max_learned_level)) return LearnResult::NoMoreLevels;
 	if (!is_supported(name)) return LearnResult::NotThereYet;
 	if (hero.level < skill->levels[std::size_t(level)].required_level) return LearnResult::LevelTooLow;
@@ -72,7 +79,7 @@ bool learn(Hero& hero, const world::SkillData& data, const std::string& name)
 {
 	if (can_learn(hero, data, name) != LearnResult::Possible) return false;
 	if (!is_dragon_skill(name)) hero.skill_points--;
-	set_skill_level(hero, data, name, get_skill_level(hero, name) + 1);
+	set_skill_level(hero, data, name, get_learned_level(hero, name) + 1);
 	return true;
 }
 
@@ -150,8 +157,14 @@ int get_dragon_points(const Hero& hero, const world::SkillData& data)
 
 std::array<std::string, 8> get_slots(const Hero& hero)
 {
-	if (!hero.dragon) return hero.slots;
 	std::array<std::string, 8> slots;
+	if (!hero.dragon)
+	{
+		slots = hero.slots;
+		// without the item that gave it, a skill is gone
+		std::ranges::replace_if(slots, [&](const std::string& name) { return !name.empty() && get_skill_level(hero, name) == 0; }, std::string());
+		return slots;
+	}
 	for (std::size_t i = 0; i < dragon_slots.size(); i++)
 	{
 		if (get_skill_level(hero, dragon_slots[i]) > 0) slots[i] = dragon_slots[i];

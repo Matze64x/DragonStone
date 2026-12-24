@@ -11,6 +11,10 @@
 
 namespace rpg
 {
+// Armor for dragons is worn besides everything else, in slots with this in front of their names.
+constexpr std::string_view dragon_slot_start = "dragon ";
+inline bool is_dragon_slot(std::string_view slot) { return slot.starts_with(dragon_slot_start); }
+
 // some items of the same kind
 struct ItemStack
 {

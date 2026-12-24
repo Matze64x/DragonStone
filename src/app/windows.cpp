@@ -5,6 +5,8 @@
 #include <format>
 #include <iterator>
 #include <ranges>
+#include <span>
+#include <string_view>
 #include <utility>
 
 #include "app/game_view.hpp"
@@ -48,6 +50,22 @@ constexpr std::array<WornSlot, 12> worn_slots{{{"Neck", "equipment_I17", {left_p
 	{"handL", "equipment_IF", {left_plate, plate_y + 248.0f}, {12.0f, 43.0f}, false, {10.0f, 0.0f}}, {"handR", "equipment_I11", {left_plate, plate_y + 372.0f}, {12.0f, 43.0f}, false, {10.0f, 0.0f}}, {"belt", "equipment_IB", {left_plate, plate_y + 496.0f}, {12.0f, 43.0f}, false, {0.0f, 28.0f}},
 	{"helmet", "equipment_I15", {right_plate, plate_y}, {15.0f, 42.0f}, false, {16.0f, -8.0f}}, {"torso", "equipment_I9", {right_plate, plate_y + 124.0f}, {15.0f, 42.0f}, false, {-4.0f, 0.0f}}, {"gloves", "equipment_I19", {right_plate, plate_y + 248.0f}, {15.0f, 42.0f}, false, {2.0f, -4.0f}},
 	{"pants", "equipment_ID", {right_plate, plate_y + 372.0f}, {15.0f, 42.0f}, false, {17.0f, -10.0f}}, {"feet", "equipment_I1B", {right_plate, plate_y + 496.0f}, {24.0f, 55.0f}, true, {0.0f, 0.0f}}, {"shoulders", "equipment_I1D", {right_plate, plate_y + 496.0f}, {73.0f, 100.0f}, true, {50.0f, 26.0f}}}};
+
+// the armor of a dragon, with the most similar pictures
+constexpr std::array<WornSlot, 5> dragon_slots{{{"dragon tail", "equipment_IB", {left_plate, plate_y + 248.0f}, {12.0f, 43.0f}, false, {0.0f, 28.0f}}, {"dragon head", "equipment_I15", {right_plate, plate_y}, {15.0f, 42.0f}, false, {16.0f, -8.0f}}, {"dragon torso", "equipment_I9", {right_plate, plate_y + 124.0f}, {15.0f, 42.0f}, false, {-4.0f, 0.0f}},
+	{"dragon claws", "equipment_I19", {right_plate, plate_y + 248.0f}, {15.0f, 42.0f}, false, {2.0f, -4.0f}}, {"dragon legs", "equipment_ID", {right_plate, plate_y + 372.0f}, {15.0f, 42.0f}, false, {17.0f, -10.0f}}}};
+
+// What a modifier of an item does, for the player; empty if it does nothing here.
+std::string describe(const world::ItemPrototype::Modifier& modifier)
+{
+	constexpr std::array<std::pair<std::string_view, const char*>, 19> names{{{"vitality", "vitality"}, {"strength", "strength"}, {"dexterity", "dexterity"}, {"intelligence", "intelligence"}, {"stamina", "spirit"}, {"hpflatmods", "health"}, {"endflatmods", "mana"}, {"hppercentilemods", "% health"}, {"endpercentilemods", "% mana"}, {"hpregeneration", "health per minute"}, {"endregeneration", "mana per minute"}, {"critchance", "% chance for critical hits"}, {"meleeresistanceflatmods", "armor"}, {"rangedresistanceflatmods", "armor against arrows"}, {"magicresistanceflatmods", "armor against magic"}, {"meleedamageflatmods", "melee damage"}, {"rangeddamageflatmods", "damage with bows"}, {"magicdamageflatmods", "magic damage"}, {"flyingoffence", "damage as a dragon"}}};
+	const std::string_view type = modifier.type;
+	if (type == "flyingdefence") return std::format("+{:g}% defense as a dragon", modifier.value);
+	const auto name = std::ranges::find(names, type, &std::pair<std::string_view, const char*>::first);
+	if (name == names.end()) return {};
+	const std::string_view text = name->second;
+	return std::format("+{:g}{}{}", modifier.value, text.starts_with('%') ? "" : modifier.is_percent ? "% " : " ", text);
+}
 
 // what the tabs above the items show, and their pictures
 constexpr std::array<const char*, 6> tab_pictures{"bt_chest_I2F", "bt_chest_I31", "bt_chest_I33", "bt_chest_I35", "inventory_I16", "bt_chest_I37"};
@@ -139,6 +157,15 @@ void GameView::draw_item_description(const rpg::ItemStack& stack, const std::str
 		if (prototype->ranged_armor > 0) lines.push_back({.text = std::format("Armor against arrows {}", prototype->ranged_armor)});
 		if (prototype->magic_armor > 0) lines.push_back({.text = std::format("Armor against magic {}", prototype->magic_armor)});
 		for (const world::ItemEffect& effect : prototype->effects) lines.push_back({.text = effect.description});
+		for (const world::ItemPrototype::Modifier& modifier : prototype->modifiers)
+		{
+			if (std::string text = describe(modifier); !text.empty()) lines.push_back({.text = std::move(text), .color = bright_color});
+		}
+		for (const world::ItemPrototype::SkillBoost& boost : prototype->skill_boosts)
+		{
+			const world::Skill* const skill = game->get_skill_data().find(boost.skill);
+			if (skill) lines.push_back({.text = std::format("+{} {}", boost.levels, skill->name), .color = bright_color});
+		}
 		if (!prototype->slots.empty() && prototype->min_level > 1) lines.push_back({.text = std::format("From level {}", prototype->min_level), .color = game->get_hero(own_player).level < prototype->min_level ? bad_color : dark_color});
 		if (!prototype->description.empty()) lines.push_back({.text = prototype->description, .color = dark_color});
 		if (prototype->gold > 0) lines.push_back({.text = std::format("Worth {} gold", prototype->gold), .color = gold_color});
@@ -264,7 +291,8 @@ void GameView::draw_inventory()
 	const GameUi::Picture& left = ui.find("equipment_I7");
 	const GameUi::Picture& right = ui.find("equipment_I2D");
 	const rpg::ItemStack* described = nullptr;
-	for (const WornSlot& slot : worn_slots)
+	if (!game->knows_dragon()) shows_dragon_items = false;
+	for (const WornSlot& slot : shows_dragon_items ? std::span<const WornSlot>(dragon_slots) : std::span<const WornSlot>(worn_slots))
 	{
 		const auto stack = hero.inventory.get_worn().find(slot.name);
 		const bool is_left = slot.plate.x == left_plate;
@@ -299,13 +327,25 @@ void GameView::draw_inventory()
 	float weapon_x = 118.0f;
 	for (const char* const hand : {"handR", "handL"})
 	{
+		if (shows_dragon_items) break;
 		const auto stack = hero.inventory.get_worn().find(hand);
 		if (stack != hero.inventory.get_worn().end()) draw_stack(list, stack->second, stage.at(weapon_x, 940.0f), 66.0f * scale, true);
 		weapon_x += 36.0f;
 	}
 
 	const auto write = [&](float x, float y, ImU32 color, const std::string& text, Alignment alignment = Alignment::Left, float max_width = 0.0f) { draw_line(list, *ui.text, text_size * scale, stage.at(x, y), color, text, alignment, max_width * scale); };
-	draw_line(list, *ui.title, 34.0f * scale, stage.at(410.0f, 104.0f), title_color, "Character", Alignment::Middle);
+	draw_line(list, *ui.title, 34.0f * scale, stage.at(410.0f, 104.0f), title_color, shows_dragon_items ? "Dragon" : "Character", Alignment::Middle);
+	if (game->knows_dragon())
+	{
+		const bool is_over = is_mouse_in(stage.at(310.0f, 122.0f), stage.at(510.0f, 152.0f));
+		draw_line(list, *ui.text, text_size * scale, stage.at(410.0f, 136.0f), is_over ? bright_color : title_color, shows_dragon_items ? "To the character" : "To the dragon", Alignment::Middle);
+		if (is_over) hovered = "form";
+		if (is_over && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			shows_dragon_items = !shows_dragon_items;
+			context.sounds.post("buttonPressed");
+		}
+	}
 	write(814.0f, 690.0f, bright_color, std::format("Level {}", hero.level));
 	write(1510.0f, 690.0f, text_color, std::format("{} of {} experience", hero.experience, rpg::get_needed_experience(hero.level + 1)), Alignment::Right);
 	GameUi::draw(list, ui.find("inventory_I44"), stage.at(1470.0f, 778.0f), scale * 0.55f);
@@ -351,6 +391,8 @@ void GameView::draw_inventory()
 	}
 	if (selection.clicked)
 	{
+		const world::ItemPrototype* const prototype = data.find(bag[*selection.clicked].prototype);
+		if (prototype && !prototype->slots.empty()) shows_dragon_items = prototype->type == "DragonArmor";
 		input.command = {.kind = Kind::Wear, .number = uint32_t(*selection.clicked), .slot = {}};
 		context.sounds.post("slotPressed");
 		open_book(bag[*selection.clicked]);
@@ -452,9 +494,10 @@ bool GameView::place_inventory_camera()
 {
 	// what the frame leaves open, on its stage
 	constexpr ImVec2 hole(401.0f, 500.0f);
-	constexpr float distance = 3.7f;
+	const bool is_dragon = game->is_dragon();
+	const float distance = is_dragon ? 14.0f : 3.7f;
 	constexpr float angle_of_view = 60.0f;
-	constexpr float middle_height = 0.98f;
+	const float middle_height = is_dragon ? 1.9f : 0.98f;
 	// as FlyCamera makes the vertical one out of it
 	const float slope = std::tan(glm::radians(angle_of_view) / 2.0f) * 0.75f;
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;

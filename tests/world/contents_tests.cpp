@@ -12,6 +12,7 @@
 #include "world/items.hpp"
 #include "world/quests.hpp"
 #include "world/skills.hpp"
+#include "world/sounds.hpp"
 #include "world/triggers.hpp"
 
 namespace
@@ -296,4 +297,19 @@ TEST_CASE("skills have levels with numbers in their texts")
 	CHECK(skill->place->column == 2);
 	CHECK(skill->first_level == 2);
 	CHECK_FALSE(data.find("empty"));
+}
+
+TEST_CASE("the closest place of a river is at its bank or below whoever listens")
+{
+	const world::Area river{.level_directory = {}, .corners = {{0.0f, 0.0f}, {10.0f, 0.0f}, {10.0f, 2.0f}, {0.0f, 2.0f}}, .bottom = -1.0f, .top = 0.0f};
+	const glm::vec3 beside = world::find_closest(river, {5.0f, 6.0f, 3.0f});
+	CHECK(beside.x == Approx(5.0f));
+	CHECK(beside.y == Approx(2.0f));
+	CHECK(beside.z == Approx(0.0f));
+	const glm::vec3 above = world::find_closest(river, {4.0f, 1.0f, 3.0f});
+	CHECK(above.x == Approx(4.0f));
+	CHECK(above.y == Approx(1.0f));
+	const glm::vec3 behind_corner = world::find_closest(river, {-3.0f, -4.0f, 0.0f});
+	CHECK(behind_corner.x == Approx(0.0f));
+	CHECK(behind_corner.y == Approx(0.0f));
 }

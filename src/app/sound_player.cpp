@@ -274,7 +274,8 @@ void SoundPlayer::play(const std::stop_token& stop, const std::filesystem::path&
 
 		while (SDL_GetAudioStreamQueued(stream.get()) < block_size * block_count)
 		{
-			mixer.mix(samples);
+			if (is_paused) std::ranges::fill(samples, 0.0f);
+			else mixer.mix(samples);
 			if (!SDL_PutAudioStreamData(stream.get(), samples.data(), block_size)) throw std::runtime_error(SDL_GetError());
 		}
 		{

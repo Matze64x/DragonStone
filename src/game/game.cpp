@@ -1,4 +1,5 @@
 #include "game/game.hpp"
+#include "world/sounds.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -298,8 +299,26 @@ const std::string& Game::find_character_name(const DialogPlayer& player, const s
 
 std::optional<Game::Speaker> Game::find_speaker(const std::string& speaker) const
 {
-	if (!simulation || !dialog) return std::nullopt;
-	const std::string& name = find_character_name(*dialog, speaker);
+	return dialog ? find_speaker(*dialog, speaker) : std::nullopt;
+}
+
+std::optional<glm::vec3> Game::find_place(const Sound& sound) const
+{
+	if (!simulation || !level) return std::nullopt;
+	if (sound.is_item)
+	{
+		const auto item = std::ranges::find(level->items, sound.object, &world::Item::id);
+		return item == level->items.end() ? std::nullopt : std::optional(glm::vec3(get_item_transform(*item)[3]));
+	}
+	if (sound.object == player_name) return simulation->get_player(0).position;
+	const std::optional<std::size_t> character = find_character(sound.object);
+	return character ? std::optional(simulation->get_characters()->get_state(*character).position) : std::nullopt;
+}
+
+std::optional<Game::Speaker> Game::find_speaker(const DialogPlayer& player, const std::string& speaker) const
+{
+	if (!simulation) return std::nullopt;
+	const std::string& name = find_character_name(player, speaker);
 	if (formats::to_lower(name) == player_name) return Speaker{.position = simulation->get_player(0).position, .yaw = simulation->get_player(0).yaw};
 	const std::optional<std::size_t> character = find_character(name);
 	if (!character) return std::nullopt;
@@ -319,6 +338,7 @@ void Game::begin_dialog(const std::string& name)
 		return;
 	}
 	if (source->is_automated) return begin_remark(name);
+	world::load_voice_lengths(files, *source);
 	end_dialog(true);
 	const bool turns_characters = source->turns_characters;
 	raise("EngineDialogStarts", {std::string(engine_object), name});
@@ -354,6 +374,7 @@ void Game::begin_remark(const std::string& name)
 		return;
 	}
 	source->is_automated = true;
+	world::load_voice_lengths(files, *source);
 	raise("EngineDialogStarts", {std::string(engine_object), name});
 	remarks.push_back(std::make_unique<DialogPlayer>(std::move(*source), make_flags(name)));
 }

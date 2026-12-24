@@ -131,6 +131,12 @@ void Game::add_story_calls()
 		{"EngineCutsceneStart", &Game::call_cutscene_start},
 		{"EngineCutsceneStop", &Game::call_cutscene_stop},
 		{"EngineAutosave", &Game::call_autosave},
+		{"EngineSoundEvent", &Game::call_sound},
+		{"CharacterSoundEvent", &Game::call_character_sound},
+		{"ItemSoundEvent", &Game::call_item_sound},
+		{"EngineLoadSoundBank", &Game::call_load_sound_bank},
+		{"EngineUnloadSoundBank", &Game::call_unload_sound_bank},
+		{"TriggerSoundPointDeactivate", &Game::call_stop_sound_point},
 		// what only makes sense for the original
 		{"EngineCheckCrc", &Game::call_nothing},
 		{"EnginePreloadDialog", &Game::call_nothing},
@@ -666,6 +672,46 @@ void Game::call_set_subtitle(Values parameters)
 	if (text == hints.end()) text = hints.find(key);
 	hint = text == hints.end() ? std::string() : text->second;
 	hint_end_tick = tick_count + uint64_t(std::max(float(hint.size()) / characters_per_second, min_seconds) * float(sim::ticks_per_second));
+}
+
+void Game::add_sound(Sound sound)
+{
+	// nobody may listen
+	constexpr std::size_t max_count = 200;
+	if (sounds.size() < max_count) sounds.push_back(std::move(sound));
+}
+
+void Game::call_sound(Values parameters)
+{
+	add_sound({.kind = Sound::Kind::Event, .name = get_text(skip_engine(parameters), 0), .object = {}});
+}
+
+void Game::call_character_sound(Values parameters)
+{
+	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .object = get_name(parameters, 0)});
+}
+
+void Game::call_item_sound(Values parameters)
+{
+	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .object = get_name(parameters, 0), .is_item = true});
+}
+
+void Game::call_load_sound_bank(Values parameters)
+{
+	const std::string& bank = get_text(skip_engine(parameters), 0);
+	add_sound({.kind = Sound::Kind::LoadBank, .name = bank, .object = {}});
+	// what is played before it is there waits for it, so the story doesn't have to
+	later_events.push_back({.tick = tick_count + 1, .name = "EngineSoundbankLoaded", .parameters = {std::string(engine_object), bank}});
+}
+
+void Game::call_unload_sound_bank(Values parameters)
+{
+	add_sound({.kind = Sound::Kind::UnloadBank, .name = get_text(skip_engine(parameters), 0), .object = {}});
+}
+
+void Game::call_stop_sound_point(Values parameters)
+{
+	add_sound({.kind = Sound::Kind::StopPoint, .name = get_name(parameters, 0), .object = {}});
 }
 
 void Game::call_play_video(Values parameters)

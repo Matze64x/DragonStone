@@ -16,6 +16,7 @@
 
 #include "app/character_scene.hpp"
 #include "app/character_view.hpp"
+#include "app/game_sounds.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
 #include "app/menu_screen.hpp"
@@ -67,6 +68,7 @@ private:
 	std::string lighting_name;
 	std::unique_ptr<game::Game> game;
 	MenuContext& context;
+	GameSounds sounds;
 	MenuScreen menu;
 	bool shows_menu = false;
 	// what was chosen in it, for the next update

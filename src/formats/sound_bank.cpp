@@ -22,6 +22,37 @@ uint32_t get_sound_id(std::string_view name)
 	return hash;
 }
 
+float get_sound_seconds(std::span<const std::byte> sound)
+{
+	try
+	{
+		ByteReader reader(sound);
+		reader.read_bytes(3 * sizeof(uint32_t));
+		uint32_t frame_size = 0;
+		uint32_t sample_rate = 0;
+		while (reader.get_remaining() > 0)
+		{
+			const std::string_view name = reader.read_characters(4);
+			const uint32_t size = reader.read_u32();
+			if (name == "data") return sample_rate == 0 || frame_size == 0 ? 0.0f : float(size / frame_size) / float(sample_rate);
+			ByteReader values(reader.read_bytes(size));
+			if (name == "fmt ")
+			{
+				values.read_u16();
+				frame_size = values.read_u16() * uint32_t(sizeof(int16_t));
+				sample_rate = values.read_u32();
+			}
+			// packed sounds tell their count of samples
+			else if (name == "vorb") return sample_rate == 0 ? 0.0f : float(values.read_u32()) / float(sample_rate);
+		}
+	}
+	catch (const FormatError&)
+	{
+		return 0.0f;
+	}
+	return 0.0f;
+}
+
 SoundBank read_sound_bank(std::span<const std::byte> data)
 {
 	SoundBank bank;

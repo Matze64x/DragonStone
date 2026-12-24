@@ -34,6 +34,8 @@ struct SoundBank
 
 // Events, banks and others have numbers that are made from their names, whose case doesn't matter.
 uint32_t get_sound_id(std::string_view name);
+// How long a sound of a bank is, from its header; 0 if that isn't valid.
+float get_sound_seconds(std::span<const std::byte> sound);
 // The data has to outlive the bank. Throws a FormatError if it isn't valid.
 SoundBank read_sound_bank(std::span<const std::byte> data);
 } // namespace formats

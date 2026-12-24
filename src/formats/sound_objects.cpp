@@ -174,6 +174,11 @@ SoundAction read_action(ByteReader& reader)
 	action.fade_milliseconds = values.read_u32();
 	values.read_bytes(13);
 	action.value = values.read_f32();
+	// its range
+	if (values.get_remaining() < 3 * sizeof(uint32_t)) return action;
+	values.read_bytes(2 * sizeof(float));
+	action.exceptions.resize(values.read_count(sizeof(uint32_t)));
+	for (uint32_t& exception : action.exceptions) exception = values.read_u32();
 	return action;
 }
 

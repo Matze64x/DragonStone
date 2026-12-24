@@ -184,6 +184,31 @@ public:
 	};
 	// where a speaker of the dialog is; nullopt if it isn't in the level
 	std::optional<Speaker> find_speaker(const std::string& speaker) const;
+	// the same for any dialog or remark
+	std::optional<Speaker> find_speaker(const DialogPlayer& player, const std::string& speaker) const;
+	// that the story wants to be heard; whoever has loudspeakers does it
+	struct Sound
+	{
+		enum class Kind
+		{
+			// is played
+			Event,
+			LoadBank,
+			UnloadBank,
+			// what is heard at a place ends
+			StopPoint
+		};
+
+		Kind kind = Kind::Event;
+		std::string name;
+		// the character or the item that it comes from, in lower case; empty if it is everywhere
+		std::string object;
+		bool is_item = false;
+	};
+	// since the last call
+	std::vector<Sound> take_sounds() { return std::exchange(sounds, {}); }
+	// nullopt if it isn't in the level
+	std::optional<glm::vec3> find_place(const Sound& sound) const;
 	const std::optional<Message>& get_message() const { return message; }
 	// a hint for the player; empty if there is none
 	const std::string& get_hint() const { return hint; }
@@ -344,6 +369,7 @@ private:
 	// when something last happened in it
 	uint64_t cutscene_tick = 0;
 	std::vector<std::string> problems;
+	std::vector<Sound> sounds;
 	std::set<std::string> unknown_calls;
 
 	// of the story
@@ -490,5 +516,12 @@ private:
 	void call_cutscene_stop(Values parameters);
 	void call_autosave(Values) { wants_autosave = true; }
 	void call_nothing(Values) {}
+	void add_sound(Sound sound);
+	void call_sound(Values parameters);
+	void call_character_sound(Values parameters);
+	void call_item_sound(Values parameters);
+	void call_load_sound_bank(Values parameters);
+	void call_unload_sound_bank(Values parameters);
+	void call_stop_sound_point(Values parameters);
 };
 } // namespace game

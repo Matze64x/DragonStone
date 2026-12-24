@@ -117,6 +117,8 @@ TEST_CASE("banks have sounds and objects")
 	CHECK(bank.objects[0].kind == 4);
 	CHECK(bank.objects[0].id == 99);
 	CHECK(bank.objects[0].data.size() == 2);
+	CHECK(formats::get_sound_seconds(sound) == Catch::Approx(3.0f / 24000.0f));
+	CHECK(formats::get_sound_seconds(std::span(sound).first(20)) == 0.0f);
 	check_damaged(data, [](std::span<const std::byte> bytes) { formats::read_sound_bank(bytes); });
 }
 
@@ -223,16 +225,18 @@ Bytes make_container(std::initializer_list<uint32_t> entries, bool is_sequence, 
 	return data;
 }
 
-Bytes make_action(uint32_t kind, uint32_t target, float value = 0.0f)
+Bytes make_action(uint32_t kind, uint32_t target, float value = 0.0f, std::vector<uint32_t> exceptions = {})
 {
 	Bytes data;
 	append_u32(data, kind);
 	append_u32(data, target);
 	append(data, Bytes(12));
-	append_u32(data, 33);
+	append_u32(data, 33 + exceptions.size() * 4);
 	append(data, Bytes(17));
 	append_f32(data, {value});
-	append(data, Bytes(12));
+	append(data, Bytes(8));
+	append_u32(data, exceptions.size());
+	for (const uint32_t exception : exceptions) append_u32(data, exception);
 	return data;
 }
 
@@ -327,7 +331,8 @@ enum Events : uint32_t
 	PlaySequence,
 	PlayTurns,
 	PlayInWorld,
-	Quieten
+	Quieten,
+	StopOthers
 };
 
 // two sounds of 480 frames, with a quarter and half of the full value
@@ -336,7 +341,7 @@ Bytes make_test_bank()
 	return make_bank(1, {{1, make_steady_sound(8192, 480)}, {2, make_steady_sound(16384, 480)}},
 		{{2, 10, make_sound_node(1, 0, 1)}, {2, 11, make_sound_node(2, 0, 0)}, {2, 12, make_sound_node(1, 20, 1)}, {2, 13, make_sound_node(2, 20, 1)}, {5, 20, make_container({12, 13}, true, true, 0)}, {5, 21, make_container({10, 14}, false, false, 1)},
 			{2, 14, make_sound_node(2, 0, 1)}, {2, 15, make_sound_node(2, 0, 0, 0.0f, true)}, {14, far_curve, make_attenuation()}, {3, 30, make_action(0x4011, 10)}, {3, 31, make_action(0x4011, 11)}, {3, 32, make_action(0x1011, 11)}, {3, 33, make_action(0x4011, 20)},
-			{3, 34, make_action(0x4011, 21)}, {3, 35, make_action(0x4011, 15)}, {3, 36, make_action(0xa010, 11, -6.0206f)}, {4, PlayShort, make_event(30)}, {4, PlayEndless, make_event(31)}, {4, StopEndless, make_event(32)}, {4, PlaySequence, make_event(33)},
+			{3, 34, make_action(0x4011, 21)}, {3, 35, make_action(0x4011, 15)}, {3, 36, make_action(0xa010, 11, -6.0206f)}, {3, 37, make_action(0x1040, 0, 0.0f, {11})}, {4, StopOthers, make_event(37)}, {4, PlayShort, make_event(30)}, {4, PlayEndless, make_event(31)}, {4, StopEndless, make_event(32)}, {4, PlaySequence, make_event(33)},
 			{4, PlayTurns, make_event(34)}, {4, PlayInWorld, make_event(35)}, {4, Quieten, make_event(36)}});
 }
 
@@ -433,6 +438,16 @@ TEST_CASE("the mixer plays events")
 		mixer.post(PlayEndless);
 		mixer.post(Quieten);
 		CHECK(mix(mixer, 100)[100] == Catch::Approx(0.25f).epsilon(0.01));
+	}
+	SECTION("everything but the exceptions is stopped")
+	{
+		mixer.post(PlayEndless, 5);
+		mixer.post(PlayShort, 6);
+		mix(mixer, 10);
+		mixer.post(StopOthers);
+		mix(mixer, 10);
+		CHECK(mixer.is_playing(5));
+		CHECK_FALSE(mixer.is_playing(6));
 	}
 	SECTION("without the bank, it is silent")
 	{

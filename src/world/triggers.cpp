@@ -22,20 +22,6 @@ Area::Kind to_kind(std::string_view type)
 	return Area::Kind::Other;
 }
 
-std::optional<Area> read_area(const formats::XmlElement& contents)
-{
-	const std::optional<formats::XmlElement> source = contents.find_child("Trigger_area");
-	const std::optional<formats::XmlElement> polygon = source ? source->find_child("PolyArea") : std::nullopt;
-	const std::optional<formats::XmlElement> corners = polygon ? polygon->find_child("Points") : std::nullopt;
-	if (!corners) return std::nullopt;
-	Area area{.bottom = parse_float(get_attribute(*polygon, "Bottom")), .top = parse_float(get_attribute(*polygon, "Top"))};
-	for (const formats::XmlElement corner : corners->get_children())
-	{
-		if (const std::optional<formats::XmlElement> position = corner.find_child("NiPoint3")) area.corners.push_back(glm::vec2(read_vector(*position)));
-	}
-	return area;
-}
-
 std::optional<Point> read_point(const formats::XmlElement& contents)
 {
 	for (const std::string_view name : {"Trigger_Orientation", "Trigger_PlayerSpawnPoint", "Trigger_Point"})
@@ -51,6 +37,20 @@ std::optional<Point> read_point(const formats::XmlElement& contents)
 	return std::nullopt;
 }
 } // namespace
+
+std::optional<Area> read_area(const formats::XmlElement& contents)
+{
+	const std::optional<formats::XmlElement> source = contents.find_child("Trigger_area");
+	const std::optional<formats::XmlElement> polygon = source ? source->find_child("PolyArea") : std::nullopt;
+	const std::optional<formats::XmlElement> corners = polygon ? polygon->find_child("Points") : std::nullopt;
+	if (!corners) return std::nullopt;
+	Area area{.bottom = parse_float(get_attribute(*polygon, "Bottom")), .top = parse_float(get_attribute(*polygon, "Top"))};
+	for (const formats::XmlElement corner : corners->get_children())
+	{
+		if (const std::optional<formats::XmlElement> position = corner.find_child("NiPoint3")) area.corners.push_back(glm::vec2(read_vector(*position)));
+	}
+	return area;
+}
 
 bool Area::contains(glm::vec3 position) const
 {

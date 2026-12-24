@@ -84,8 +84,9 @@ struct SoundAction
 	Kind kind = Kind::Play;
 	// only what the same object plays
 	bool is_for_object = false;
-	// 0 for everything
+	// 0 for everything but the exceptions
 	uint32_t target = 0;
+	std::vector<uint32_t> exceptions;
 	uint32_t delay_milliseconds = 0;
 	uint32_t fade_milliseconds = 0;
 	float value = 0.0f;

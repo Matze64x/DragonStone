@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
@@ -46,6 +47,8 @@ public:
 	void set_position(Object object, glm::vec3 position);
 	void forget(Object object);
 	void set_volumes(const Settings& settings);
+	// Everything stops until it goes on, such as during a video.
+	void set_paused(bool value) { is_paused = value; }
 	// also if it is only about to be
 	bool is_playing(Object object) const;
 
@@ -94,6 +97,7 @@ private:
 
 	const formats::GameFiles& files;
 	bool has_sound = true;
+	std::atomic<bool> is_paused = false;
 	// how often each bank has been loaded; only for the thread that uses the player
 	std::map<std::string, uint32_t> bank_uses;
 

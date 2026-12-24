@@ -69,7 +69,7 @@ void draw_text(const std::string& text, float height, bool grows_up, float size_
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), context(context), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), context(context), sounds(files, context.sounds), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
 {
 	if (!start.level_name.empty())
 	{
@@ -102,6 +102,7 @@ void GameView::begin_game()
 {
 	// the new hero may wear something else in the same level
 	outfit_version = ~uint64_t(0);
+	sounds.clear();
 	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .shows_videos = true});
 	game->start(first_level);
 }
@@ -227,6 +228,7 @@ void GameView::change_level()
 	}
 	else characters.clear();
 	game->enter(scene.get_level());
+	sounds.enter(game->get_episode(), scene.get_level());
 	last_state = game->get_simulation()->get_player(own_player);
 	shown_position = last_state.position;
 	shown_yaw = last_state.yaw;
@@ -313,7 +315,9 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	{
 		if (const std::vector<std::filesystem::path> all = context.saves.find_all(); !all.empty()) load_game(all.front());
 	}
-	if (wants_to_leave || play_video(event_handler, seconds)) return;
+	const bool shows_video = !wants_to_leave && play_video(event_handler, seconds);
+	context.sounds.set_paused(shows_video);
+	if (wants_to_leave || shows_video) return;
 	if (is_loading())
 	{
 		if (!std::exchange(has_announced_loading, true)) return;
@@ -356,6 +360,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 
 	const bool is_dialog_camera = place_story_camera();
 	if (!is_dialog_camera) place_camera(seconds);
+	sounds.update(*game, is_dialog_camera ? camera.position : shown_position + glm::vec3(0.0f, 0.0f, eye_height), glm::vec3(std::cos(camera.yaw), -std::sin(camera.yaw), 0.0f));
 	scene.get_environment().seconds += seconds;
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	load_icons();

@@ -48,8 +48,10 @@ struct Dialog
 		bool is_end = false;
 		std::string speaker;
 		std::string text;
-		// may be empty
+		// the event for its voice; may be empty
 		std::string sound;
+		// 0 if it isn't known, see load_voice_lengths()
+		float voice_seconds = 0.0f;
 		// It is only possible if the first ones are set and the others aren't. Those that begin with "0;" belong to the dialog, the others are events of the story.
 		std::vector<std::string> needed_flags;
 		std::vector<std::string> forbidden_flags;

@@ -19,6 +19,8 @@ add_library(world STATIC
 	quests.hpp
 	skills.cpp
 	skills.hpp
+	sounds.cpp
+	sounds.hpp
 	tree_builder.cpp
 	tree_builder.hpp
 	triggers.cpp

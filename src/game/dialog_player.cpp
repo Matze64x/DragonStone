@@ -13,6 +13,7 @@ float get_duration(const world::Dialog::Line& line)
 	constexpr float pause = 0.3f;
 	constexpr float characters_per_second = 15.0f;
 	constexpr float min_seconds = 1.5f;
+	if (line.voice_seconds > 0.0f) return line.voice_seconds + pause;
 	float duration = 0.0f;
 	// the lips move as long as somebody talks
 	for (const world::Dialog::Animation& animation : line.animations)

@@ -119,7 +119,10 @@ void Mixer::act(const formats::SoundAction& action, Object object)
 		for (const std::unique_ptr<Voice>& voice : voices)
 		{
 			if (action.is_for_object && voice->object != object) continue;
-			if (action.target != 0 && !is_below(voice->root, action.target) && (voice->levels.empty() || !is_below(voice->levels.back().node, action.target))) continue;
+			// the sound itself may have another parent than what was played
+			const auto belongs_to = [&](uint32_t node) { return is_below(voice->root, node) || (!voice->levels.empty() && is_below(voice->levels.back().node, node)); };
+			if (action.target != 0 && !belongs_to(action.target)) continue;
+			if (std::ranges::any_of(action.exceptions, belongs_to)) continue;
 			function(*voice);
 		}
 	};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -7,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "formats/game_files.hpp"
+#include "formats/xml_document.hpp"
 #include "world/episode.hpp"
 
 namespace world
@@ -56,5 +58,7 @@ struct Triggers
 	std::unordered_map<std::string, Area> areas;
 };
 
+// that of a trigger; nullopt if it has none
+std::optional<Area> read_area(const formats::XmlElement& contents);
 Triggers load_triggers(const formats::GameFiles& files, Episode episode);
 } // namespace world

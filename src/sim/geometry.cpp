@@ -63,11 +63,13 @@ Geometry build_geometry(const world::Level& level)
 		const bool is_door = level.items[i].type == "Door";
 		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + level.items[i].id);
 	}
-	for (const world::Barrier& barrier : level.barriers)
+	const auto add_invisible = [&](const world::Barrier& barrier, bool is_water)
 	{
-		geometry.placements.push_back({.mesh = geometry.meshes.size(), .is_barrier = true, .name = {}});
+		geometry.placements.push_back({.mesh = geometry.meshes.size(), .is_barrier = !is_water, .is_water = is_water, .name = {}});
 		geometry.meshes.push_back({.vertices = barrier.vertices, .indices = barrier.indices, .textures = {}});
-	}
+	};
+	for (const world::Barrier& barrier : level.barriers) add_invisible(barrier, false);
+	for (const world::Barrier& water : level.waters) add_invisible(water, true);
 	for (const world::Character& character : level.characters) geometry.places.push_back(character.position);
 	for (const world::Item& item : level.items) geometry.places.push_back(glm::vec3(item.transform[3]));
 	return geometry;

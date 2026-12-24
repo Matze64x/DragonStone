@@ -184,7 +184,19 @@ private:
 		}
 	}
 
-	void add_object(const formats::NifFile& scene, uint32_t index, const glm::mat4& parent, const std::string& asset, int depth)
+	// Only names tell what is water, sometimes those of the nodes above: "WaterPlane_Ocean", "ZBJ_Waterplane_02", "DZ_water_pond_A" and "Water".
+	static bool is_water_name(std::string_view name)
+	{
+		return name.contains("waterplane") || name.starts_with("dz_water_") || name == "water";
+	}
+
+	// some have no such name, but look like nothing else
+	static bool looks_like_water(const model::Material& material)
+	{
+		return material.color && material.normal && material.color->name.ends_with("/_gray.nif") && material.normal->name.contains("fx_puddle");
+	}
+
+	void add_object(const formats::NifFile& scene, uint32_t index, const glm::mat4& parent, const std::string& asset, int depth, bool is_water = false)
 	{
 		if (depth > max_depth) throw formats::FormatError("The scene has a node within itself");
 		if (const formats::NifNode* const node = scene.find<formats::NifNode>(index))
@@ -197,13 +209,13 @@ private:
 			if (node->kind == formats::NifNode::Kind::Lod) add_finest_level(scene, *node, name, transform, asset, depth);
 			else
 			{
-				for (const uint32_t child : node->children) add_object(scene, child, transform, name.starts_with("asset_") ? name : asset, depth + 1);
+				for (const uint32_t child : node->children) add_object(scene, child, transform, name.starts_with("asset_") ? name : asset, depth + 1, is_water || is_water_name(name));
 			}
 		}
 		else if (scene.find<formats::NifMesh>(index))
 		{
 			model::Model model = model::build_model(scene, index, formats::normalize_path(directory) + "/staticmeshes.nif", textures);
-			for (model::Mesh& mesh : model.meshes) mesh.material.is_water = formats::normalize_path(mesh.name).contains("waterplane");
+			for (model::Mesh& mesh : model.meshes) mesh.material.is_water = is_water || is_water_name(formats::normalize_path(mesh.name)) || looks_like_water(mesh.material);
 			if (!model.meshes.empty()) level.placements.push_back({.model = add_model(std::move(model)), .transform = parent});
 		}
 	}
@@ -361,7 +373,8 @@ private:
 			const std::array<float, 12>& rows = body.transform;
 			// some only tell the game that somebody is there
 			const std::string name = formats::to_lower(body.name);
-			if (name.contains("trigger") || is_visible_scenery({rows[3], rows[7], rows[11]})) continue;
+			const bool is_water = name.contains("trigger") && name.contains("water");
+			if (!is_water && (name.contains("trigger") || is_visible_scenery({rows[3], rows[7], rows[11]}))) continue;
 			Barrier barrier{.name = body.name, .vertices = {}, .indices = {}};
 			for (const std::size_t number : body.meshes)
 			{
@@ -375,7 +388,7 @@ private:
 				}
 				for (const uint32_t index : mesh.indices) barrier.indices.push_back(first + index);
 			}
-			if (!barrier.indices.empty()) level.barriers.push_back(std::move(barrier));
+			if (!barrier.indices.empty()) (is_water ? level.waters : level.barriers).push_back(std::move(barrier));
 		}
 	}
 };

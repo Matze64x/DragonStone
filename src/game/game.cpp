@@ -178,6 +178,13 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	simulation->tick();
 	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
 	handle_reports();
+	const sim::PlayerState& state = simulation->get_player(0);
+	if (std::exchange(was_swimming, state.is_swimming) != state.is_swimming && state.is_swimming)
+	{
+		end_hiding();
+		add_effect({.name = "WaterSplash", .position = {state.position.x, state.position.y, collision->find_water_height(state.position).value_or(state.position.z)}});
+		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = "HumanMale_FallInWater", .object = "player"});
+	}
 	tick_magic();
 	tick_dialogs();
 	tick_timers();

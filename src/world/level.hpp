@@ -62,6 +62,8 @@ struct Level
 	std::vector<model::Model> models;
 	std::vector<Placement> placements;
 	std::vector<Barrier> barriers;
+	// the shapes of rivers and the like; their upper side is the surface
+	std::vector<Barrier> waters;
 	std::vector<GrassCell> grass;
 	std::vector<Character> characters;
 	std::vector<Item> items;

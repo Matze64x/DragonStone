@@ -49,6 +49,8 @@ struct PlayerState
 	// that the character looks in; 0 is along the second axis, and it grows to the right
 	float yaw = 0.0f;
 	bool is_on_ground = false;
+	// it can't fight then
+	bool is_swimming = false;
 	// how long it has been in the air
 	float air_seconds = 0.0f;
 	// the last place where it stood firmly
@@ -114,6 +116,7 @@ private:
 
 	void move(Player& player);
 	void fly(Player& player);
+	void swim(Player& player, float surface);
 	void fight(std::size_t index);
 	// takes away the part of the velocity that leads into other characters
 	glm::vec2 avoid_characters(glm::vec3 position, glm::vec2 velocity) const;

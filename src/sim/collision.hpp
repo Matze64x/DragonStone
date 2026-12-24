@@ -35,6 +35,8 @@ public:
 	std::optional<float> cast_sphere(glm::vec3 start, float radius, glm::vec3 direction, float max_distance) const;
 	// The texture of what is below, among those of the geometry; empty if there is nothing.
 	const std::string& find_ground_texture(glm::vec3 position) const;
+	// the height of the water's surface there; none if the feet aren't in water
+	std::optional<float> find_water_height(glm::vec3 feet) const;
 	// the lowest place that there is
 	float get_lowest_height() const { return lowest_height; }
 	JPH::PhysicsSystem& get_system() { return *system; }

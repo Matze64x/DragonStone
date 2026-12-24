@@ -132,8 +132,15 @@ void Simulation::tick()
 	for (std::size_t i = 0; i < players.size(); i++)
 	{
 		fight(i);
-		if (players[i]->is_flying) fly(*players[i]);
-		else move(*players[i]);
+		Player& player = *players[i];
+		// up to the chest, one still walks
+		constexpr float swimming_depth = 1.35f;
+		constexpr float walking_depth = 1.15f;
+		const std::optional<float> surface = player.is_flying ? std::nullopt : collision.find_water_height(player.state.position);
+		player.state.is_swimming = surface && !player.state.is_dead && *surface - player.state.position.z > (player.state.is_swimming ? walking_depth : swimming_depth);
+		if (player.is_flying) fly(player);
+		else if (player.state.is_swimming) swim(player, *surface);
+		else move(player);
 	}
 	tick_count++;
 	if (!characters) return;
@@ -197,6 +204,44 @@ void Simulation::set_hidden(std::size_t player, bool is_hidden)
 	players.at(player)->is_hidden = is_hidden;
 }
 
+void Simulation::swim(Player& player, float surface)
+{
+	constexpr float speed = 3.6f;
+	constexpr float slow_speed = 1.8f;
+	constexpr float acceleration = 8.0f;
+	// how deep the feet are while the head is above the water
+	constexpr float floating_depth = 1.4f;
+	constexpr float rising_speed = 2.0f;
+	constexpr float brake = 14.0f;
+	// of the speed in a second
+	constexpr float drag = 6.0f;
+	PlayerState& state = player.state;
+	JPH::CharacterVirtual& character = *player.character;
+	player.attack.reset();
+	const glm::vec2 horizontal = approach(glm::vec2(state.velocity), player.input.direction * (player.input.walks ? slow_speed : speed), acceleration * seconds_per_tick);
+	// whoever falls into it goes down a bit first
+	const float wanted = std::clamp((surface - floating_depth - state.position.z) * 4.0f, -1.0f, rising_speed);
+	const float slowed = state.velocity.z * (1.0f - drag * seconds_per_tick);
+	float vertical = slowed < wanted ? std::min(slowed + brake * seconds_per_tick, wanted) : std::max(slowed - brake * seconds_per_tick, wanted);
+	// out of the water, onto a low bank
+	if (player.input.jumps && surface - state.position.z < floating_depth + 0.2f) vertical = jump_speed;
+	player.input.jumps = false;
+	character.SetLinearVelocity(to_jolt(glm::vec3(horizontal, vertical)));
+	JPH::CharacterVirtual::ExtendedUpdateSettings settings;
+	settings.mWalkStairsStepUp = JPH::Vec3(0.0f, 0.0f, max_step_height);
+	settings.mStickToFloorStepDown = JPH::Vec3::sZero();
+	const JPH::PhysicsSystem& system = collision.get_system();
+	character.ExtendedUpdate(seconds_per_tick, JPH::Vec3(0.0f, 0.0f, -gravity), settings, system.GetDefaultBroadPhaseLayerFilter(solid_layer), system.GetDefaultLayerFilter(solid_layer), {}, {}, memory->allocator);
+	const glm::vec3 last_position = state.position;
+	state.position = to_glm(character.GetPosition());
+	const glm::vec3 actual = (state.position - last_position) / seconds_per_tick;
+	// what was in the way takes the speed
+	state.velocity = glm::vec3(glm::length(glm::vec2(actual)) < glm::length(horizontal) ? glm::vec2(actual) : horizontal, vertical);
+	state.is_on_ground = false;
+	state.air_seconds = 0.0f;
+	if (glm::length(player.input.direction) > 0.1f) state.yaw = turn_towards(state.yaw, std::atan2(player.input.direction.x, player.input.direction.y), turn_speed * 0.5f * seconds_per_tick);
+}
+
 void Simulation::fly(Player& player)
 {
 	constexpr float speed = 25.0f;
@@ -253,7 +298,7 @@ void Simulation::fight(std::size_t index)
 	constexpr float aim_angle = 0.1f;
 	Player& player = *players[index];
 	PlayerState& state = player.state;
-	if (state.is_dead || !characters) return;
+	if (state.is_dead || state.is_swimming || !characters) return;
 	const CharacterId id = CharacterId(index);
 	const glm::vec3 view(std::sin(state.yaw), std::cos(state.yaw), 0.0f);
 	const glm::vec3 aim = player.input.aim == glm::vec3(0.0f) ? view : player.input.aim;

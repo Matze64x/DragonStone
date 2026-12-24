@@ -22,6 +22,7 @@ namespace
 {
 constexpr const char* character_file = "Win32/Characters/Templates/PlayerHumanMale.cat";
 constexpr const char* character_animations = "Win32/Characters/HumanMale/Player_M_Base.kfm";
+constexpr const char* swimming_animations = "Win32/Characters/HumanMale/Human_M_Swim.kfm";
 constexpr const char* death_animations = "Win32/Characters/HumanMale/Human_M_Die.kfm";
 constexpr const char* player_speaker = "Player";
 // what the camera looks at, above the feet
@@ -246,7 +247,7 @@ std::vector<std::string> GameView::get_player_animation_files(const std::string&
 {
 	std::string name = weapon;
 	std::ranges::transform(name, name.begin(), [](unsigned char letter) { return char(std::toupper(letter)); });
-	return {std::format("Win32/Characters/HumanMale/Player_M_Base_{}.kfm", name), character_animations, death_animations};
+	return {std::format("Win32/Characters/HumanMale/Player_M_Base_{}.kfm", name), character_animations, death_animations, swimming_animations};
 }
 
 void GameView::dress_player()
@@ -429,7 +430,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	constexpr float max_step = 2.0f;
 	shown_position = glm::distance(last_state.position, state.position) < max_step ? glm::mix(last_state.position, state.position, part) : state.position;
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
-	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
+	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
 
 	const bool is_dialog_camera = place_story_camera() || (window == Window::Inventory && place_inventory_camera());
 	if (!is_dialog_camera) place_camera(seconds);

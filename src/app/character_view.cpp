@@ -72,6 +72,11 @@ float CharacterView::choose(const Motion& motion)
 	// a blow comes before everything else
 	if (!motion.ending.empty() && !motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
 	const bool is_moving = motion.speed > 0.1f;
+	if (motion.swims)
+	{
+		play(is_moving ? "Swim_F" : "Swim_Still");
+		return 1.0f;
+	}
 	if (!motion.is_on_ground)
 	{
 		const bool jumps = motion.vertical_speed > 1.0f;

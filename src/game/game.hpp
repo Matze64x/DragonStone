@@ -377,6 +377,7 @@ private:
 	static constexpr std::string_view hiding_effect = "hiding";
 	// a blow out of a jump, once the player lands
 	bool wants_jump_attack = false;
+	bool was_swimming = false;
 	std::vector<LastingEffect> lasting_effects;
 	std::vector<Effect> effects;
 	Cheats cheats;

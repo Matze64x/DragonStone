@@ -28,6 +28,7 @@ public:
 		float walking_speed = 1.8f;
 		float running_speed = 6.0f;
 		bool is_on_ground = true;
+		bool swims = false;
 		float air_seconds = 0.0f;
 		float vertical_speed = 0.0f;
 		// that it was told to play, in lower case; empty if there is none

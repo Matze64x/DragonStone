@@ -31,6 +31,8 @@ struct SolidPlacement
 	bool is_door = false;
 	// Only characters collide with it: one can look and shoot through it.
 	bool is_barrier = false;
+	// nothing collides with it, but players swim in it
+	bool is_water = false;
 	// "scenery/<name>" or "item/<id>" in lower case, for what can be taken away; empty for everything else
 	std::string name;
 };

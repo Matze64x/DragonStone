@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -82,6 +83,7 @@ struct Collision::Layers
 	{
 		table.MapObjectToBroadPhaseLayer(solid_layer, JPH::BroadPhaseLayer(0));
 		table.MapObjectToBroadPhaseLayer(barrier_layer, JPH::BroadPhaseLayer(0));
+		table.MapObjectToBroadPhaseLayer(water_layer, JPH::BroadPhaseLayer(0));
 		return table;
 	}
 	static const JPH::ObjectLayerPairFilterTable& make_pairs(JPH::ObjectLayerPairFilterTable& table)
@@ -121,16 +123,18 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 	system->Init(max_bodies, 0, 1024, 1024, layers->broad_phase, layers->broad_phase_pairs, layers->pairs);
 	JPH::BodyInterface& bodies = system->GetBodyInterface();
 	JPH::BodyIDVector added;
+	lowest_height = std::numeric_limits<float>::max();
 	for (const SolidPlacement& placement : geometry.placements)
 	{
 		const float scale = get_scale(placement.transform);
 		const JPH::Ref<JPH::Shape>& shape = shapes[indices.at({placement.mesh, scale})];
 		if (!shape || scale <= 0.0f) continue;
 		const glm::quat rotation = glm::normalize(glm::quat_cast(glm::mat3(placement.transform) / scale));
-		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, placement.is_barrier ? barrier_layer : solid_layer);
+		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, placement.is_water ? water_layer : placement.is_barrier ? barrier_layer : solid_layer);
 		const JPH::Body* const body = bodies.CreateBody(settings);
 		if (!body) continue;
 		added.push_back(body->GetID());
+		if (!placement.is_water) lowest_height = std::min(lowest_height, body->GetWorldSpaceBounds().mMin.GetZ());
 		if (!placement.name.empty()) named_bodies.emplace(placement.name, body->GetID().GetIndexAndSequenceNumber());
 	}
 	if (!added.empty())
@@ -139,7 +143,7 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 		bodies.AddBodiesFinalize(added.data(), int(added.size()), state, JPH::EActivation::DontActivate);
 	}
 	system->OptimizeBroadPhase();
-	if (!added.empty()) lowest_height = system->GetBounds().mMin.GetZ();
+	if (lowest_height == std::numeric_limits<float>::max()) lowest_height = 0.0f;
 }
 
 Collision::~Collision()
@@ -174,6 +178,16 @@ std::optional<float> Collision::cast_ray(glm::vec3 start, glm::vec3 direction, f
 	JPH::RayCastResult hit;
 	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, JPH::SpecifiedObjectLayerFilter(solid_layer))) return std::nullopt;
 	return hit.mFraction * max_distance;
+}
+
+std::optional<float> Collision::find_water_height(glm::vec3 feet) const
+{
+	// nobody gets deeper than that, even after a long fall
+	constexpr float max_depth = 12.0f;
+	const JPH::RRayCast ray(to_jolt(feet + glm::vec3(0.0f, 0.0f, max_depth)), to_jolt(glm::vec3(0.0f, 0.0f, -max_depth)));
+	JPH::RayCastResult hit;
+	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, JPH::SpecifiedObjectLayerFilter(water_layer))) return std::nullopt;
+	return feet.z + max_depth * (1.0f - hit.mFraction);
 }
 
 const std::string& Collision::find_ground_texture(glm::vec3 position) const

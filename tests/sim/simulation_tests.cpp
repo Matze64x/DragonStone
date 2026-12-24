@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -293,4 +294,51 @@ TEST_CASE("whoever flies goes where they look, through everything")
 	simulation.set_flying(0, false);
 	run(simulation, 1.0f);
 	CHECK(simulation.get_player(0).position.z < position.z - 1.0f);
+}
+
+TEST_CASE("players swim where the water is deep")
+{
+	TestLevel level;
+	// eight meters above the ground that is there anyway; it is deep up to y = 10, then there is a beach
+	level.meshes.push_back(make_box({40.0f, 40.0f, 4.0f}));
+	level.placements.push_back({.mesh = level.meshes.size() - 1, .is_water = true, .name = {}});
+	level.add_box({40.0f, 10.0f, 3.5f}, {0.0f, 15.0f, 0.0f});
+	sim::Collision collision(level);
+	CHECK(collision.find_water_height({0.0f, 0.0f, 1.0f}).value_or(-1.0f) == Approx(4.0f).margin(0.02));
+	CHECK_FALSE(collision.find_water_height({0.0f, 0.0f, 4.5f}));
+	CHECK_FALSE(collision.find_water_height({100.0f, 0.0f, 1.0f}));
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 8.0f}, 0.0f);
+	run(simulation, 4.0f);
+	CHECK(simulation.get_player(0).is_swimming);
+	CHECK(simulation.get_player(0).position.z == Approx(2.6f).margin(0.1));
+	// ashore: one has to jump onto the step
+	simulation.set_input(0, {.direction = {0.0f, 1.0f}});
+	run(simulation, 4.0f);
+	CHECK(simulation.get_player(0).is_swimming);
+	CHECK(simulation.get_player(0).position.y > 8.0f);
+	simulation.set_input(0, {.direction = {0.0f, 1.0f}, .jumps = true});
+	run(simulation, 1.0f);
+	CHECK_FALSE(simulation.get_player(0).is_swimming);
+	CHECK(simulation.get_player(0).position.z == Approx(3.5f).margin(0.1));
+}
+
+TEST_CASE("the water stops a long fall")
+{
+	TestLevel level;
+	level.placements.front().transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -31.0f));
+	level.meshes.push_back(make_box({40.0f, 40.0f, 30.0f}));
+	level.placements.push_back({.mesh = level.meshes.size() - 1, .transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -30.0f)), .is_water = true, .name = {}});
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 80.0f}, 0.0f);
+	float lowest = 0.0f;
+	for (int i = 0; i < 20 * sim::ticks_per_second; i++)
+	{
+		simulation.tick();
+		lowest = std::min(lowest, simulation.get_player(0).position.z);
+	}
+	CHECK(lowest < -2.0f);
+	CHECK(lowest > -10.0f);
+	CHECK(simulation.get_player(0).position.z == Approx(-1.4f).margin(0.1));
 }

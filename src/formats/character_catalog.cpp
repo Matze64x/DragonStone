@@ -16,6 +16,10 @@ namespace
 constexpr std::string_view slot_type = "CSlot";
 constexpr std::string_view prototype_type = "CModelPrototype";
 constexpr std::string_view template_type = "CModelTemplate";
+constexpr std::string_view property_type = "CPropertyGroup";
+constexpr std::string_view animation_type = "CKFMDescriptor";
+// the hash of the name "SubClass"
+constexpr uint32_t sub_class_hash = 0xb148a560;
 constexpr uint32_t no_string = 0xffffffff;
 
 std::string get_string(const GamebryoFile& file, uint32_t index)
@@ -52,6 +56,29 @@ CharacterCatalog::Slot read_slot(const GamebryoFile& file, ByteReader reader)
 	return slot;
 }
 
+const GamebryoFile::Block& get_block(const GamebryoFile& file, uint32_t index, std::string_view type)
+{
+	if (index >= file.blocks.size() || file.blocks[index].type != type) throw FormatError(std::format("The character catalog has no {} with the number {}", type, index));
+	return file.blocks[index];
+}
+
+// the bits of the property; all of them if it isn't there
+uint64_t read_sub_classes(const GamebryoFile& file, uint32_t block)
+{
+	ByteReader reader(get_block(file, block, property_type).data);
+	uint64_t sub_classes = ~uint64_t(0);
+	const uint32_t count = reader.read_count(3 * sizeof(uint32_t));
+	for (uint32_t i = 0; i < count; i++)
+	{
+		const uint32_t hash = reader.read_u32();
+		const uint64_t low = reader.read_u32();
+		const uint64_t high = reader.read_u32();
+		if (hash == sub_class_hash) sub_classes = low | (high << 32u);
+	}
+	check_end(reader);
+	return sub_classes;
+}
+
 CharacterCatalog::Prototype read_prototype(const GamebryoFile& file, ByteReader reader)
 {
 	CharacterCatalog::Prototype prototype;
@@ -64,14 +91,19 @@ CharacterCatalog::Prototype read_prototype(const GamebryoFile& file, ByteReader 
 	reader.read_bytes(std::size_t(reader.read_count(sizeof(uint32_t))) * sizeof(uint32_t));
 	reader.read_bytes(std::size_t(reader.read_count(2 * sizeof(uint32_t))) * 2 * sizeof(uint32_t));
 	// its animations
-	reader.read_bytes(std::size_t(reader.read_count(sizeof(uint32_t))) * sizeof(uint32_t));
+	const uint32_t animation_count = reader.read_count(sizeof(uint32_t));
+	for (uint32_t i = 0; i < animation_count; i++)
+	{
+		ByteReader animation(get_block(file, reader.read_u32(), animation_type).data);
+		std::string name = get_string(file, animation.read_u32());
+		prototype.animation_files.push_back({.name = std::move(name), .sub_classes = read_sub_classes(file, animation.read_u32())});
+		check_end(animation);
+	}
 	const uint32_t slot_count = reader.read_count(2 * sizeof(uint32_t));
 	for (uint32_t i = 0; i < slot_count; i++)
 	{
 		reader.read_u32();
-		const uint32_t block = reader.read_u32();
-		if (block >= file.blocks.size() || file.blocks[block].type != slot_type) throw FormatError("A prototype has something that isn't a slot");
-		prototype.slots.push_back(read_slot(file, ByteReader(file.blocks[block].data)));
+		prototype.slots.push_back(read_slot(file, ByteReader(get_block(file, reader.read_u32(), slot_type).data)));
 	}
 	check_end(reader);
 	return prototype;
@@ -111,8 +143,7 @@ CharacterCatalog read_character_catalog(std::span<const std::byte> data)
 		const auto prototype = prototypes.find(reader.read_u32());
 		if (prototype == prototypes.end()) throw FormatError(std::format("The character \"{}\" has no prototype", character.name));
 		character.prototype = prototype->second;
-		// its properties
-		reader.read_u32();
+		character.sub_classes = read_sub_classes(file, reader.read_u32());
 		character.parts.resize(reader.read_count(2 * sizeof(uint32_t)));
 		for (CharacterCatalog::Template::Part& part : character.parts)
 		{

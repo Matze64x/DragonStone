@@ -47,8 +47,10 @@ public:
 	// they have to outlive it
 	CharacterLibrary(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, TextureCache& textures) : files(files), catalog(catalog), textures(textures) {}
 
-	// Throws like load_model(). A KFM file replaces the usual animations if it is given.
-	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::string& animation_file = {}, const Outfit& outfit = {});
+	// Throws like load_model(). KFM files replace the usual animations if there are any; the first ones count more.
+	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::vector<std::string>& animation_files = {}, const Outfit& outfit = {});
+	// only the animations; throws a FormatError
+	std::shared_ptr<const AnimationSet> load_set(const std::vector<std::string>& animation_files);
 	// forgets the models that nobody uses anymore
 	void clean_up();
 

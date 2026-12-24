@@ -73,6 +73,10 @@ A container has an `InventoryPrototype` (`rpgstats_inventoryprototypes.xml`: `A`
 `rpgstats_characterprototypes_visual.xml` gives a visual its `TemplateName`: `Win32/Characters/Templates/<TemplateName>.cat`. The visual is the first one that exists of
 `VisualPrototypeUUIDOverride`, `VisualPrototypeUUID` and the `VisualUUID` of the prototype.
 
+`rpgstats_alignments.xml` tells what the factions think of each other: 0 is hostile, 50 neutral, 100 friendly. Without a rule for a group, those for its parents count. The health of characters is
+`4 + 4 * level + 4 * vitality + HPFlatMods`, that of players `60 + 4 * level + 7 * vitality` (`rpgstats_formulas.xml`). Animations tell when a blow hits (events `Hit`, `Hit=Right`, `HitL=Top`), when
+a spell leaves the hands (`Cast`) and how fast the character moves forwards (`v=2.5`, some with a comma) or upwards (`vh=8`), in meters per second.
+
 `Paths/paths_v2.xml` has the paths that characters walk along, with names for their waypoints.
 
 A door with a `TriggerUUID` leads to the point with this name, which may be in another level. The points are in `Triggers/*.xml`, as triggers of type 5. Whoever arrives

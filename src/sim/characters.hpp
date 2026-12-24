@@ -168,6 +168,8 @@ public:
 	bool is_alive(CharacterId id) const;
 	// Hits all enemies in front of the attacker. Returns how many.
 	std::size_t strike(CharacterId attacker, float reach, float strength);
+	// The way to the middle of the enemy that is nearest to this direction. The angle is how much it may be to the side.
+	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	void shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength);
 	void kill(std::size_t character, CharacterId attacker);
 	const std::vector<Projectile>& get_projectiles() const { return projectiles; }

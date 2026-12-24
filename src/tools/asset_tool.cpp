@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -37,6 +38,7 @@
 #include "formats/xml_document.hpp"
 #include "game/game.hpp"
 #include "model/animation.hpp"
+#include "model/character_library.hpp"
 #include "model/loader.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
@@ -62,7 +64,7 @@ constexpr std::string_view usage =
 	"  list <game directory> [text]                 list the files whose names contain <text>, with their unpacked sizes\n"
 	"  extract <game directory> <directory> [text]  unpack the files whose names contain <text>\n"
 	"  xml <game directory> <name>                  print one of the game's XML files as text\n"
-	"  animations <game directory> <name>           list the animations of a KFM file\n"
+	"  animations <game directory> <name>           list the animations of a KFM or CAT file\n"
 	"  verify <game directory>                      unpack every file and parse the known formats\n"
 	"  verify-models <game directory>               build the model and the animations of every file that has some\n"
 	"  verify-scripts <game directory>              load every script\n"
@@ -379,10 +381,15 @@ std::optional<std::string> read_script(const formats::GameFiles& files, const st
 	return std::string(reinterpret_cast<const char*>(data.data()), data.size());
 }
 
-// what the animations of a KFM file are called, how long they take and what happens in them
+// what the animations of a KFM file or a character are called, how long they take and what happens in them
 void print_animations(const formats::GameFiles& files, std::string_view name)
 {
-	for (const model::Animation& animation : model::load_animations(files, name))
+	const bool is_character = formats::to_lower(name).ends_with(".cat");
+	model::TextureCache textures(files);
+	const formats::CharacterCatalog catalog = is_character ? model::load_character_catalog(files) : formats::CharacterCatalog();
+	model::CharacterLibrary library(files, catalog, textures);
+	const std::shared_ptr<const model::AnimationSet> set = is_character ? library.load(std::string(name))->animations : library.load_set({std::string(name)});
+	for (const model::Animation& animation : set->get_animations())
 	{
 		std::print("{} {:.2f} s", animation.get_name(), animation.get_duration());
 		for (const model::Animation::Event& event : animation.get_events()) std::print(", {:.2f} {}", event.time, event.text);
@@ -508,7 +515,7 @@ std::size_t verify_levels(const formats::GameFiles& files, std::string_view text
 class Visitor
 {
 public:
-	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), game(files, {.episode = episode, .seed = 1, .get_animation_times = nullptr}) {}
+	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), model_textures(files), library(files, catalog, model_textures), game(files, {.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }}) {}
 
 	std::size_t visit(const std::vector<std::string>& levels)
 	{
@@ -557,10 +564,12 @@ public:
 				use_count++;
 				finish_talk();
 			}
+			fight(place);
 			const rpg::Hero& hero = game.get_hero(0);
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		std::println("  {} trades, {} things bought", trade_count, bought_count);
+		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died", fight_count, answer_count, hit_count, death_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
 		return endless_count;
@@ -572,6 +581,9 @@ private:
 	world::Episode episode;
 	world::Triggers triggers;
 	world::Level level;
+	model::TextureCache model_textures;
+	model::CharacterLibrary library;
+	std::unordered_map<std::string, std::shared_ptr<const sim::AnimationTimes>> animation_times;
 	game::Game game;
 	rpg::Random random{1};
 	bool has_started = false;
@@ -579,7 +591,22 @@ private:
 	std::size_t trade_count = 0;
 	std::size_t bought_count = 0;
 	std::size_t endless_count = 0;
+	std::size_t fight_count = 0;
+	std::size_t answer_count = 0;
+	std::size_t hit_count = 0;
+	std::size_t death_count = 0;
 	std::set<std::string> problems;
+
+	std::shared_ptr<const sim::AnimationTimes> get_animation_times(const std::string& file)
+	{
+		const auto [times, is_new] = animation_times.try_emplace(file);
+		if (is_new && !file.empty())
+		{
+			times->second = std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load(file)->animations->get_animations()));
+			library.clean_up();
+		}
+		return times->second;
+	}
 
 	game::LevelRequest find_beginning(const std::string& name) const
 	{
@@ -618,6 +645,44 @@ private:
 		game.get_simulation()->move_player(0, position, 0.0f);
 		for (int i = 0; i < 5; i++) tick({});
 		finish_talk();
+	}
+
+	// walks up to some of the enemies in the level and strikes
+	void fight(const game::LevelRequest& place)
+	{
+		constexpr std::size_t max_fights = 8;
+		constexpr int max_ticks = 10 * sim::ticks_per_second;
+		std::size_t count = 0;
+		for (std::size_t i = 0; count < max_fights; i++)
+		{
+			if (formats::to_lower(level.name) != formats::to_lower(place.level_directory)) follow(place);
+			const sim::Characters& characters = *game.get_simulation()->get_characters();
+			if (i >= characters.get_count()) return;
+			const sim::CharacterState& state = characters.get_state(i);
+			if (!state.is_on_stage || state.is_dead || !characters.are_enemies(0, sim::Characters::to_id(i))) continue;
+			go(place.level_directory, state.position + glm::vec3(0.0f, -1.5f, 0.2f));
+			if (formats::to_lower(level.name) != formats::to_lower(place.level_directory) || game.get_level_request()) continue;
+			count++;
+			fight_count++;
+			bool has_answered = false;
+			const uint64_t last_hit_tick = game.get_last_hit_tick();
+			for (int tick_count = 0; tick_count < max_ticks && !game.get_level_request(); tick_count++)
+			{
+				// the simulation may be a new one
+				const sim::Characters& all = *game.get_simulation()->get_characters();
+				if (i >= all.get_count() || all.get_state(i).is_dead || game.is_dead(0)) break;
+				has_answered = has_answered || all.get_state(i).is_fighting;
+				tick({.movement = {.attacks = true}});
+				finish_talk();
+			}
+			if (game.get_level_request()) continue;
+			answer_count += has_answered ? 1 : 0;
+			hit_count += game.get_last_hit_tick() != last_hit_tick ? 1 : 0;
+			const sim::Characters& all = *game.get_simulation()->get_characters();
+			death_count += i < all.get_count() && all.get_state(i).is_dead ? 1 : 0;
+			// until the player stands again
+			for (int tick_count = 0; tick_count < max_ticks && game.is_dead(0) && !game.get_level_request(); tick_count++) tick({});
+		}
 	}
 
 	// buys something and sells it again

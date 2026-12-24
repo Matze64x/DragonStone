@@ -11,5 +11,12 @@
 - `CModelTemplate`, a certain character: name (string), 0, its `CModelPrototype`, a block with properties; count of parts, for each the name of the slot
   and of the mesh; then properties by name. These names are stored in place: a length that includes a zero at the end, then the characters.
 
+- `CKFMDescriptor`, a file with animations: its name without the directory (string), its block with properties.
+- `CPropertyGroup`: count of properties, for each the hash of its name and 64 bits. The bits are a set of values. Known names are `Class`, `SubClass` (hash `b148a560`), `AnimationType`,
+  `WeaponType` and `StateType`.
+
+A character can use the animation files of its kind whose `SubClass` has a bit in common with its own, and those with the lowest bit. So a skeleton with a bow gets `Skeleton_Base.kfm` and
+`Skeleton_BOW.kfm`. People have the files for all weapons; their animations end with the weapon: `_1H`, `_1HSH` (with a shield), `_DW` (two weapons), `_2HSW`, `_BOW`, `_UA` (none).
+
 The names of meshes are those of their files without directory and ending. The other types aren't read yet. The hashes are of another kind than those of xml.md;
 they aren't needed.

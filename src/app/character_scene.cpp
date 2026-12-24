@@ -74,8 +74,8 @@ void CharacterScene::update(const sim::Characters& characters, float part, float
 		const world::Character& source = characters.get_source(i);
 		character.position = glm::distance(character.last_position, state.position) < max_step ? glm::mix(character.last_position, state.position, part) : state.position;
 		character.yaw = character.last_yaw + std::remainder(state.yaw - character.last_yaw, 2.0f * std::numbers::pi_v<float>) * part;
-		character.is_visible = character.view && state.is_on_stage && !state.is_dead && glm::distance(camera_position, character.position) < source.max_distance;
-		if (character.is_visible) character.view->update({.speed = state.speed, .walking_speed = source.walking_speed, .running_speed = source.running_speed, .animation = state.animation, .animation_start = state.animation_tick}, seconds);
+		character.is_visible = character.view && state.is_on_stage && !(state.is_dead && state.animation.empty()) && glm::distance(camera_position, character.position) < source.max_distance;
+		if (character.is_visible) character.view->update({.speed = state.speed, .walking_speed = source.walking_speed, .running_speed = source.running_speed, .animation = state.animation, .animation_start = state.animation_tick, .ending = {}, .is_dead = state.is_dead}, seconds);
 	}
 }
 

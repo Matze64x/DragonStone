@@ -33,6 +33,10 @@ public:
 		std::string animation;
 		// a different one for each time that it was told
 		uint64_t animation_start = 0;
+		// for the weapon in its hands, such as "_1h"; may be empty
+		std::string ending;
+		// it stays at the end of the animation
+		bool is_dead = false;
 	};
 
 	CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model);
@@ -65,6 +69,8 @@ private:
 	const Clip& get_clip(const std::string& name);
 	// returns whether there is such an animation
 	bool play(const std::string& name, uint64_t start = 0);
+	// the one for the weapon if there is one
+	bool play_variant(const std::string& name, const std::string& ending);
 	bool is_over();
 	// returns how fast the animation has to go
 	float choose(const Motion& motion);

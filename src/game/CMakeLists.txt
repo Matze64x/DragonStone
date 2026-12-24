@@ -1,6 +1,7 @@
 add_library(game STATIC
 	dialog_player.cpp
 	dialog_player.hpp
+	fights.cpp
 	game.cpp
 	game.hpp
 	items.cpp

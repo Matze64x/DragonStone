@@ -19,11 +19,20 @@ struct CharacterCatalog
 		// that carries the mesh; empty if the mesh has its own bones
 		std::string bone;
 	};
+	// a KFM file
+	struct AnimationFile
+	{
+		// without the directory
+		std::string name;
+		// For which characters it is: those that have one of these bits as well. The lowest one means all.
+		uint64_t sub_classes = 0;
+	};
 	// a kind of character with the same skeleton
 	struct Prototype
 	{
 		std::string name;
 		std::vector<Slot> slots;
+		std::vector<AnimationFile> animation_files;
 	};
 	// a certain character
 	struct Template
@@ -39,6 +48,8 @@ struct CharacterCatalog
 		// among the prototypes
 		std::size_t prototype = 0;
 		std::vector<Part> parts;
+		// one bit for each that it belongs to, such as archers or shamans
+		uint64_t sub_classes = 0;
 	};
 
 	std::vector<Prototype> prototypes;

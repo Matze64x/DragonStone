@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <optional>
 #include <utility>
@@ -62,6 +63,10 @@ struct Simulation::Player
 	PlayerState state;
 	PlayerInput input;
 	JPH::Ref<JPH::CharacterVirtual> character;
+	PlayerWeapon weapon;
+	// the blow that has begun
+	std::optional<AnimationFacts> attack;
+	std::size_t next_hit = 0;
 };
 
 Simulation::Simulation(Collision& collision) : collision(collision), memory(std::make_unique<Memory>()) {}
@@ -115,11 +120,17 @@ void Simulation::set_input(std::size_t player, const PlayerInput& input)
 	if (!std::isfinite(current.direction.x) || !std::isfinite(current.direction.y)) current.direction = glm::vec2(0.0f);
 	const float length = glm::length(current.direction);
 	if (length > 1.0f) current.direction /= length;
+	const float aim_length = glm::length(current.aim);
+	current.aim = std::isfinite(aim_length) && aim_length > 0.01f ? current.aim / aim_length : glm::vec3(0.0f);
 }
 
 void Simulation::tick()
 {
-	for (const std::unique_ptr<Player>& player : players) move(*player);
+	for (std::size_t i = 0; i < players.size(); i++)
+	{
+		fight(i);
+		move(*players[i]);
+	}
 	tick_count++;
 	if (!characters) return;
 	std::vector<PlayerBody> bodies;
@@ -151,11 +162,100 @@ glm::vec2 Simulation::avoid_characters(glm::vec3 position, glm::vec2 velocity) c
 	return velocity;
 }
 
+void Simulation::set_weapon(std::size_t player, PlayerWeapon weapon)
+{
+	players.at(player)->weapon = std::move(weapon);
+}
+
+void Simulation::alert_player(std::size_t player)
+{
+	constexpr uint64_t ticks = 6 * ticks_per_second;
+	players.at(player)->state.fight_end_tick = tick_count + ticks;
+}
+
+void Simulation::kill_player(std::size_t index)
+{
+	Player& player = *players.at(index);
+	if (player.state.is_dead) return;
+	player.attack.reset();
+	player.state.is_dead = true;
+	player.state.animation = "die_melee_01";
+	player.state.animation_tick = tick_count;
+}
+
+void Simulation::revive_player(std::size_t index, glm::vec3 position, float yaw)
+{
+	move_player(index, position, yaw);
+	players[index]->attack.reset();
+}
+
+void Simulation::fight(std::size_t index)
+{
+	constexpr uint32_t blow_count = 5;
+	constexpr float usual_seconds = 0.7f;
+	// how far and how much to the side somebody may be to turn there: with a weapon in the hand, and with a bow
+	constexpr float turn_distance = 3.5f;
+	constexpr float turn_angle = 1.9f;
+	constexpr float aim_distance = 45.0f;
+	constexpr float aim_angle = 0.1f;
+	Player& player = *players[index];
+	PlayerState& state = player.state;
+	if (state.is_dead || !characters) return;
+	const CharacterId id = CharacterId(index);
+	const glm::vec3 view(std::sin(state.yaw), std::cos(state.yaw), 0.0f);
+	const glm::vec3 aim = player.input.aim == glm::vec3(0.0f) ? view : player.input.aim;
+	if (player.attack)
+	{
+		const AnimationFacts& attack = *player.attack;
+		const float seconds = float(tick_count - state.animation_tick) * seconds_per_tick;
+		while (player.next_hit < attack.blows.size() && seconds >= attack.blows[player.next_hit])
+		{
+			player.next_hit++;
+			// all of them together are worth one
+			const float strength = 1.0f / float(attack.blows.size());
+			if (!player.weapon.shoots)
+			{
+				characters->strike(id, player.weapon.reach, strength);
+				continue;
+			}
+			const std::optional<glm::vec3> target = characters->find_aim(id, aim, aim_angle, aim_distance);
+			characters->shoot(id, target.value_or(aim), rpg::DamageKind::Ranged, strength);
+		}
+		if (seconds < attack.seconds) return;
+		player.attack.reset();
+		state.animation.clear();
+		state.next_blow = player.input.attacks ? (state.next_blow + 1) % blow_count : 0;
+	}
+	if (!player.input.attacks || !state.is_on_ground) return;
+	const std::string name = player.weapon.shoots ? "ranged_0_" + player.weapon.name : std::format("melee_01_0{}_{}", state.next_blow + 1, player.weapon.name);
+	AnimationFacts facts{.seconds = usual_seconds};
+	if (player.weapon.animation_times)
+	{
+		if (const auto found = player.weapon.animation_times->find(name); found != player.weapon.animation_times->end()) facts = found->second;
+	}
+	if (facts.blows.empty()) facts.blows = {facts.seconds * 0.5f};
+	player.attack = std::move(facts);
+	player.next_hit = 0;
+	state.animation = name;
+	state.animation_tick = tick_count;
+	alert_player(index);
+	const std::optional<glm::vec3> target = player.weapon.shoots ? std::optional(aim) : characters->find_aim(id, aim, turn_angle, turn_distance);
+	if (target && glm::length(glm::vec2(*target)) > 0.01f) state.yaw = std::atan2(target->x, target->y);
+}
+
 void Simulation::move(Player& player)
 {
 	PlayerState& state = player.state;
 	JPH::CharacterVirtual& character = *player.character;
-	const glm::vec2 target = player.input.direction * (player.input.walks ? walk_speed : run_speed);
+	if (state.is_dead) player.input = {};
+	glm::vec2 target = player.input.direction * (player.input.walks ? walk_speed : run_speed);
+	if (player.attack)
+	{
+		// the blow itself moves the character
+		const float speed = player.attack->get_speed(float(tick_count - state.animation_tick) * seconds_per_tick);
+		target = glm::vec2(std::sin(state.yaw), std::cos(state.yaw)) * speed;
+		player.input.jumps = false;
+	}
 	const bool is_supported = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
 	const glm::vec2 horizontal = avoid_characters(state.position, approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick));
 	float vertical = std::max(state.velocity.z - gravity * seconds_per_tick, -max_fall_speed);
@@ -188,7 +288,7 @@ void Simulation::move(Player& player)
 	if (velocity.z > 0.0f && actual.z < velocity.z * 0.5f) velocity.z = 0.0f;
 	if (state.is_on_ground && !jumps) velocity.z = 0.0f;
 	state.velocity = velocity;
-	if (glm::length(player.input.direction) > 0.1f) state.yaw = turn_towards(state.yaw, std::atan2(player.input.direction.x, player.input.direction.y), turn_speed * seconds_per_tick);
+	if (glm::length(player.input.direction) > 0.1f && !player.attack) state.yaw = turn_towards(state.yaw, std::atan2(player.input.direction.x, player.input.direction.y), turn_speed * seconds_per_tick);
 
 	// at an edge, it could slip off again
 	const auto has_firm_ground = [&] { return collision.cast_ray(state.position + glm::vec3(0.0f, 0.0f, max_step_height), glm::vec3(0.0f, 0.0f, -1.0f), max_step_height * 1.2f).has_value(); };

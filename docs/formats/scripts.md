@@ -25,6 +25,8 @@ They call functions of the table `Script`. Those that do something take as long 
 - `LookAtAngle(degrees)`: 0 is against the second axis, and it grows clockwise as seen from above.
 - `CreateVar(0, character, type, name)` makes a variable that is saved with the game. The types are 0 integer, 1 number, 2 text, 3 position (three values). `GetVarHandle` gives -1 if there is none.
 - `GiveNPCList(range, ...)` puts the friends nearby into the global table `NPCList`.
+- `GiveEnemy()`: whom it fights, or -1. `MeleeAttack(character, seconds, fast)` and `RangedAttack(character, seconds)` go there and strike once; `fast` allows a strike while running.
+  `GetLineOfSight(character, seconds)` goes to where it sees it, `UseSkill(name, level, character)` uses a skill. `IsMeleeAttackPossible()`: if it isn't, most of them flee.
 - `UpdateWhenCulled()`: usually, characters do nothing while the player is further away than they can be seen.
 
 Two scripts that nothing uses aren't valid: `allskills.lua` and `CombatAndHeal.lua`. The five `FF3_Gold_commander...` have lines outside of all functions.

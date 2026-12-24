@@ -429,6 +429,26 @@ private:
 	}
 };
 
+// Those that the catalog has for the weapon or profession of the character. Its own one comes first; it is empty if the animations are in the file of the character.
+std::vector<std::string> find_animation_files(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, const std::string& own_file)
+{
+	std::vector<std::string> animation_files;
+	if (!own_file.empty()) animation_files.push_back(own_file);
+	const std::string_view short_name = name.substr(name.find_last_of('/') + 1);
+	const formats::CharacterCatalog::Template* const character = catalog.find_template(short_name.substr(0, short_name.find_last_of('.')));
+	if (!character) return animation_files;
+	const formats::CharacterCatalog::Prototype& prototype = catalog.prototypes[character->prototype];
+	for (const formats::CharacterCatalog::AnimationFile& file : prototype.animation_files)
+	{
+		// the faces while they talk
+		if (formats::to_lower(file.name).contains("lipsync")) continue;
+		std::string path = std::format("{}{}/{}", character_directory, prototype.name, file.name);
+		const bool fits = ((file.sub_classes & 1u) != 0 || (file.sub_classes & character->sub_classes) != 0);
+		if (fits && files.find(path) && formats::normalize_path(path) != formats::normalize_path(own_file)) animation_files.push_back(std::move(path));
+	}
+	return animation_files;
+}
+
 AnimatedModel load_character(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, const formats::NifFile& file, const formats::NifTemplate& character, std::string_view name, TextureCache& textures, const Outfit& outfit)
 {
 	const Clothes clothes(files, catalog, name, outfit);
@@ -442,6 +462,7 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 		builder.add(file, name, skeleton->root);
 		has_skeleton = true;
 	}
+	std::string own_animation_file;
 	// kinds of characters that many have in common keep their skeleton and animations in files of their own
 	for (const uint32_t part : character.parts)
 	{
@@ -454,8 +475,9 @@ AnimatedModel load_character(const formats::GameFiles& files, const formats::Cha
 		const std::string skeleton_name = resolve_path(actor_name, kfm.skeleton_file);
 		const formats::NifFile skeleton = read_file(files, skeleton_name);
 		for (const uint32_t root : skeleton.roots) builder.add(skeleton, skeleton_name, root);
-		result.animation_file = actor_name;
+		own_animation_file = actor_name;
 	}
+	result.animation_files = find_animation_files(files, catalog, name, own_animation_file);
 	for (const uint32_t part : character.parts)
 	{
 		const formats::NifTemplateMesh* const mesh = file.find<formats::NifTemplateMesh>(part);
@@ -530,7 +552,7 @@ AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::C
 AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures)
 {
 	AnimatedModel result = load_model_alone(files, catalog, name, textures);
-	if (!result.animation_file.empty()) append_animations(result.animations, load_animations(files, result.animation_file));
+	for (const std::string& animation_file : result.animation_files) append_animations(result.animations, load_animations(files, animation_file));
 	return result;
 }
 } // namespace model

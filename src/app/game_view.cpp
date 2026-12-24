@@ -1,6 +1,7 @@
 #include "app/game_view.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <random>
@@ -20,6 +21,7 @@ namespace
 {
 constexpr const char* character_file = "Win32/Characters/Templates/PlayerHumanMale.cat";
 constexpr const char* character_animations = "Win32/Characters/HumanMale/Player_M_Base.kfm";
+constexpr const char* death_animations = "Win32/Characters/HumanMale/Human_M_Die.kfm";
 constexpr const char* player_speaker = "Player";
 // what the camera looks at, above the feet
 constexpr float eye_height = 1.55f;
@@ -93,16 +95,28 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 		if (start.position) first_level->position = {(*start.position)[0], (*start.position)[1], (*start.position)[2]};
 		if (start.direction) first_level->yaw = glm::radians((*start.direction)[0]);
 	}
-	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }});
+	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }});
 	game->start(first_level);
 	change_level();
 	if (start.direction) camera_pitch = glm::radians((*start.direction)[1]);
 }
 
+std::vector<std::string> GameView::get_player_animation_files(const std::string& weapon) const
+{
+	std::string name = weapon;
+	std::ranges::transform(name, name.begin(), [](unsigned char letter) { return char(std::toupper(letter)); });
+	return {std::format("Win32/Characters/HumanMale/Player_M_Base_{}.kfm", name), character_animations, death_animations};
+}
+
 void GameView::dress_player()
 {
-	const std::shared_ptr<const model::CharacterModel> source = library.load(character_file, character_animations, game->get_outfit(own_player));
-	player_view.emplace(source, renderer.add_model(source->model));
+	holds_weapons = game->get_simulation() && game->get_simulation()->is_fighting(own_player);
+	const std::string weapon = game->get_weapon_name(own_player);
+	weapon_ending = "_" + weapon;
+	const std::shared_ptr<const model::CharacterModel> source = library.load(character_file, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
+	const auto [renderer_model, is_new] = player_models.try_emplace(source.get());
+	if (is_new) renderer_model->second = renderer.add_model(source->model);
+	player_view.emplace(source, renderer_model->second);
 	outfit_version = game->get_outfit_version();
 }
 
@@ -113,6 +127,8 @@ void GameView::change_level()
 	if (formats::to_lower(directory) != formats::to_lower(scene.get_level().name))
 	{
 		scene.load(game->get_episode(), directory, lighting_name);
+		player_view.reset();
+		player_models.clear();
 		characters.clear();
 		dress_player();
 	}
@@ -164,6 +180,17 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	const float forward = get_direction(vkte::Key::W, vkte::Key::S);
 	input.movement.direction = glm::vec2(std::cos(camera_yaw), -std::sin(camera_yaw)) * right + glm::vec2(std::sin(camera_yaw), std::cos(camera_yaw)) * forward;
 	input.movement.walks = walks;
+	if (captures_mouse())
+	{
+		input.movement.attacks = input.movement.attacks || event_handler.is_key_down(vkte::Key::MouseLeft);
+		// what is in the middle of the picture, as seen from the shoulder
+		constexpr float far_away = 60.0f;
+		constexpr float shoulder_height = 1.35f;
+		const glm::vec3 view(std::cos(camera_pitch) * std::sin(camera_yaw), std::cos(camera_pitch) * std::cos(camera_yaw), std::sin(camera_pitch));
+		const glm::vec3 start = camera.position + view * camera_distance;
+		const float distance = game->get_collision()->cast_ray(start, view, far_away).value_or(far_away);
+		input.movement.aim = start + view * distance - (shown_position + glm::vec3(0.0f, 0.0f, shoulder_height));
+	}
 	// these last until the next tick
 	input.movement.jumps = input.movement.jumps || event_handler.was_key_pressed(vkte::Key::Space);
 	input.interacts = input.interacts || event_handler.was_key_pressed(vkte::Key::E);
@@ -190,7 +217,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
 	if (game->get_level_request()) change_level();
-	if (outfit_version != game->get_outfit_version()) dress_player();
+	if (outfit_version != game->get_outfit_version() || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
 	if (visibility_version != game->get_visibility_version())
 	{
 		scene.filter([this](const std::string& name) { return game->is_scenery_visible(name); }, [this](const world::Item& item) { return game->is_item_visible(item) ? std::optional(game->get_item_transform(item)) : std::nullopt; });
@@ -202,7 +229,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	constexpr float max_step = 2.0f;
 	shown_position = glm::distance(last_state.position, state.position) < max_step ? glm::mix(last_state.position, state.position, part) : state.position;
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
-	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : std::string()}, seconds);
+	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
 
 	const bool is_dialog_camera = place_story_camera();
 	if (!is_dialog_camera) place_camera(seconds);
@@ -283,7 +310,7 @@ void GameView::draw_debug_ui()
 	const sim::PlayerState& state = game->get_simulation()->get_player(own_player);
 	ImGui::Text("%s", scene.get_level().name.c_str());
 	ImGui::Text("At %.1f, %.1f, %.1f, %.1f m/s, %s", double(state.position.x), double(state.position.y), double(state.position.z), double(glm::length(state.velocity)), state.is_on_ground ? "on the ground" : "in the air");
-	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to talk and to use things, I for the inventory, L for quests", walks ? "run" : "walk");
+	ImGui::Text("WASD to move, Space to jump, Tab to %s, E to talk and to use things, left mouse button to fight, I for the inventory, L for quests", walks ? "run" : "walk");
 	ImGui::Text("Escape %s", is_mouse_captured ? "releases the mouse" : "gives the mouse to the camera");
 }
 
@@ -295,6 +322,7 @@ void GameView::draw_overlay()
 	if (shows_quests) draw_quests();
 	if (shows_inventory) draw_inventory();
 	if (game->get_open_container()) draw_container();
+	draw_fight();
 	draw_text(insert_keys(game->get_hint()), 0.05f, false, 0.8f);
 	draw_text(game->get_notice(), 0.6f, true, 0.8f);
 	if (game->get_dialog() || game->get_message()) return;
@@ -378,17 +406,80 @@ void GameView::draw_quests() const
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
+
+std::optional<ImVec2> GameView::project(glm::vec3 place) const
+{
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const glm::vec4 projected = camera.get_view_projection(screen.x / screen.y, field_of_view) * glm::vec4(place, 1.0f);
+	if (projected.w < 0.1f) return std::nullopt;
+	return ImVec2((projected.x / projected.w + 1.0f) / 2.0f * screen.x, (1.0f - projected.y / projected.w) / 2.0f * screen.y);
+}
+
+void GameView::draw_fight() const
+{
+	if (game->get_dialog() || game->is_cutscene() || game->get_camera_shot()) return;
+	constexpr ImU32 health_color = IM_COL32(190, 35, 30, 255);
+	constexpr ImU32 mana_color = IM_COL32(45, 85, 200, 255);
+	ImDrawList* const list = ImGui::GetBackgroundDrawList();
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const float unit = get_font_size();
+	const auto draw_bar = [&](ImVec2 start, ImVec2 size, float part, ImU32 color)
+	{
+		list->AddRectFilled(ImVec2(start.x - 2.0f, start.y - 2.0f), ImVec2(start.x + size.x + 2.0f, start.y + size.y + 2.0f), IM_COL32(0, 0, 0, 170));
+		list->AddRectFilled(start, ImVec2(start.x + size.x * std::clamp(part, 0.0f, 1.0f), start.y + size.y), color);
+	};
+	const sim::Characters& all = *game->get_simulation()->get_characters();
+	for (std::size_t i = 0; i < all.get_count(); i++)
+	{
+		const sim::CharacterState& state = all.get_state(i);
+		const world::Character& source = all.get_source(i);
+		constexpr float max_distance = 35.0f;
+		if (state.is_dead || !state.is_on_stage || !state.is_awake || !all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(i)) || (!state.is_fighting && state.health >= state.max_health) || glm::distance(state.position, shown_position) > max_distance) continue;
+		const std::optional<ImVec2> place = project(state.position + glm::vec3(0.0f, 0.0f, source.height + 0.2f));
+		if (!place) continue;
+		const ImVec2 size(unit * 4.0f, unit * 0.3f);
+		draw_bar(ImVec2(place->x - size.x / 2.0f, place->y), size, state.health / state.max_health, health_color);
+		const std::string name = std::format("{}{}{}", source.title, source.title.empty() ? "Level " : ", level ", source.combat.level);
+		const float font_size = unit * 0.6f;
+		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
+		list->AddText(ImGui::GetFont(), font_size, ImVec2(place->x - extent.x / 2.0f, place->y - extent.y - 3.0f), text_color, name.c_str());
+	}
+	for (const sim::Projectile& projectile : all.get_projectiles())
+	{
+		const std::optional<ImVec2> front = project(projectile.position);
+		const std::optional<ImVec2> back = project(projectile.position - glm::normalize(projectile.velocity) * 0.8f);
+		if (!front || !back) continue;
+		const float size = std::clamp(unit * 4.0f / std::max(glm::distance(projectile.position, camera.position), 1.0f), 1.5f, unit);
+		if (projectile.kind == rpg::DamageKind::Magic) list->AddCircleFilled(*front, size, IM_COL32(255, 150, 60, 230));
+		else list->AddLine(*back, *front, IM_COL32(230, 215, 180, 255), std::max(size * 0.4f, 1.5f));
+	}
+	const rpg::Hero& hero = game->get_hero(own_player);
+	const ImVec2 size(unit * 11.0f, unit * 0.7f);
+	const ImVec2 start(unit, screen.y - unit * 3.0f);
+	draw_bar(start, size, hero.health / float(rpg::get_max_health(hero)), health_color);
+	draw_bar(ImVec2(start.x, start.y + unit), size, hero.mana / float(rpg::get_max_mana(hero)), mana_color);
+	if (weapon_ending == "_bow" && holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
+	// a red shade for a moment after a blow
+	constexpr float shade_ticks = 20.0f;
+	const float age = float(game->get_tick_count() - game->get_last_hit_tick());
+	if (game->get_last_hit_tick() > 0 && age < shade_ticks) list->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(160, 0, 0, int(70.0f * (1.0f - age / shade_ticks))));
+}
+
 void GameView::draw_target()
 {
 	if (!target) return;
 	std::string name;
+	const char* action = "Use";
 	glm::vec3 place(0.0f);
 	if (target->kind == game::Target::Kind::Character)
 	{
 		const sim::Characters& all = *game->get_simulation()->get_characters();
 		if (target->index >= all.get_count()) return;
 		name = all.get_source(target->index).title;
-		place = all.get_state(target->index).position + glm::vec3(0.0f, 0.0f, all.get_source(target->index).height + 0.25f);
+		const bool is_dead = all.get_state(target->index).is_dead;
+		action = is_dead ? "Search" : "Talk";
+		if (is_dead && !name.empty()) name += " (dead)";
+		place = all.get_state(target->index).position + glm::vec3(0.0f, 0.0f, is_dead ? 0.6f : all.get_source(target->index).height + 0.25f);
 	}
 	else
 	{
@@ -396,15 +487,14 @@ void GameView::draw_target()
 		name = item.title;
 		place = glm::vec3(game->get_item_transform(item)[3]) + glm::vec3(0.0f, 0.0f, item.type == "Door" ? 1.6f : 0.9f);
 	}
-	const std::string text = std::format("E: {}", name.empty() ? (target->kind == game::Target::Kind::Character ? "Talk" : "Use") : name);
+	const std::string text = std::format("E: {}", name.empty() ? std::string(action) : name);
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	const glm::vec4 projected = camera.get_view_projection(screen.x / screen.y, field_of_view) * glm::vec4(place, 1.0f);
 	const float size = get_font_size() * 0.85f;
 	const float margin = size * 0.4f;
 	const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, screen.x, 0.0f, text.c_str());
 	// what is behind the camera is named at the lower end
 	ImVec2 position((screen.x - extent.x) / 2.0f, screen.y * 0.75f);
-	if (projected.w > 0.1f) position = ImVec2((projected.x / projected.w + 1.0f) / 2.0f * screen.x - extent.x / 2.0f, (1.0f - projected.y / projected.w) / 2.0f * screen.y - extent.y);
+	if (const std::optional<ImVec2> projected = project(place)) position = ImVec2(projected->x - extent.x / 2.0f, projected->y - extent.y);
 	position.x = std::clamp(position.x, margin, std::max(screen.x - extent.x - margin, margin));
 	position.y = std::clamp(position.y, margin, screen.y * 0.85f);
 	ImDrawList* const list = ImGui::GetForegroundDrawList();

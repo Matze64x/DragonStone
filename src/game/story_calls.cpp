@@ -43,6 +43,12 @@ int32_t get_integer(std::span<const story::Value> parameters, std::size_t index)
 	const int32_t* const integer = index < parameters.size() ? std::get_if<int32_t>(&parameters[index]) : nullptr;
 	return integer ? *integer : int32_t(get_number(parameters, index));
 }
+
+// some rules leave out that the engine is meant
+std::span<const story::Value> skip_engine(std::span<const story::Value> parameters)
+{
+	return get_text(parameters, 0) == engine_object ? parameters.subspan(1) : parameters;
+}
 } // namespace
 
 void Game::add_story_calls()
@@ -70,6 +76,12 @@ void Game::add_story_calls()
 		{"CharacterIsQuestNPC", &Game::call_character_set_quest_mark},
 		{"CharacterDies", &Game::call_character_dies},
 		{"CharacterDiesWithLoot", &Game::call_character_dies},
+		{"CharacterSetCanAttack", &Game::call_character_set_can_attack},
+		{"CharacterSetCanBeAttacked", &Game::call_character_set_can_be_attacked},
+		{"SetCharacterAlignmentToFaction", &Game::call_align_character_to_faction},
+		{"SetCharacterAlignmentToCharacter", &Game::call_align_character_to_character},
+		{"SetFactionAlignmentToFaction", &Game::call_align_faction_to_faction},
+		{"SetFactionAlignmentToCharacter", &Game::call_align_faction_to_character},
 		{"CharacterAddQuest", &Game::call_add_quest},
 		{"CharacterSetQuestStatus", &Game::call_set_quest_status},
 		{"CharacterAddGold", &Game::call_add_gold},
@@ -301,10 +313,65 @@ void Game::call_character_dies(Values parameters)
 	const std::string name = get_name(parameters, 0);
 	if (name == player_name) return;
 	CharacterRecord& record = character_records[name];
-	if (!record.is_on_stage.value_or(true)) return;
-	record.is_on_stage = false;
-	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_on_stage(*character, false);
+	if (record.is_dead || !record.is_on_stage.value_or(true)) return;
+	// the story is told as soon as it is reported
+	if (const std::optional<std::size_t> character = find_character(name)) return simulation->get_characters()->kill(*character, sim::no_character);
+	record.is_dead = true;
 	raise("CharacterIsKilled", {"CHARACTER_" + name});
+}
+
+void Game::call_character_set_can_attack(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	character_records[name].can_attack = get_integer(parameters, 1) != 0;
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_can_attack(*character, character_records[name].can_attack);
+}
+
+void Game::call_character_set_can_be_attacked(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	character_records[name].can_be_attacked = get_integer(parameters, 1) != 0;
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_can_be_attacked(*character, character_records[name].can_be_attacked);
+}
+
+void Game::call_align_character_to_faction(Values parameters)
+{
+	parameters = skip_engine(parameters);
+	const std::string name = get_name(parameters, 0);
+	const std::string faction = formats::to_lower(get_text(parameters, 1));
+	if (name == player_name)
+	{
+		factions.set_attitude(player_name, faction, get_integer(parameters, 2));
+		return update_factions();
+	}
+	character_records[name].faction_attitudes[faction] = get_integer(parameters, 2);
+	if (const std::optional<std::size_t> character = find_character(name)) apply_attitudes(*character, character_records[name]);
+}
+
+void Game::call_align_character_to_character(Values parameters)
+{
+	parameters = skip_engine(parameters);
+	const std::string name = get_name(parameters, 0);
+	// that of the players themselves is what the others think of them
+	if (name == player_name) return;
+	character_records[name].character_attitudes[get_name(parameters, 1)] = get_integer(parameters, 2);
+	if (const std::optional<std::size_t> character = find_character(name)) apply_attitudes(*character, character_records[name]);
+}
+
+void Game::call_align_faction_to_faction(Values parameters)
+{
+	parameters = skip_engine(parameters);
+	factions.set_attitude(get_text(parameters, 0), get_text(parameters, 1), get_integer(parameters, 2));
+	update_factions();
+}
+
+void Game::call_align_faction_to_character(Values parameters)
+{
+	parameters = skip_engine(parameters);
+	// the rules only do that with the players
+	if (get_name(parameters, 1) != player_name) return;
+	factions.set_attitude(get_text(parameters, 0), player_name, get_integer(parameters, 2));
+	update_factions();
 }
 
 void Game::call_add_quest(Values parameters)

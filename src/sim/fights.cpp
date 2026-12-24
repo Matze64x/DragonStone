@@ -37,6 +37,8 @@ constexpr float projectile_radius = 0.15f;
 constexpr float stagger_part = 0.08f;
 constexpr double stagger_pause = 3.0;
 constexpr float healed_part = 0.3f;
+// where players shoot from, as a part of the height
+constexpr float shoulder_part = 0.75f;
 
 float get_distance_to_line(glm::vec3 point, glm::vec3 start, glm::vec3 end)
 {
@@ -505,9 +507,32 @@ std::size_t Characters::strike(CharacterId attacker, float strike_reach, float s
 	return hits;
 }
 
+std::optional<glm::vec3> Characters::find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const
+{
+	const std::optional<glm::vec3> position = find_position(attacker);
+	const float length = glm::length(direction);
+	if (!position || !(length > 0.01f)) return std::nullopt;
+	const glm::vec3 start = *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part);
+	std::optional<glm::vec3> best;
+	float best_angle = max_angle;
+	for (std::size_t i = 0; i < characters.size(); i++)
+	{
+		const CharacterId id = to_id(i);
+		if (!can_be_target(id) || !are_enemies(attacker, id)) continue;
+		const glm::vec3 way = characters[i].state.position + glm::vec3(0.0f, 0.0f, characters[i].source.height * 0.6f) - start;
+		const float distance = glm::length(way);
+		if (distance > max_distance || distance < 0.01f) continue;
+		const float angle = std::acos(std::clamp(glm::dot(way / distance, direction / length), -1.0f, 1.0f));
+		if (angle >= best_angle || collision.cast_ray(start, way / distance, distance)) continue;
+		best_angle = angle;
+		best = way;
+	}
+	return best;
+}
+
 void Characters::shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength)
 {
-	if (const std::optional<glm::vec3> position = find_position(attacker)) launch(attacker, *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * 0.75f), direction, kind, strength);
+	if (const std::optional<glm::vec3> position = find_position(attacker)) launch(attacker, *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part), direction, kind, strength);
 }
 
 void Characters::launch(CharacterId owner, glm::vec3 start, glm::vec3 direction, rpg::DamageKind kind, float strength)

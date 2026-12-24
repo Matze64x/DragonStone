@@ -446,3 +446,15 @@ TEST_CASE("events of animations tell when something hits and how fast it goes")
 	CHECK(facts.get_speed(0.3f) == 2.5f);
 	CHECK(facts.get_speed(0.7f) == 0.0f);
 }
+
+TEST_CASE("a script that fails in a fight goes on in peace")
+{
+	TestWorld world;
+	add_enemy(world, "Lawyer", {0.0f, 10.0f, 0.0f}, "local function BehaveCombatPrimary(OwnerId)\nScript.Nonsense()\nend");
+	world.setup.characters.back().script = "Lawyer.lua";
+	world.run(2.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK_FALSE(world.characters->take_problems().empty());
+	CHECK_FALSE(world.get(0).is_fighting);
+	world.run(2.0f, {{0.0f, 0.0f, 0.0f}});
+	CHECK(world.characters->take_problems().empty());
+}

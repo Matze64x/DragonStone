@@ -199,7 +199,7 @@ TEST_CASE("players take things, open containers and put on clothes")
 		tick({.interacts = true});
 	};
 	const rpg::Hero& hero = game.get_hero(0);
-	CHECK(game.get_outfit(0) == model::Outfit{{"torso", "Torso_Coat"}});
+	CHECK(game.get_outfit(0, false) == model::Outfit{{"torso", "Torso_Coat"}});
 
 	use(1);
 	use(2);
@@ -227,7 +227,7 @@ TEST_CASE("players take things, open containers and put on clothes")
 	const uint64_t version = game.get_outfit_version();
 	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeOff, .slot = "torso"}});
 	CHECK(game.get_outfit_version() != version);
-	CHECK(game.get_outfit(0).empty());
+	CHECK(game.get_outfit(0, false).empty());
 	// without points, nothing happens
 	tick({.command = game::PlayerInput::Command{.kind = Kind::RaiseStat, .number = 1}});
 	CHECK(hero.stats.strength == 1);
@@ -262,4 +262,77 @@ TEST_CASE("the story knows when the players come into a level and leave it")
 	game.enter(level);
 	CHECK(read_messages(game).empty());
 	CHECK(game.take_problems().empty());
+}
+
+TEST_CASE("enemies that die give experience and leave something behind")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_text = [](const std::string& name, const std::string& text) { return TestElement{.name = name, .attributes = {}, .children = {}, .text = text}; };
+	const auto make_prototype = [&](const std::string& name, const std::string& damage)
+	{
+		const TestElement stats = make_element("BaseStats", {}, {make_element("Stat", {{"Type", "Experience"}, {"Value", "13"}}), make_element("Stat", {{"Type", "Sight"}, {"Value", "5"}})});
+		return make_element("Character", {{"UUID", name}}, {stats, make_text("DefaultLevel", "1"), make_text("CanStillMelee", "1"), make_text("MinimumMeleeDamage", damage), make_text("MaximumMeleeDamage", damage), make_text("FactionName", "Trolls"), make_text("TreasureID", "Pockets"), make_text("DefaultScript", "fight.lua")});
+	};
+	const auto make_character = [](const std::string& name, const std::string& prototype, int number)
+	{
+		TestElement character = make_item(name, prototype, number);
+		character.name = "Character";
+		return character;
+	};
+	const std::string script = "local function BehaveNormal(id)\nwhile 1 do Script.Wait(1) end\nend\nlocal function BehaveCombatPrimary(id)\nwhile 1 do\nlocal enemy = Script.GiveEnemy()\nif enemy ~= -1 then Script.MeleeAttack(enemy, 5, 0) end\nScript.Wait(0.1)\nend\nend\n";
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_characterprototypes.xml", make_xml(make_element("Characters", {}, {make_prototype("Weak", "1"), make_prototype("Strong", "1000")}))},
+		{episode + "rpgstats_alignments.xml", make_xml(make_element("Alignments", {}, {make_element("Rules", {}, {make_element("Rule", {{"First", "Evil"}, {"Second", "Player"}, {"Value", "0"}})}), make_element("Groups", {}, {make_element("Group", {{"GroupName", "Trolls"}}, {make_element("Parent", {{"ParentName", "Evil"}})})})}))},
+		{episode + "Regions\\Valley\\Characters\\a.xml", make_xml(make_element("CRpgStats_V2_CharacterManager", {}, {make_character("Troll_1", "Weak", 1), make_character("Troll_2", "Strong", 5)}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"Scripts\\fight.lua", script},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	REQUIRE(level.characters.size() == 2);
+	CHECK(level.characters[0].combat.experience == 13);
+	CHECK(level.characters[1].combat.max_melee_damage == 1000);
+	game.enter(level);
+	read_messages(game);
+	// nothing is below the characters, so everybody floats where they are put
+	const auto fight = [&](float x, int max_ticks, const auto& is_over)
+	{
+		for (int i = 0; i < max_ticks && !is_over(); i++)
+		{
+			if (!game.is_dead(0)) game.get_simulation()->move_player(0, {x, -1.2f, 0.0f}, 0.0f);
+			const game::PlayerInput input{.movement = {.attacks = true}};
+			game.tick(std::span(&input, 1));
+		}
+	};
+	const auto get_state = [&](std::size_t character) { return game.get_simulation()->get_characters()->get_state(character); };
+	CHECK(game.get_simulation()->get_characters()->are_enemies(0, sim::Characters::to_id(0)));
+	// a hit for each blow of the simulation itself, as a player in the air can't begin one
+	for (int i = 0; i < 100 && !get_state(0).is_dead; i++)
+	{
+		game.get_simulation()->move_player(0, {10.0f, -1.2f, 0.0f}, 0.0f);
+		game.tick({});
+		game.get_simulation()->get_characters()->strike(0, 1.5f, 1.0f);
+	}
+	game.tick({});
+	CHECK(get_state(0).is_dead);
+	CHECK(game.get_hero(0).experience == 13);
+	CHECK_FALSE(game.has_loot(0));
+
+	fight(50.0f, 600, [&] { return game.is_dead(0); });
+	CHECK(game.is_dead(0));
+	CHECK(game.get_simulation()->get_player(0).is_dead);
+	fight(50.0f, 600, [&] { return !game.is_dead(0); });
+	CHECK_FALSE(game.is_dead(0));
+	CHECK(game.get_hero(0).health == float(rpg::get_max_health(game.get_hero(0))));
+
+	// whoever died isn't there anymore when the players come back
+	game.request_level({.level_directory = "World/Valley/Main"});
+	game.enter(level);
+	CHECK_FALSE(get_state(0).is_on_stage);
+	CHECK(get_state(1).is_on_stage);
 }

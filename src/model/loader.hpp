@@ -21,8 +21,8 @@ struct AnimatedModel
 {
 	Model model;
 	std::vector<Animation> animations;
-	// a KFM file with more of them, which others with the same skeleton use as well; may be empty
-	std::string animation_file;
+	// KFM files with more of them, which others with the same skeleton use as well
+	std::vector<std::string> animation_files;
 };
 
 // what load_model() needs to know about characters

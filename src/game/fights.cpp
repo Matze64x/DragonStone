@@ -1,0 +1,162 @@
+// what fights mean for the players and the story
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <utility>
+
+#include "formats/text.hpp"
+#include "game/game.hpp"
+#include "rpg/combat.hpp"
+#include "rpg/treasure.hpp"
+
+namespace game
+{
+namespace
+{
+constexpr const char* player_object = "CHARACTER_Player";
+constexpr const char* player_name = "player";
+
+bool is_player(sim::CharacterId id)
+{
+	return id >= 0 && id < sim::first_character_id;
+}
+
+std::string get_body_id(const std::string& name)
+{
+	return "body/" + formats::to_lower(name);
+}
+} // namespace
+
+std::string Game::get_weapon_name(std::size_t player) const
+{
+	const auto& worn = heroes.at(player).inventory.get_worn();
+	const auto get_type = [&](const char* slot) -> std::string
+	{
+		const auto stack = worn.find(slot);
+		const world::ItemPrototype* const prototype = stack == worn.end() ? nullptr : item_data.find(stack->second.prototype);
+		return prototype ? prototype->sub_type : std::string();
+	};
+	const std::string right = get_type("handR");
+	const std::string left = get_type("handL");
+	if (right == "WeaponBow" || left == "WeaponBow") return "bow";
+	if (right.ends_with("2H") || left.ends_with("2H")) return "2hsw";
+	if (right.ends_with("1H") && left.ends_with("1H")) return "dw";
+	if (right.ends_with("1H") || left.ends_with("1H")) return right == "WeaponShield" || left == "WeaponShield" ? "1hsh" : "1h";
+	return "ua";
+}
+
+void Game::tick_heroes()
+{
+	constexpr uint64_t rest_ticks = 5 * sim::ticks_per_second;
+	constexpr uint64_t death_ticks = 4 * sim::ticks_per_second;
+	// of the whole health and mana, per second
+	constexpr float healing = 0.05f;
+	rpg::Hero& hero = heroes.front();
+	if (is_dead(0))
+	{
+		if (tick_count < death_tick + death_ticks) return;
+		hero.health = float(rpg::get_max_health(hero));
+		simulation->revive_player(0, arrival.position + glm::vec3(0.0f, 0.0f, 0.1f), arrival.yaw);
+	}
+	const rpg::Fighter fighter = rpg::make_fighter(hero, item_data);
+	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
+	hero.health = std::min(hero.health, fighter.max_health);
+	const float max_mana = float(rpg::get_max_mana(hero));
+	hero.mana = std::min(hero.mana + max_mana * healing * sim::seconds_per_tick, max_mana);
+	simulation->get_characters()->set_player_fighter(0, fighter);
+	if (armed_version == outfit_version) return;
+	armed_version = outfit_version;
+	const std::string name = get_weapon_name(0);
+	const float reach = name == "ua" ? 0.9f : name == "2hsw" ? 1.7f : 1.3f;
+	simulation->set_weapon(0, {.name = name, .animation_times = setup.get_player_animation_times ? setup.get_player_animation_times(name) : nullptr, .shoots = name == "bow", .reach = reach});
+}
+
+std::string Game::get_object(sim::CharacterId id) const
+{
+	if (is_player(id)) return player_object;
+	const std::size_t index = std::size_t(id - sim::first_character_id);
+	const sim::Characters& characters = *simulation->get_characters();
+	return id >= sim::first_character_id && index < characters.get_count() ? "CHARACTER_" + characters.get_source(index).name : std::string();
+}
+
+void Game::handle_blow(const sim::Characters::Report& report)
+{
+	const sim::Characters& characters = *simulation->get_characters();
+	const auto get_prototype = [&](sim::CharacterId id) { return is_player(id) ? std::string("CHARACTERPROTOTYPE_Player") : "CHARACTERPROTOTYPE_" + characters.get_source(std::size_t(id - sim::first_character_id)).prototype; };
+	const std::string attacker = get_object(report.attacker);
+	const std::string victim = get_object(report.victim);
+	if (is_player(report.attacker)) simulation->alert_player(std::size_t(report.attacker));
+	if (is_player(report.victim) && !is_dead(0) && !dialog && !cutscene && !camera_shot)
+	{
+		rpg::Hero& hero = heroes.front();
+		simulation->alert_player(0);
+		last_hit_tick = tick_count;
+		hero.health = std::max(hero.health - report.blow.damage, 0.0f);
+		if (is_dead(0))
+		{
+			death_tick = tick_count;
+			simulation->kill_player(0);
+			open_container.reset();
+			show_notice("You have died.");
+		}
+	}
+	if (attacker.empty() || victim.empty()) return;
+	raise("CharacterAttackedCharacter", {attacker, victim});
+	raise("CharacterPrototypeAttackedCharacter", {get_prototype(report.attacker), victim});
+}
+
+void Game::handle_death(const sim::Characters::Report& report)
+{
+	const world::Character source = simulation->get_characters()->get_source(report.character);
+	const std::string name = formats::to_lower(source.name);
+	character_records[name].is_dead = true;
+	ItemRecord& body = item_records[get_body_id(name)];
+	body.has_treasure = true;
+	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
+	const std::string victim = "CHARACTER_" + source.name;
+	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
+	if (is_player(report.attacker) && source.combat.experience > 0)
+	{
+		show_notice(std::format("+ {} experience", source.combat.experience));
+		give_experience(source.combat.experience);
+	}
+	if (const std::string attacker = get_object(report.attacker); !attacker.empty())
+	{
+		raise("CharacterKilledCharacter", {attacker, victim});
+		raise("CharacterKilledCharacterPrototype", {attacker, prototype});
+	}
+	raise("CharacterIsKilled", {victim});
+	raise("CharacterPrototypeIsKilled", {prototype});
+}
+
+bool Game::has_loot(std::size_t character) const
+{
+	const auto body = item_records.find(get_body_id(simulation->get_characters()->get_source(character).name));
+	return body != item_records.end() && !body->second.contents.empty();
+}
+
+void Game::loot(std::size_t character)
+{
+	open_container = get_body_id(simulation->get_characters()->get_source(character).name);
+	open_container_position = simulation->get_characters()->get_state(character).position;
+}
+
+void Game::apply_attitudes(std::size_t character, const CharacterRecord& record)
+{
+	sim::Characters& characters = *simulation->get_characters();
+	for (const auto& [faction, attitude] : record.faction_attitudes) characters.set_attitude(character, faction, attitude);
+	for (const auto& [name, attitude] : record.character_attitudes)
+	{
+		if (name == player_name)
+		{
+			for (std::size_t i = 0; i < simulation->get_player_count(); i++) characters.set_attitude(character, sim::CharacterId(i), attitude);
+		}
+		else if (const std::optional<std::size_t> other = characters.find_index(name)) characters.set_attitude(character, sim::Characters::to_id(*other), attitude);
+	}
+}
+
+void Game::update_factions()
+{
+	if (simulation) simulation->get_characters()->set_factions(factions);
+}
+} // namespace game

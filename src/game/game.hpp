@@ -29,6 +29,7 @@
 #include "story/story_machine.hpp"
 #include "world/characters.hpp"
 #include "world/episode.hpp"
+#include "world/factions.hpp"
 #include "world/item_data.hpp"
 #include "world/items.hpp"
 #include "world/level.hpp"
@@ -128,6 +129,8 @@ public:
 		uint64_t seed = 0;
 		// by the file of the model; may be null
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_animation_times;
+		// those of a player with this weapon, see sim::PlayerWeapon; may be null
+		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_player_animation_times;
 	};
 
 	// The files have to outlive it. Throws a std::runtime_error if the game has no story, a FormatError if it isn't valid.
@@ -170,7 +173,15 @@ public:
 	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
 	const world::ItemData& get_item_data() const { return item_data; }
 	// what a player's character wears, for its model
-	model::Outfit get_outfit(std::size_t player) const;
+	model::Outfit get_outfit(std::size_t player, bool holds_weapons) const;
+	// the ending of the animations for what is in the hands
+	std::string get_weapon_name(std::size_t player) const;
+	bool is_dead(std::size_t player) const { return heroes.at(player).health <= 0.0f; }
+	// what is left of a character that has died
+	bool has_loot(std::size_t character) const;
+	// the ticks of the game when a player was hit last
+	uint64_t get_last_hit_tick() const { return last_hit_tick; }
+	uint64_t get_tick_count() const { return tick_count; }
 	// changes whenever that does
 	uint64_t get_outfit_version() const { return outfit_version; }
 	// what the player trades with somebody
@@ -216,6 +227,12 @@ private:
 	struct CharacterRecord
 	{
 		std::optional<bool> is_on_stage;
+		bool is_dead = false;
+		bool can_attack = true;
+		bool can_be_attacked = true;
+		// what it thinks of groups and characters, instead of what its group does; in lower case
+		std::map<std::string, int> faction_attitudes;
+		std::map<std::string, int> character_attitudes;
 		std::optional<std::string> script;
 		std::optional<std::string> dialog;
 		std::optional<LevelRequest> place;
@@ -275,6 +292,8 @@ private:
 	std::unordered_map<std::string, world::Quest> quests;
 	std::unordered_map<std::string, std::string> hints;
 	world::ItemData item_data;
+	// the story changes them
+	world::Factions factions;
 	// the kinds of those that the story knows
 	std::unordered_map<std::string, std::string> story_items;
 
@@ -299,6 +318,11 @@ private:
 	std::vector<std::pair<std::string, std::string>> quest_log;
 	// by player
 	std::vector<rpg::Hero> heroes{1};
+	uint64_t last_hit_tick = 0;
+	uint64_t death_tick = 0;
+	// where the players came into the level
+	LevelRequest arrival;
+	std::optional<uint64_t> armed_version;
 	rpg::Random random;
 	uint64_t outfit_version = 0;
 	uint64_t tick_count = 0;
@@ -356,6 +380,13 @@ private:
 	void tick_areas();
 	void tick_timers();
 	void handle_reports();
+	void handle_blow(const sim::Characters::Report& report);
+	void handle_death(const sim::Characters::Report& report);
+	void tick_heroes();
+	void apply_attitudes(std::size_t character, const CharacterRecord& record);
+	std::string get_object(sim::CharacterId id) const;
+	void loot(std::size_t character);
+	void update_factions();
 	void end_camera_shot();
 	void show_message(Message next);
 	void show_notice(std::string text);
@@ -413,6 +444,12 @@ private:
 	void call_character_set_running_speed(Values parameters);
 	void call_character_set_quest_mark(Values parameters);
 	void call_character_dies(Values parameters);
+	void call_character_set_can_attack(Values parameters);
+	void call_character_set_can_be_attacked(Values parameters);
+	void call_align_character_to_faction(Values parameters);
+	void call_align_character_to_character(Values parameters);
+	void call_align_faction_to_faction(Values parameters);
+	void call_align_faction_to_character(Values parameters);
 	void call_add_quest(Values parameters);
 	void call_set_quest_status(Values parameters);
 	void call_add_gold(Values parameters);

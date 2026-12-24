@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -20,6 +21,22 @@ struct PlayerInput
 	glm::vec2 direction{0.0f};
 	bool walks = false;
 	bool jumps = false;
+	// as long as it is true, one blow follows another
+	bool attacks = false;
+	// where to aim; the direction that the character looks in if it is 0
+	glm::vec3 aim{0.0f};
+};
+
+// what a player fights with
+struct PlayerWeapon
+{
+	// the ending of its animations, such as "1h"
+	std::string name = "ua";
+	// may be null
+	std::shared_ptr<const AnimationTimes> animation_times;
+	bool shoots = false;
+	// beyond the body, in meters
+	float reach = 1.0f;
 };
 
 // Everything about a player that changes, so that it can be saved or sent.
@@ -36,6 +53,13 @@ struct PlayerState
 	// the last place where it stood firmly
 	glm::vec3 safe_position{0.0f};
 	bool is_dead = false;
+	// that is played for a blow or death, in lower case; empty for none
+	std::string animation;
+	uint64_t animation_tick = 0;
+	// which blow of the chain is next
+	uint32_t next_blow = 0;
+	// the weapon is in the hands until then
+	uint64_t fight_end_tick = 0;
 };
 
 // What happens in a level. It only depends on the inputs, not on what is shown or how fast.
@@ -58,6 +82,13 @@ public:
 	const PlayerState& get_player(std::size_t player) const;
 	void turn_player(std::size_t player, float yaw);
 	void move_player(std::size_t player, glm::vec3 position, float yaw);
+	void set_weapon(std::size_t player, PlayerWeapon weapon);
+	void kill_player(std::size_t player);
+	// also brings it back to life
+	void revive_player(std::size_t player, glm::vec3 position, float yaw);
+	bool is_fighting(std::size_t player) const { return get_player(player).fight_end_tick > tick_count; }
+	// keeps the weapon in the hands for a while
+	void alert_player(std::size_t player);
 	// stays until the next one, except that a jump is only for one tick
 	void set_input(std::size_t player, const PlayerInput& input);
 	void tick();
@@ -74,6 +105,7 @@ private:
 	uint64_t tick_count = 0;
 
 	void move(Player& player);
+	void fight(std::size_t index);
 	// takes away the part of the velocity that leads into other characters
 	glm::vec2 avoid_characters(glm::vec3 position, glm::vec2 velocity) const;
 };

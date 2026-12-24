@@ -291,7 +291,14 @@ void Characters::run_script(Character& character)
 	character.action.reset();
 	character.state.animation.clear();
 	character.is_handling_event = false;
-	character.has_failed = status == ScriptHost::Status::Failed;
+	// some only fail in fights, as they call themselves without an end
+	if (status == ScriptHost::Status::Failed && character.mood != Mood::Calm)
+	{
+		character.is_peaceful = true;
+		character.mood = Mood::Calm;
+		character.state.is_fighting = false;
+	}
+	else character.has_failed = status == ScriptHost::Status::Failed;
 	// the usual function never ends by itself; if it does, it begins again, but not all the time
 	character.rest_tick = character.is_usual_run ? get_tick_in(rest_seconds) : tick_count;
 	character.is_usual_run = false;

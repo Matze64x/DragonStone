@@ -25,7 +25,9 @@ AnimationFacts read_animation_facts(float seconds, std::span<const model::Animat
 	AnimationFacts facts{.seconds = seconds};
 	for (const model::Animation::Event& event : events)
 	{
-		const std::string text = formats::to_lower(event.text);
+		std::string text = formats::to_lower(event.text);
+		// some numbers were written with a comma
+		std::ranges::replace(text, ',', '.');
 		if (text.starts_with("hit")) facts.blows.push_back(event.time);
 		else if (text == "cast") facts.casts.push_back(event.time);
 		else if (text.starts_with("v="))

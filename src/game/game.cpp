@@ -44,7 +44,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
@@ -105,8 +105,10 @@ void Game::enter(const world::Level& new_level)
 		const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
 		return entry ? std::optional(read_script(files, *entry)) : std::nullopt;
 	};
-	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = new_level.characters, .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .seed = setup.seed + tick_count}));
+	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = new_level.characters, .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
 	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, 0.1f), request.yaw);
+	arrival = request;
+	armed_version.reset();
 	// what the story did to them while nobody was here
 	std::vector<std::string> names;
 	for (const auto& [name, record] : character_records) names.push_back(name);
@@ -149,6 +151,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		else if (input.skips) dialog->skip();
 	}
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
+	tick_heroes();
 	simulation->tick();
 	handle_reports();
 	tick_dialogs();
@@ -241,6 +244,8 @@ void Game::handle_reports()
 				break;
 			case sim::Characters::Report::Kind::Dialog: begin_remark(report.text); break;
 			case sim::Characters::Report::Kind::Event: set_event(formats::to_lower(report.text), report.value); break;
+			case sim::Characters::Report::Kind::Blow: handle_blow(report); break;
+			case sim::Characters::Report::Kind::Death: handle_death(report); break;
 		}
 	}
 	for (std::string& problem : characters.take_problems()) problems.push_back(std::move(problem));
@@ -415,7 +420,7 @@ void Game::answer_message(uint32_t button)
 
 std::optional<Target> Game::find_target(std::size_t player) const
 {
-	if (!simulation || dialog || cutscene || camera_shot) return std::nullopt;
+	if (!simulation || dialog || cutscene || camera_shot || is_dead(player)) return std::nullopt;
 	const sim::PlayerState& state = simulation->get_player(player);
 	const glm::vec3 position = state.position;
 	const glm::vec2 view(std::sin(state.yaw), std::cos(state.yaw));
@@ -436,7 +441,8 @@ std::optional<Target> Game::find_target(std::size_t player) const
 	for (std::size_t i = 0; i < characters.get_count(); i++)
 	{
 		const sim::CharacterState& other = characters.get_state(i);
-		if (other.is_on_stage && !other.is_dead && !get_dialog_name(i).empty()) consider({.kind = Target::Kind::Character, .index = i}, other.position, 1.0f);
+		const bool can_talk = !other.is_dead && !other.is_fighting && !get_dialog_name(i).empty() && !characters.are_enemies(sim::CharacterId(player), sim::Characters::to_id(i));
+		if (other.is_on_stage && (can_talk || (other.is_dead && has_loot(i)))) consider({.kind = Target::Kind::Character, .index = i}, other.position, 1.0f);
 	}
 	for (std::size_t i = 0; i < level->items.size(); i++)
 	{
@@ -456,7 +462,8 @@ void Game::interact(std::size_t player)
 {
 	const std::optional<Target> target = find_target(player);
 	if (!target) return;
-	if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
+	if (target->kind == Target::Kind::Character && simulation->get_characters()->get_state(target->index).is_dead) loot(target->index);
+	else if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
 	else use_item(level->items[target->index]);
 }
 
@@ -524,8 +531,13 @@ void Game::update_character(const std::string& name)
 		if (!record.place || is_elsewhere || source == all_characters.end()) return;
 		character = characters.add(source->second);
 	}
-	characters.set_on_stage(*character, record.is_on_stage.value_or(true) && !is_elsewhere);
-	if (is_elsewhere) return;
+	const bool is_body = characters.get_state(*character).is_dead;
+	// whoever died earlier isn't there anymore
+	characters.set_on_stage(*character, record.is_on_stage.value_or(true) && !is_elsewhere && (!record.is_dead || is_body));
+	if (is_elsewhere || record.is_dead) return;
+	characters.set_can_attack(*character, record.can_attack);
+	characters.set_can_be_attacked(*character, record.can_be_attacked);
+	apply_attitudes(*character, record);
 	if (record.place) characters.teleport(*character, record.place->position, record.place->yaw);
 	if (record.script && formats::to_lower(*record.script) != formats::to_lower(characters.get_source(*character).script)) characters.set_script(*character, *record.script);
 	characters.set_speeds(*character, record.walking_speed, record.running_speed);

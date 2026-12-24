@@ -42,14 +42,14 @@ void Game::begin_hero()
 	hero.mana = float(rpg::get_max_mana(hero));
 }
 
-model::Outfit Game::get_outfit(std::size_t player) const
+model::Outfit Game::get_outfit(std::size_t player, bool holds_weapons) const
 {
 	model::Outfit outfit;
 	for (const auto& [slot, stack] : heroes.at(player).inventory.get_worn())
 	{
 		const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
 		if (!prototype || prototype->mesh.empty()) continue;
-		outfit[slot == left_hand || slot == right_hand ? get_back_slot(*prototype, slot) : slot] = prototype->mesh;
+		outfit[(slot == left_hand || slot == right_hand) && !holds_weapons ? get_back_slot(*prototype, slot) : slot] = prototype->mesh;
 	}
 	return outfit;
 }
@@ -304,7 +304,7 @@ void Game::give_item(const std::string& item, const std::string& owner)
 void Game::give_experience(int64_t amount)
 {
 	rpg::Hero& hero = heroes.front();
-	if (rpg::add_experience(hero, amount) > 0) show_message({.text = std::format("You have reached level {}. You can raise {} stats.", hero.level, hero.stat_points), .buttons = {"OK"}, .name = {}});
+	if (rpg::add_experience(hero, amount) > 0) show_notice(std::format("You have reached level {}. You can raise {} stats (I).", hero.level, hero.stat_points));
 }
 
 void Game::give_reward(const std::string& name)

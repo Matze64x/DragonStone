@@ -168,3 +168,94 @@ TEST_CASE("the same inputs give the same game")
 	};
 	CHECK(play() == play());
 }
+
+namespace
+{
+// a level with one enemy 1.5 meters in front of the player
+struct Duel
+{
+	TestLevel level;
+	sim::Collision collision{level};
+	sim::Navigation navigation{level};
+	sim::Simulation simulation{collision};
+
+	Duel()
+	{
+		world::Character goblin{.name = "Goblin", .faction = "Evil", .position = {0.0f, 1.5f, 0.0f}};
+		goblin.combat = {.level = 1, .vitality = 10.0f};
+		sim::Characters::Setup setup{.characters = {goblin}, .read_script = [](const std::string&) { return std::optional<std::string>(""); }};
+		setup.factions.set_attitude("Evil", "Player", world::Factions::hostile);
+		simulation.set_characters(std::make_unique<sim::Characters>(collision, navigation, std::move(setup)));
+		simulation.add_player({0.0f, 0.0f, 0.0f}, 0.0f);
+		simulation.get_characters()->set_player_fighter(0, {.melee_damage = {.min = 10, .max = 10}, .ranged_damage = {.min = 5, .max = 5}});
+		run(30);
+	}
+
+	void run(int ticks)
+	{
+		for (int i = 0; i < ticks; i++) simulation.tick();
+	}
+
+	float get_health() { return simulation.get_characters()->get_state(0).health; }
+};
+} // namespace
+
+TEST_CASE("a player's blows hit at their time and follow each other")
+{
+	Duel duel;
+	duel.simulation.set_weapon(0, {.name = "1h", .animation_times = std::make_shared<const sim::AnimationTimes>(sim::AnimationTimes{{"melee_01_01_1h", {.seconds = 0.5f, .blows = {0.25f}}}, {"melee_01_02_1h", {.seconds = 0.5f, .blows = {0.1f, 0.3f}}}}), .reach = 1.3f});
+	const float health = duel.get_health();
+	duel.simulation.set_input(0, {.attacks = true});
+	duel.run(10);
+	CHECK(duel.simulation.get_player(0).animation == "melee_01_01_1h");
+	CHECK(duel.simulation.is_fighting(0));
+	CHECK(duel.get_health() == health);
+	duel.run(10);
+	CHECK(duel.get_health() == health - 10.0f);
+	duel.run(15);
+	CHECK(duel.simulation.get_player(0).animation == "melee_01_02_1h");
+	duel.simulation.set_input(0, {});
+	duel.run(30);
+	// both hits of the second one count half
+	CHECK(duel.get_health() == health - 20.0f);
+	CHECK(duel.simulation.get_player(0).animation.empty());
+	duel.run(60 * 7);
+	CHECK_FALSE(duel.simulation.is_fighting(0));
+	CHECK(duel.get_health() == health - 20.0f);
+}
+
+TEST_CASE("a player's arrows hit who is aimed at")
+{
+	Duel duel;
+	duel.simulation.set_weapon(0, {.name = "bow", .shoots = true});
+	const float health = duel.get_health();
+	duel.simulation.set_input(0, {.attacks = true, .aim = {1.0f, 0.0f, 0.0f}});
+	duel.run(30);
+	duel.simulation.set_input(0, {});
+	duel.run(60);
+	CHECK(duel.get_health() == health);
+	duel.simulation.set_input(0, {.attacks = true, .aim = {0.0f, 1.0f, 0.0f}});
+	duel.run(30);
+	duel.simulation.set_input(0, {});
+	duel.run(60);
+	CHECK(duel.get_health() == health - 5.0f);
+	// what comes from another machine may be nonsense
+	duel.simulation.set_input(0, {.attacks = true, .aim = {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f}});
+	duel.run(60);
+	CHECK(std::isfinite(duel.simulation.get_player(0).yaw));
+}
+
+TEST_CASE("dead players do nothing until they are revived")
+{
+	Duel duel;
+	duel.simulation.kill_player(0);
+	duel.simulation.set_input(0, {.direction = {1.0f, 0.0f}, .attacks = true});
+	const float health = duel.get_health();
+	duel.run(120);
+	CHECK(duel.simulation.get_player(0).is_dead);
+	CHECK(glm::length(glm::vec2(duel.simulation.get_player(0).position)) < 0.05f);
+	CHECK(duel.get_health() == health);
+	duel.simulation.revive_player(0, {5.0f, 0.0f, 0.0f}, 0.0f);
+	CHECK_FALSE(duel.simulation.get_player(0).is_dead);
+	CHECK(duel.simulation.get_player(0).animation.empty());
+}

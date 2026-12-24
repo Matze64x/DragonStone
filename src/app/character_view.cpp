@@ -47,8 +47,20 @@ bool CharacterView::is_over()
 	return !clip.animation || current_seconds >= clip.animation->get_duration();
 }
 
+bool CharacterView::play_variant(const std::string& name, const std::string& ending)
+{
+	return (!ending.empty() && play(name + ending)) || play(name);
+}
+
 float CharacterView::choose(const Motion& motion)
 {
+	if (motion.is_dead)
+	{
+		play(motion.animation, motion.animation_start);
+		return 1.0f;
+	}
+	// a blow comes before everything else
+	if (!motion.ending.empty() && !motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
 	const bool is_moving = motion.speed > 0.1f;
 	if (!motion.is_on_ground)
 	{
@@ -61,12 +73,12 @@ float CharacterView::choose(const Motion& motion)
 	{
 		const bool runs = motion.speed > (motion.running_speed + motion.walking_speed) / 2.0f;
 		// some can only do one of them
-		if (!play(runs ? "Move_F_Fast" : "Move_F_Normal")) play(runs ? "Move_F_Normal" : "Move_F_Fast");
+		if (!play_variant(runs ? "Move_F_Fast" : "Move_F_Normal", motion.ending)) play_variant(runs ? "Move_F_Normal" : "Move_F_Fast", motion.ending);
 		return std::clamp(motion.speed / std::max(runs ? motion.running_speed : motion.walking_speed, 0.1f), 0.5f, 1.5f);
 	}
 	if (!motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
 	if (current == "Fall" && play("T_Land")) return 1.0f;
-	if (current != "T_Land" || is_over()) play("Still");
+	if (current != "T_Land" || is_over()) play_variant("Still", motion.ending);
 	return 1.0f;
 }
 
@@ -77,6 +89,7 @@ void CharacterView::update(const Motion& motion, float seconds)
 	current_seconds += seconds * rate;
 	fade_seconds += seconds;
 	std::vector<model::Pose> poses = source->model.get_poses();
+	if (const Clip& clip = get_clip(current); clip.animation && motion.is_dead) current_seconds = std::min(current_seconds, std::max(clip.animation->get_duration() - 0.001f, 0.0f));
 	if (const Clip& clip = get_clip(current); clip.animation) clip.animation->apply(current_seconds, clip.nodes, poses);
 	if (fade_seconds < fade_duration && fade_poses.size() == poses.size())
 	{

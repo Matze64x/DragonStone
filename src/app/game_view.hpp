@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include <imgui.h>
+
 #include "app/character_scene.hpp"
 #include "app/character_view.hpp"
 #include "app/fly_camera.hpp"
@@ -68,6 +70,10 @@ private:
 	bool shows_quests = false;
 	bool shows_inventory = false;
 	uint64_t outfit_version = 0;
+	bool holds_weapons = false;
+	std::string weapon_ending;
+	// of the player's character, as it often changes between a few
+	std::unordered_map<const model::CharacterModel*, uint32_t> player_models;
 	// by the name of the texture; 0 if it can't be loaded
 	std::unordered_map<std::string, uint64_t> icons;
 	// that have been asked for
@@ -112,5 +118,10 @@ private:
 	uint64_t find_icon(const world::ItemPrototype& prototype);
 	void load_icons();
 	void draw_target();
+	// the health of the player and of the enemies, and what flies around
+	void draw_fight() const;
+	// nullopt if it isn't in front of the camera
+	std::optional<ImVec2> project(glm::vec3 place) const;
+	std::vector<std::string> get_player_animation_files(const std::string& weapon) const;
 };
 } // namespace app

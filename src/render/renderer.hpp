@@ -25,6 +25,8 @@ struct RendererSettings
 	// part of the name of the GPU to use; empty chooses one automatically
 	std::string gpu_name;
 	bool validation = false;
+	// where the compiled shaders are; empty for those of the build
+	std::string shader_directory;
 };
 
 // Owns the window and draws the frames into it.

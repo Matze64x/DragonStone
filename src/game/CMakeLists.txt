@@ -5,6 +5,7 @@ add_library(game STATIC
 	game.cpp
 	game.hpp
 	items.cpp
+	save_version.hpp
 	story_calls.cpp
 )
 target_include_directories(game PUBLIC "${PROJECT_SOURCE_DIR}/src")

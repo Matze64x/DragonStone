@@ -1,3 +1,5 @@
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -26,9 +29,12 @@
 #include "app/model_viewer.hpp"
 #include "app/options.hpp"
 #include "app/product.hpp"
+#include "app/settings.hpp"
+#include "app/updates.hpp"
 #include "app/viewer.hpp"
 #include "formats/game_files.hpp"
 #include "render/renderer.hpp"
+#include "update/system.hpp"
 #include "vkte_window/event_handler.hpp"
 
 namespace
@@ -61,7 +67,83 @@ void start_log(const app::Options& options)
 	spdlog::info("{} {}", app::product_name, app::product_version);
 }
 
-std::filesystem::path get_game_directory(const app::Options& options)
+std::filesystem::path get_settings_path(const app::Options& options)
+{
+	return get_user_directory(options) / "settings.txt";
+}
+
+void save_settings(const app::Settings& settings, const app::Options& options)
+{
+	try
+	{
+		app::save_settings(settings, get_settings_path(options));
+	}
+	catch (const std::exception& e)
+	{
+		// they are asked for again next time
+		spdlog::warn("{}", e.what());
+	}
+}
+
+std::filesystem::path get_save_directory(const app::Options& options)
+{
+	return get_user_directory(options) / "saves";
+}
+
+// lets the user choose one; none if that was canceled
+std::optional<std::filesystem::path> ask_for_directory()
+{
+	struct Answer
+	{
+		std::atomic<bool> is_there = false;
+		std::optional<std::filesystem::path> path;
+	};
+	Answer answer;
+	// it may come from another thread
+	const SDL_DialogFileCallback take = [](void* user_data, const char* const* paths, int)
+	{
+		Answer& result = *static_cast<Answer*>(user_data);
+		if (!paths) spdlog::error("The folder can't be chosen: {}", SDL_GetError());
+		else if (paths[0]) result.path = std::filesystem::path(reinterpret_cast<const char8_t*>(paths[0]));
+		result.is_there = true;
+	};
+	SDL_ShowOpenFolderDialog(take, &answer, nullptr, nullptr, false);
+	while (!answer.is_there)
+	{
+		SDL_PumpEvents();
+		SDL_Delay(20);
+	}
+	return answer.path;
+}
+
+// Asks where the game is until it is found, and remembers it. None if the user doesn't want to.
+std::optional<std::filesystem::path> ask_for_game(const app::Options& options, std::string problem)
+{
+	if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) throw std::runtime_error("Divinity II: Developer's Cut was not found, and nobody can be asked for it.");
+	std::optional<std::filesystem::path> found;
+	while (!found)
+	{
+		const std::string text = (problem.empty() ? "" : problem + "\n\n") + app::product_name + " needs an installed copy of Divinity II: Developer's Cut, and didn't find it. Please choose its folder, the one that contains \"bin\" and \"Data\".";
+		constexpr std::array<SDL_MessageBoxButtonData, 2> buttons{{{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit"}, {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose folder..."}}};
+		const SDL_MessageBoxData box{.flags = SDL_MESSAGEBOX_INFORMATION, .window = nullptr, .title = app::product_name, .message = text.c_str(), .numbuttons = int(buttons.size()), .buttons = buttons.data(), .colorScheme = nullptr};
+		int button = 0;
+		if (!SDL_ShowMessageBox(&box, &button) || button != 1) break;
+		const std::optional<std::filesystem::path> chosen = ask_for_directory();
+		if (!chosen) continue;
+		const std::expected<std::filesystem::path, std::string> game = app::find_game_in(*chosen);
+		if (game) found = *game;
+		else problem = game.error();
+	}
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	if (!found) return std::nullopt;
+	app::Settings settings = app::load_settings(get_settings_path(options));
+	settings.game_directory = found;
+	save_settings(settings, options);
+	return found;
+}
+
+// none if the user was asked and doesn't want to tell
+std::optional<std::filesystem::path> get_game_directory(const app::Options& options)
 {
 	if (options.game_directory)
 	{
@@ -69,9 +151,17 @@ std::filesystem::path get_game_directory(const app::Options& options)
 		if (!game) throw std::runtime_error(*options.game_directory + ": " + game.error());
 		return *game;
 	}
+	std::string problem;
+	if (const std::optional<std::filesystem::path> directory = app::load_settings(get_settings_path(options)).game_directory)
+	{
+		const std::expected<std::filesystem::path, std::string> game = app::find_game_in(*directory);
+		if (game) return *game;
+		problem = directory->string() + ": " + game.error();
+	}
 	const std::vector<std::filesystem::path> installations = app::find_installations();
-	if (installations.empty()) throw std::runtime_error("Divinity II: Developer's Cut was not found. Tell where it is installed with --game <directory>.");
-	return installations[0];
+	if (!installations.empty()) return installations[0];
+	if (options.is_automated()) throw std::runtime_error("Divinity II: Developer's Cut was not found. Tell where it is installed with --game <directory>.");
+	return ask_for_game(options, std::move(problem));
 }
 
 std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
@@ -80,6 +170,10 @@ std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
 	settings.window_title = app::product_name;
 	settings.gpu_name = options.gpu_name;
 	settings.validation = options.validation;
+	// an installed program has them next to it
+	const char* const program_directory = SDL_GetBasePath();
+	const std::filesystem::path shader_directory = std::filesystem::path(program_directory ? program_directory : "") / "shaders";
+	if (std::filesystem::exists(shader_directory)) settings.shader_directory = shader_directory.generic_string();
 	if (options.window_size)
 	{
 		settings.window_width = (*options.window_size)[0];
@@ -100,7 +194,7 @@ std::unique_ptr<render::Renderer> make_renderer(const app::Options& options)
 class Shell
 {
 public:
-	Shell(const app::Options& options, render::Renderer& renderer, app::Viewer& viewer) : options(options), renderer(renderer), viewer(viewer), gpu_name(renderer.get_gpu_name())
+	Shell(const app::Options& options, render::Renderer& renderer, app::Viewer& viewer, app::Updates* updates) : options(options), renderer(renderer), viewer(viewer), updates(updates), gpu_name(renderer.get_gpu_name())
 	{
 		if (options.input_path) input_script.emplace(*options.input_path);
 	}
@@ -132,13 +226,16 @@ public:
 		if (!is_minimized && renderer.draw_frame(viewer.get_view(renderer.get_resolution()), [&] { draw_debug_ui(); }, show_debug_ui)) drawn_frames++;
 		// nothing paces the loop while nothing is drawn
 		else std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		return !options.frame_limit || drawn_frames < *options.frame_limit;
+		return !wants_to_end && (!options.frame_limit || drawn_frames < *options.frame_limit);
 	}
 
 private:
 	const app::Options& options;
 	render::Renderer& renderer;
 	app::Viewer& viewer;
+	// null if there are none for this program
+	app::Updates* updates = nullptr;
+	bool wants_to_end = false;
 	std::string gpu_name;
 	// needs the renderer's UI, which gets the events first
 	vkte::EventHandler event_handler;
@@ -150,6 +247,27 @@ private:
 	float update_milliseconds = 0.0f;
 	std::chrono::steady_clock::time_point last_time = std::chrono::steady_clock::now();
 
+	void draw_updates()
+	{
+		ImGui::Separator();
+		ImGui::Text("%s %s", app::product_name, app::product_version);
+		bool is_automatic = updates->is_automatic();
+		if (ImGui::Checkbox("Update automatically", &is_automatic))
+		{
+			updates->set_automatic(is_automatic);
+			app::Settings settings = app::load_settings(get_settings_path(options));
+			settings.updates_automatically = is_automatic;
+			save_settings(settings, options);
+		}
+		const app::Updates::Status status = updates->get_status();
+		if (!status.text.empty()) ImGui::TextUnformatted(status.text.c_str());
+		if (status.can_install && ImGui::Button("Install it now"))
+		{
+			updates->install_and_restart();
+			wants_to_end = true;
+		}
+	}
+
 	void draw_debug_ui()
 	{
 		const vk::Extent2D resolution = renderer.get_resolution();
@@ -157,18 +275,19 @@ private:
 		ImGui::Text("%s", gpu_name.c_str());
 		ImGui::Text("%u x %u, %.1f fps, %.2f ms for the game", resolution.width, resolution.height, double(ImGui::GetIO().Framerate), double(update_milliseconds));
 		viewer.draw_debug_ui();
+		if (updates) draw_updates();
 		ImGui::Text("F1 hides this window");
 		viewer.draw_overlay();
 	}
 };
 
-void run(const app::Options& options)
+void run(const app::Options& options, app::Updates* updates)
 {
-	start_log(options);
 	if (options.input_path) app::InputScript::prepare();
-	const std::filesystem::path game_directory = get_game_directory(options);
-	spdlog::info("The game is in {}", game_directory.string());
-	const formats::GameFiles files(formats::find_archives(game_directory));
+	const std::optional<std::filesystem::path> game_directory = get_game_directory(options);
+	if (!game_directory) return;
+	spdlog::info("The game is in {}", game_directory->string());
+	const formats::GameFiles files(formats::find_archives(*game_directory));
 	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
 	std::optional<app::LevelScene> scene;
 	std::unique_ptr<app::Viewer> viewer;
@@ -177,8 +296,38 @@ void run(const app::Options& options)
 	if (!options.model_name.empty()) viewer = std::make_unique<app::ModelViewer>(files, *renderer, options.model_name, options.animation_name, options.animation_time);
 	else if (options.flies) viewer = std::make_unique<app::LevelViewer>(files, *scene, *renderer, app::LevelViewer::Start{.level_name = flown_level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
 	else viewer = std::make_unique<app::GameView>(files, *scene, *renderer, app::GameView::Start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
-	Shell shell(options, *renderer, *viewer);
+	Shell shell(options, *renderer, *viewer, updates);
 	while (shell.show()) {}
+}
+
+// only if the player starts an installed program as usual
+std::optional<std::string> find_update_url(const app::Options& options)
+{
+	if (options.update_url) return options.update_url;
+	const bool is_usual = options.level_name.empty() && options.model_name.empty() && !options.flies && !options.is_automated();
+	if (!is_usual || !update::is_installed()) return std::nullopt;
+	return app::update_url;
+}
+
+// the program with its window
+void show(const app::Options& options)
+{
+	// the installer starts it again afterwards if it was asked to
+	if (!update::register_running_program(app::product_id)) return;
+	start_log(options);
+	std::optional<app::Updates> updates;
+	if (const std::optional<std::string> url = find_update_url(options)) updates.emplace(*url, get_user_directory(options) / "updates", get_save_directory(options), app::load_settings(get_settings_path(options)).updates_automatically);
+	try
+	{
+		run(options, updates ? &*updates : nullptr);
+	}
+	catch (...)
+	{
+		// the newer version may be the one that works
+		if (updates) updates->finish();
+		throw;
+	}
+	if (updates) updates->finish();
 }
 } // namespace
 
@@ -198,7 +347,7 @@ int main(int argc, char** argv)
 	}
 	try
 	{
-		run(*options);
+		show(*options);
 	}
 	catch (const std::exception& e)
 	{

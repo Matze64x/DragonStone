@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+	<rect x="8" y="8" width="240" height="240" rx="52" fill="#2a2030"/>
+	<!-- a cut stone -->
+	<path d="M128 24L206 76V180L128 232L50 180V76Z" fill="#8f1f24"/>
+	<path d="M128 24L206 76L166 98H90L50 76Z" fill="#d8513a"/>
+	<path d="M50 76L90 98V158L50 180Z" fill="#b3322d"/>
+	<path d="M206 76L166 98V158L206 180Z" fill="#741a24"/>
+	<path d="M90 158H166L206 180L128 232L50 180Z" fill="#5a1420"/>
+	<!-- the eye of a dragon in it -->
+	<path d="M64 128Q128 72 192 128Q128 184 64 128Z" fill="#ffb547"/>
+	<path d="M128 94Q146 128 128 162Q110 128 128 94Z" fill="#1c1218"/>
+	<path d="M108 112A8 8 0 1 0 108 113Z" fill="#fff1cf"/>
+</svg>

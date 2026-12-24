@@ -111,3 +111,9 @@ add_executable(rpg_tests
 )
 target_link_libraries(rpg_tests PRIVATE rpg engine_options Catch2::Catch2WithMain)
 catch_discover_tests(rpg_tests)
+
+add_executable(update_tests
+	update/manifest_tests.cpp
+)
+target_link_libraries(update_tests PRIVATE update engine_options Catch2::Catch2WithMain)
+catch_discover_tests(update_tests)

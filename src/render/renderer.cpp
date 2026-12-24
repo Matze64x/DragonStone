@@ -20,7 +20,7 @@ constexpr vkte::PresentSettings usual_present_settings{.mode = vk::PresentModeKH
 vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 {
 	vkte::EngineSettings engine_settings;
-	engine_settings.shader_root_dir = ENGINE_SHADER_DIR;
+	engine_settings.shader_root_dir = settings.shader_directory.empty() ? ENGINE_SHADER_DIR : settings.shader_directory;
 	engine_settings.window_title = settings.window_title;
 	engine_settings.window_width = settings.window_width;
 	engine_settings.window_height = settings.window_height;
@@ -36,6 +36,8 @@ vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 
 Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings(settings))
 {
+	// it would write where its windows were into the current directory
+	ImGui::GetIO().IniFilename = nullptr;
 	for (FrameResources& frame : frames)
 	{
 		frame.image_available = engine.add_semaphore();

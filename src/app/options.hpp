@@ -30,6 +30,9 @@ struct Options
 	std::optional<float> animation_time;
 	// for saved games, settings and the log, instead of the usual one
 	std::optional<std::string> user_directory;
+	// Where updates come from instead of the usual address, for trying them out. The program looks for them there even if it isn't
+	// installed.
+	std::optional<std::string> update_url;
 	// input that is given automatically, see InputScript
 	std::optional<std::string> input_path;
 	// in window coordinates

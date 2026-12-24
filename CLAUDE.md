@@ -36,6 +36,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the
   animations of a KFM file or a character with their events.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.
+- `src/update`: how an installed program updates itself (Windows only): reads the newest release's signed manifest, loads the installer and starts it when the program ends. `src/app/updates`
+  decides when. `cmake/installer.iss.in` is the installer's part of it. The same as in Epochwright.
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
   modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. It owns the window and draws the frames. Only this and `src/app` may use vkte.
 - `src/app`: the executable. It is the game (`game_view`, WASD, Space, E for doors), flies through the levels with `--fly` (`level_viewer`), both with `--level <part of a name>`,
@@ -76,3 +78,14 @@ The game is found in `gamedata/Divinity2`; `--game <directory>` names another on
 there must be none. That something loads doesn't mean that it is right: look at a screenshot of what a change affects. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
 Windows PC: `--gpu NVIDIA` and `--gpu AMD`. Always run the app with a timeout. `--input <file>` plays mouse and keyboard events and takes
 screenshots at given frames (see `input_script.hpp`); add `--user-data <directory>` to stay out of the user's data.
+
+## Releases
+
+`cmake --workflow --preset package` tests and makes the installer (if Inno Setup is found, else see `ENGINE_INNO_SETUP_COMPILER`) and the zip in `build/release/package` (`cmake/packaging.cmake`).
+What the program needs at runtime has to be installed there, licenses of new libraries included. Never change `AppId`, by which updates are recognized.
+
+Every push to `master` that changes more than documentation becomes a release: `.github/workflows/release.yml` tests, packages, signs and publishes it on GitHub, from where installed programs
+update themselves (`ENGINE_UPDATE_URL`). The repository is public. The first two parts of the version are in `CMakeLists.txt`, the last one is the number of the workflow's run. The private key for
+signing is a secret of the repository and in `~/.dragonstone`; it never goes into git. `game::save_version` has to be raised whenever older saved games can't be continued: an update that loses
+them asks first. To try an update out, serve `latest.txt` (`scripts/make_release.ps1`) and the installer with a local web server and start an installed, older version with
+`--update-url http://127.0.0.1:<port>/latest.txt`.

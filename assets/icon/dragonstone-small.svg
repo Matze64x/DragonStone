@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+	<!-- without the facets, which small sizes can't show -->
+	<path d="M128 4L228 68V188L128 252L28 188V68Z" fill="#b3322d"/>
+	<path d="M36 128Q128 40 220 128Q128 216 36 128Z" fill="#ffb547"/>
+	<path d="M128 66Q160 128 128 190Q96 128 128 66Z" fill="#1c1218"/>
+</svg>

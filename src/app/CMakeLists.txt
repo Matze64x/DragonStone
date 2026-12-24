@@ -24,13 +24,20 @@ add_executable(engine
 	options.hpp
 	orbit_camera.cpp
 	orbit_camera.hpp
+	settings.cpp
+	settings.hpp
+	updates.cpp
+	updates.hpp
 	viewer.hpp
 )
-target_link_libraries(engine PRIVATE formats game model render sim world engine_options)
+target_link_libraries(engine PRIVATE formats game model render sim update world engine_options)
 set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")
 configure_file(product.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/app/product.hpp" @ONLY)
 target_include_directories(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")
 if (WIN32)
+	if (ENGINE_ICON)
+		set(ENGINE_ICON_RESOURCE "1 ICON \"${ENGINE_ICON}\"")
+	endif()
 	configure_file(product.rc.in "${CMAKE_CURRENT_BINARY_DIR}/product.rc" @ONLY)
 	target_sources(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/product.rc")
 	# no console window, but still the usual main()

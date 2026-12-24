@@ -21,6 +21,7 @@ const char* const usage =
 	"  --gpu <name>         use the GPU whose name contains <name>\n"
 	"  --window <w>,<h>     the size of the window\n"
 	"  --user-data <directory>  where saved games, settings and the log are\n"
+	"  --update-url <url>   look for updates there, to try them out\n"
 	"  --input <file>       plays mouse and keyboard input from a file, for automated checks (see input_script.hpp)\n"
 	"  --validation         enable the Vulkan validation layer\n"
 	"  --frames <count>     quit after <count> frames\n"
@@ -29,7 +30,7 @@ const char* const usage =
 
 namespace
 {
-constexpr std::array<std::string_view, 14> options_with_value{"--game", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 15> options_with_value{"--game", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -96,6 +97,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			else if (name == "--animation") options.animation_name = value;
 			else if (name == "--gpu") options.gpu_name = value;
 			else if (name == "--user-data") options.user_directory = value;
+			else if (name == "--update-url") options.update_url = value;
 			else if (name == "--input") options.input_path = value;
 			else if (name == "--screenshot") options.screenshot_path = value;
 			else if (name == "--level") options.level_name = value;

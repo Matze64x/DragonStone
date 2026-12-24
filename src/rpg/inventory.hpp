@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -23,6 +24,9 @@ struct ItemStack
 	// Of a certain item that the story knows, in lower case. Empty for all others.
 	std::string name;
 	int amount = 1;
+	// what has been added to it, by the names in lower case; and items that were put into it
+	std::vector<std::string> enchantments;
+	std::vector<std::string> charms;
 };
 
 // what somebody carries and wears
@@ -50,6 +54,8 @@ public:
 	const std::map<std::string, ItemStack>& get_worn() const { return worn; }
 	// takes it out of the bag; the index has to be valid
 	ItemStack take(std::size_t index);
+	// Changes what is worn in a slot, or has this number in the bag if the slot is empty. It has to exist.
+	void change(const std::string& slot, std::size_t number, const std::function<void(ItemStack&)>& function);
 
 private:
 	std::vector<ItemStack> bag;

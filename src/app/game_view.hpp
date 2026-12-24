@@ -59,7 +59,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container() && !game->get_open_shrine() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container() && !game->get_open_shrine() && !game->get_trade() && !game->get_workshop() && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
@@ -167,6 +167,9 @@ private:
 	ItemList bag_view;
 	ItemList container_view;
 	ItemList trader_view;
+	// what is chosen in the lists of a workshop, and their first visible lines
+	std::array<std::size_t, 2> workshop_rows{};
+	std::array<std::size_t, 2> workshop_first{};
 	struct Book
 	{
 		std::string title;
@@ -267,6 +270,18 @@ private:
 	void load_icons();
 	void begin_creation();
 	void draw_creation();
+	// a line in a workshop, with the picture of an item or a skill
+	struct WorkshopRow
+	{
+		std::string title;
+		std::optional<rpg::ItemStack> stack;
+		std::string skill;
+		bool is_possible = true;
+	};
+	void draw_workshop_list(const std::vector<WorkshopRow>& rows, std::size_t& selected, std::size_t& first, float x, float width);
+	void draw_workshop();
+	// what a modifier of an item does, for the player; empty if it does nothing here
+	static std::string describe(const world::ItemPrototype::Modifier& modifier);
 	void turn_weapons();
 	void update_effects(float seconds);
 	void open_window(Window next);

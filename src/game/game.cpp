@@ -102,6 +102,7 @@ void Game::enter(const world::Level& new_level)
 	open_container.reset();
 	open_shrine = nullptr;
 	trader.reset();
+	workshop.reset();
 	// first what uses the others
 	simulation.reset();
 	navigation.reset();
@@ -153,7 +154,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_count++;
 	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
 	if (input.command) run_command(*input.command);
-	if (trader) return;
+	if (trader || workshop) return;
 	// everybody waits for the answer
 	if (message)
 	{
@@ -192,6 +193,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	}
 	tick_magic();
 	tick_buildings();
+	tick_auras();
 	tick_dialogs();
 	tick_timers();
 	tick_areas();

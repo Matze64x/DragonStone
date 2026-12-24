@@ -55,18 +55,6 @@ constexpr std::array<WornSlot, 12> worn_slots{{{"Neck", "equipment_I17", {left_p
 constexpr std::array<WornSlot, 5> dragon_slots{{{"dragon tail", "equipment_IB", {left_plate, plate_y + 248.0f}, {12.0f, 43.0f}, false, {0.0f, 28.0f}}, {"dragon head", "equipment_I15", {right_plate, plate_y}, {15.0f, 42.0f}, false, {16.0f, -8.0f}}, {"dragon torso", "equipment_I9", {right_plate, plate_y + 124.0f}, {15.0f, 42.0f}, false, {-4.0f, 0.0f}},
 	{"dragon claws", "equipment_I19", {right_plate, plate_y + 248.0f}, {15.0f, 42.0f}, false, {2.0f, -4.0f}}, {"dragon legs", "equipment_ID", {right_plate, plate_y + 372.0f}, {15.0f, 42.0f}, false, {17.0f, -10.0f}}}};
 
-// What a modifier of an item does, for the player; empty if it does nothing here.
-std::string describe(const world::ItemPrototype::Modifier& modifier)
-{
-	constexpr std::array<std::pair<std::string_view, const char*>, 19> names{{{"vitality", "vitality"}, {"strength", "strength"}, {"dexterity", "dexterity"}, {"intelligence", "intelligence"}, {"stamina", "spirit"}, {"hpflatmods", "health"}, {"endflatmods", "mana"}, {"hppercentilemods", "% health"}, {"endpercentilemods", "% mana"}, {"hpregeneration", "health per minute"}, {"endregeneration", "mana per minute"}, {"critchance", "% chance for critical hits"}, {"meleeresistanceflatmods", "armor"}, {"rangedresistanceflatmods", "armor against arrows"}, {"magicresistanceflatmods", "armor against magic"}, {"meleedamageflatmods", "melee damage"}, {"rangeddamageflatmods", "damage with bows"}, {"magicdamageflatmods", "magic damage"}, {"flyingoffence", "damage as a dragon"}}};
-	const std::string_view type = modifier.type;
-	if (type == "flyingdefence") return std::format("+{:g}% defense as a dragon", modifier.value);
-	const auto name = std::ranges::find(names, type, &std::pair<std::string_view, const char*>::first);
-	if (name == names.end()) return {};
-	const std::string_view text = name->second;
-	return std::format("+{:g}{}{}", modifier.value, text.starts_with('%') ? "" : modifier.is_percent ? "% " : " ", text);
-}
-
 // what the tabs above the items show, and their pictures
 constexpr std::array<const char*, 6> tab_pictures{"bt_chest_I2F", "bt_chest_I31", "bt_chest_I33", "bt_chest_I35", "inventory_I16", "bt_chest_I37"};
 
@@ -91,6 +79,17 @@ void draw_wrapped(ImDrawList& list, ImFont& font, float size, ImVec2& place, flo
 	place.y += font.CalcTextSizeA(size, 100000.0f, width, text.c_str()).y;
 }
 } // namespace
+
+std::string GameView::describe(const world::ItemPrototype::Modifier& modifier)
+{
+	constexpr std::array<std::pair<std::string_view, const char*>, 19> names{{{"vitality", "vitality"}, {"strength", "strength"}, {"dexterity", "dexterity"}, {"intelligence", "intelligence"}, {"stamina", "spirit"}, {"hpflatmods", "health"}, {"endflatmods", "mana"}, {"hppercentilemods", "% health"}, {"endpercentilemods", "% mana"}, {"hpregeneration", "health per minute"}, {"endregeneration", "mana per minute"}, {"critchance", "% chance for critical hits"}, {"meleeresistanceflatmods", "armor"}, {"rangedresistanceflatmods", "armor against arrows"}, {"magicresistanceflatmods", "armor against magic"}, {"meleedamageflatmods", "melee damage"}, {"rangeddamageflatmods", "damage with bows"}, {"magicdamageflatmods", "magic damage"}, {"flyingoffence", "damage as a dragon"}}};
+	const std::string_view type = modifier.type;
+	if (type == "flyingdefence") return std::format("+{:g}% defense as a dragon", modifier.value);
+	const auto name = std::ranges::find(names, type, &std::pair<std::string_view, const char*>::first);
+	if (name == names.end()) return {};
+	const std::string_view text = name->second;
+	return std::format("+{:g}{}{}", modifier.value, text.starts_with('%') ? "" : modifier.is_percent ? "% " : " ", text);
+}
 
 void GameView::note_hover(std::string id)
 {
@@ -166,6 +165,24 @@ void GameView::draw_item_description(const rpg::ItemStack& stack, const std::str
 			const world::Skill* const skill = game->get_skill_data().find(boost.skill);
 			if (skill) lines.push_back({.text = std::format("+{} {}", boost.levels, skill->name), .color = bright_color});
 		}
+		for (const std::vector<std::string>* const names : {&prototype->enchantments, &stack.enchantments})
+		{
+			for (const std::string& name : *names)
+			{
+				const auto effect = game->get_item_data().enchantments.find(name);
+				if (effect != game->get_item_data().enchantments.end()) lines.push_back({.text = effect->second.description, .color = IM_COL32(140, 180, 255, 255)});
+			}
+		}
+		for (const std::string& name : stack.charms)
+		{
+			const world::ItemPrototype* const charm = game->get_item_data().find(name);
+			if (!charm) continue;
+			for (const world::ItemPrototype::Modifier& modifier : charm->modifiers)
+			{
+				if (const std::string text = describe(modifier); !text.empty()) lines.push_back({.text = std::format("{} ({})", text, charm->title), .color = IM_COL32(140, 180, 255, 255)});
+			}
+		}
+		if (int(stack.charms.size()) < prototype->charm_slots) lines.push_back({.text = std::format("Room for {} more charms", prototype->charm_slots - int(stack.charms.size())), .color = dark_color});
 		if (!prototype->slots.empty() && prototype->min_level > 1) lines.push_back({.text = std::format("From level {}", prototype->min_level), .color = game->get_hero(own_player).level < prototype->min_level ? bad_color : dark_color});
 		if (!prototype->description.empty()) lines.push_back({.text = prototype->description, .color = dark_color});
 		if (prototype->gold > 0) lines.push_back({.text = std::format("Worth {} gold", prototype->gold), .color = gold_color});

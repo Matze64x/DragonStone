@@ -94,6 +94,11 @@ void Game::add_story_calls()
 		{"CharacterAddGold", &Game::call_add_gold},
 		{"CharacterAddItemsFromPrototype", &Game::call_add_items},
 		{"CharacterOpenTradeWindow", &Game::call_open_trade},
+		{"EngineOpenInterfaceSkillTrainers", &Game::call_open_training},
+		{"EngineOpenInterfaceAlchemy", &Game::call_open_alchemy},
+		{"EngineOpenInterfaceEnchantments", &Game::call_open_enchanting},
+		{"EngineAddEnchantmentFormula", &Game::call_add_formula},
+		{"CharacterSetTrainerSkillLimit", &Game::call_set_lesson_limit},
 		{"CharacterGenerateTreasure", &Game::call_generate_treasure},
 		{"CharacterClearGeneratedInventory", &Game::call_clear_inventory},
 		{"CharacterAddCharacterOpinion", &Game::call_add_opinion},
@@ -214,7 +219,7 @@ bool Game::query(const std::string& name, std::span<story::Value> parameters)
 	else if (name == "CharacterGetStatFatigue") parameters.back() = int32_t(hero.stats.spirit);
 	else if (name == "CharacterGetLevel") parameters.back() = int32_t(hero.level);
 	else if (name == "CharacterGetXP") parameters.back() = int32_t(hero.experience);
-	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(rpg::max_learned_level);
+	else if (name == "CharacterGetSkillCap") parameters.back() = int32_t(rpg::get_skill_cap(hero, get_text(parameters, 1)));
 	else if (name == "CharacterGetSkillLevel") parameters.back() = int32_t(rpg::get_skill_level(hero, get_text(parameters, 1)));
 	else if (name == "IsDragon") return is_dragon();
 	else if (name.starts_with("CharacterGet")) parameters.back() = int32_t(0);
@@ -523,6 +528,31 @@ void Game::call_add_items(Values parameters)
 {
 	// what others have isn't kept yet
 	if (get_name(parameters, 0) == player_name) receive({.prototype = get_name(parameters, 1), .name = {}, .amount = std::max(get_integer(parameters, 2), 1)});
+}
+
+void Game::call_open_training(Values parameters)
+{
+	workshop = Workshop{.kind = Workshop::Kind::Training, .trainer = get_name(parameters, 1)};
+}
+
+void Game::call_open_alchemy(Values)
+{
+	workshop = Workshop{.kind = Workshop::Kind::Alchemy, .trainer = {}};
+}
+
+void Game::call_open_enchanting(Values)
+{
+	workshop = Workshop{.kind = Workshop::Kind::Enchanting, .trainer = {}};
+}
+
+void Game::call_add_formula(Values parameters)
+{
+	known_formulas.insert(formats::to_lower(get_text(parameters, 1)));
+}
+
+void Game::call_set_lesson_limit(Values parameters)
+{
+	character_records[get_name(parameters, 0)].lesson_limit = get_integer(parameters, 1);
 }
 
 void Game::call_open_trade(Values parameters)

@@ -1,6 +1,8 @@
 add_library(rpg STATIC
 	combat.cpp
 	combat.hpp
+	crafting.cpp
+	crafting.hpp
 	equipment.cpp
 	equipment.hpp
 	hero.cpp

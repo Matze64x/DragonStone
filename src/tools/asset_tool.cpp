@@ -719,7 +719,7 @@ public:
 			const rpg::Hero& hero = game.get_hero(0);
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
-		std::println("  {} trades, {} things bought", trade_count, bought_count);
+		std::println("  {} trades, {} things bought, {} workshops", trade_count, bought_count, workshop_count);
 		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded", fight_count, answer_count, hit_count, death_count, load_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
@@ -740,6 +740,7 @@ private:
 	bool has_started = false;
 	std::size_t line_count = 0;
 	std::size_t trade_count = 0;
+	std::size_t workshop_count = 0;
 	std::size_t bought_count = 0;
 	std::size_t endless_count = 0;
 	std::size_t fight_count = 0;
@@ -879,12 +880,30 @@ private:
 		act(Kind::CloseTrade, 0);
 	}
 
+	// takes whatever is possible
+	void check_workshop()
+	{
+		using Kind = game::PlayerInput::Command::Kind;
+		const auto act = [&](Kind kind, std::size_t number, std::string slot) { tick({.command = game::PlayerInput::Command{.kind = kind, .number = uint32_t(number), .slot = std::move(slot)}}); };
+		workshop_count++;
+		if (game.get_workshop()->kind == game::Game::Workshop::Kind::Training && game.get_lessons().empty()) problems.insert(std::format("{} teaches nothing", game.get_workshop()->trainer));
+		for (std::size_t i = 0; i < game.get_lessons().size(); i++) act(Kind::TakeLesson, i, {});
+		for (const std::string& formula : game.get_formulas(true)) act(Kind::Brew, 0, formula);
+		for (const std::string& formula : game.get_formulas(false)) act(Kind::Enchant, 0, formula);
+		act(Kind::CloseWorkshop, 0, {});
+	}
+
 	void finish_talk()
 	{
 		constexpr int max_steps = 10000;
 		for (int i = 0; i < max_steps; i++)
 		{
-			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.get_trade() && !game.is_cutscene())) return;
+			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.get_trade() && !game.get_workshop() && !game.is_cutscene())) return;
+			if (game.get_workshop())
+			{
+				check_workshop();
+				continue;
+			}
 			if (game.get_trade())
 			{
 				check_trade();

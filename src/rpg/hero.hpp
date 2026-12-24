@@ -47,8 +47,9 @@ struct Bonuses
 	std::map<std::string, float> percents;
 	// levels of skills
 	std::map<std::string, int> skills;
+	// what happens in fights, some of it only by chance
+	std::vector<world::ItemEffect> effects;
 
-	bool operator==(const Bonuses&) const = default;
 	// the value with what is added to it
 	float apply(const std::string& type, float value) const;
 	float get_points(const std::string& type) const;
@@ -72,6 +73,8 @@ struct Hero
 	Inventory inventory;
 	// their levels, by the name in lower case
 	std::map<std::string, int> skills;
+	// how far those can be learned that somebody has taught more about
+	std::map<std::string, int> skill_caps;
 	// what the number keys use, by the name; empty for nothing
 	std::array<std::string, 8> slots;
 	// the seconds until they can be used again

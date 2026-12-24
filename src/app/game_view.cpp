@@ -328,6 +328,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (keys.was_pressed(KeyAction::Menu))
 	{
 		if (context.cheats.is_open()) context.cheats.set_open(false);
+		else if (game->get_workshop()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseWorkshop, .number = 0, .slot = {}};
 		else if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (book) book.reset();
@@ -338,7 +339,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (keys.was_pressed(KeyAction::QuickSave)) save_game(context.saves.get_quick_path(), "Saved");
 	if (keys.was_pressed(KeyAction::Health)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Mana)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
-	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->is_cutscene();
+	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->get_workshop() && !game->is_cutscene();
 	for (const auto& [key, wanted] : {std::pair(KeyAction::Inventory, Window::Inventory), std::pair(KeyAction::Skills, Window::Skills), std::pair(KeyAction::Map, Window::Map), std::pair(KeyAction::Quests, Window::Quests)})
 	{
 		if (!keys.was_pressed(key) || !is_free) continue;
@@ -466,7 +467,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	scene.get_environment().seconds += seconds;
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	load_icons();
-	target = game->get_trade() || game->get_message() || game->get_open_container() || game->get_open_shrine() ? std::nullopt : game->find_target(own_player);
+	target = game->get_trade() || game->get_workshop() || game->get_message() || game->get_open_container() || game->get_open_shrine() ? std::nullopt : game->find_target(own_player);
 	const auto get_index = [&](game::Target::Kind kind) { return target && target->kind == kind ? std::optional(target->index) : std::nullopt; };
 	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position, get_index(game::Target::Kind::Item));
 	// one would look into the body
@@ -662,6 +663,7 @@ void GameView::draw_game_overlay()
 	}
 	if (creation) return draw_creation();
 	if (game->get_trade()) return draw_trade();
+	if (game->get_workshop()) return draw_workshop();
 	draw_dialog();
 	draw_message();
 	if (window != Window::None)

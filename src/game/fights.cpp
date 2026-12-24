@@ -151,6 +151,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 			open_container.reset();
 		}
 	}
+	apply_enchantments(report);
 	const auto roll = [&](const char* name, std::size_t chance) -> const world::Skill::Level*
 	{
 		const world::Skill::Level* const level = rpg::find_skill_level(heroes.front(), skill_data, name);

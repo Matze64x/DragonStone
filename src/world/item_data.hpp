@@ -15,10 +15,43 @@ struct ItemEffect
 {
 	// in lower case, such as "healing" or "strength"; src/rpg knows what they mean
 	std::string type;
-	int value = 0;
+	float value = 0.0f;
 	int seconds = 0;
 	// for the player
 	std::string description;
+	// in percent, for those that don't always work
+	float chance = 100.0f;
+	std::string title;
+	// What can have it, in lower case: "weapon", "armor", "jewelry", "potions" or "consumable". The hero has to be of that level.
+	std::string item_type;
+	int min_level = 0;
+};
+
+// How something is made. All names are in lower case.
+struct Formula
+{
+	struct Ingredient
+	{
+		std::string item;
+		int amount = 1;
+	};
+
+	// among the enchantments
+	std::string enchantment;
+	std::vector<Ingredient> ingredients;
+	// what comes out of it; empty if it is for enchanting something
+	std::string potion;
+};
+
+// what somebody teaches: how far one can learn a skill
+struct Lesson
+{
+	std::string skill;
+	int max_level = 0;
+	int gold = 0;
+	int required_level = 0;
+	// others have to be made possible by the story
+	bool is_available = false;
 };
 
 // a kind of item
@@ -75,6 +108,9 @@ struct ItemPrototype
 	std::vector<ItemEffect> effects;
 	std::vector<Modifier> modifiers;
 	std::vector<SkillBoost> skill_boosts;
+	// that it always has, by their names in lower case
+	std::vector<std::string> enchantments;
+	int charm_slots = 0;
 	// what is in it: the names of a treasure and an inventory; may be empty
 	std::string treasure;
 	std::string inventory;
@@ -131,6 +167,11 @@ struct ItemData
 	std::unordered_map<std::string, Treasure> treasures;
 	std::unordered_map<std::string, std::vector<std::string>> groups;
 	std::unordered_map<std::string, Reward> rewards;
+	std::unordered_map<std::string, ItemEffect> enchantments;
+	// by the item that explains them
+	std::unordered_map<std::string, Formula> formulas;
+	// by the name of the list, from the lowest to the highest level of each skill
+	std::unordered_map<std::string, std::vector<Lesson>> lessons;
 
 	// ignores the case; nullptr if there is none
 	const ItemPrototype* find(std::string_view name) const;

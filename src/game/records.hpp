@@ -57,6 +57,8 @@ struct CharacterRecord
 	bool has_inventory = false;
 	// of the players; it lowers the prices
 	int opinion = 0;
+	// for trainers: up to which level of skills the story lets them teach everything
+	int lesson_limit = 0;
 };
 
 struct ItemRecord
@@ -168,6 +170,8 @@ struct SaveData
 	// where the story allows it, except for these zones
 	bool can_be_dragon = false;
 	std::set<std::string> disabled_dragon_zones;
+	// that somebody has explained
+	std::set<std::string> known_formulas;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "rpg/combat.hpp"
+#include "rpg/crafting.hpp"
 #include "rpg/equipment.hpp"
 #include "rpg/hero.hpp"
 #include "rpg/inventory.hpp"
@@ -363,4 +364,58 @@ TEST_CASE("what one wears raises values and skills")
 	hero.inventory.take_off("dragon tail", data);
 	rpg::update_bonuses(hero, data);
 	CHECK(rpg::get_max_health(hero) < dragon_health);
+}
+
+TEST_CASE("potions need their ingredients, and enchantments a thing that they fit to")
+{
+	world::ItemData data;
+	data.prototypes["herb"] = {.name = "Herb", .type = "Ingredient"};
+	data.prototypes["potion"] = {.name = "Potion", .type = "Consumable"};
+	data.prototypes["sword"] = {.name = "Sword", .type = "Weapon", .slots = {"handR"}, .charm_slots = 1};
+	data.prototypes["charm"] = {.name = "Charm", .type = "Charm", .modifiers = {{.type = "strength", .value = 5.0f}}};
+	data.enchantments["healing"] = {.type = "healing", .item_type = "potions"};
+	data.enchantments["sharp"] = {.type = "nxtradmg", .value = 8.0f, .item_type = "weapon"};
+	data.enchantments["sharper"] = {.type = "nxtradmg", .value = 9.0f, .item_type = "weapon"};
+	data.enchantments["thick"] = {.type = "rmelee", .value = 8.0f, .item_type = "armor"};
+	data.formulas["f_potion"] = {.enchantment = "healing", .ingredients = {{.item = "herb", .amount = 2}}, .potion = "potion"};
+	for (const char* const name : {"sharp", "sharper", "thick"}) data.formulas[std::string("f_") + name] = {.enchantment = name, .ingredients = {{.item = "herb", .amount = 1}}, .potion = {}};
+	rpg::Hero hero;
+	hero.inventory.add({.prototype = "herb", .name = {}, .amount = 4}, data);
+	CHECK(rpg::brew(hero, data, "f_potion"));
+	CHECK(hero.inventory.count("herb") == 2);
+	CHECK(hero.inventory.count("potion") == 1);
+	CHECK_FALSE(rpg::brew(hero, data, "f_sharp"));
+
+	hero.inventory.add({.prototype = "sword", .name = {}, .amount = 1}, data);
+	const std::size_t sword = hero.inventory.get_bag().size() - 1;
+	REQUIRE(hero.inventory.wear(sword, data));
+	rpg::update_bonuses(hero, data);
+	const rpg::Range damage = rpg::get_damage(hero, data);
+	CHECK_FALSE(rpg::enchant(hero, data, "handR", 0, "f_thick"));
+	CHECK(rpg::enchant(hero, data, "handR", 0, "f_sharp"));
+	// not the same kind twice
+	CHECK_FALSE(rpg::enchant(hero, data, "handR", 0, "f_sharper"));
+	CHECK(hero.inventory.count("herb") == 1);
+	rpg::update_bonuses(hero, data);
+	CHECK(rpg::get_damage(hero, data).min == damage.min + 8);
+	CHECK_FALSE(rpg::enchant(hero, data, "handR", 0, "charm"));
+	hero.inventory.add({.prototype = "charm", .name = {}, .amount = 2}, data);
+	CHECK(rpg::enchant(hero, data, "handR", 0, "charm"));
+	CHECK_FALSE(rpg::enchant(hero, data, "handR", 0, "charm"));
+	rpg::update_bonuses(hero, data);
+	CHECK(rpg::get_stats(hero).strength == 6);
+}
+
+TEST_CASE("lessons raise how far a skill can be learned")
+{
+	rpg::Hero hero;
+	const world::Lesson lesson{.skill = "fireball", .max_level = 10, .gold = 100, .required_level = 2, .is_available = true};
+	CHECK(rpg::can_take_lesson(hero, lesson) == rpg::LessonResult::LevelTooLow);
+	hero.level = 2;
+	CHECK(rpg::can_take_lesson(hero, lesson) == rpg::LessonResult::NoGold);
+	hero.gold = 150;
+	CHECK(rpg::take_lesson(hero, lesson));
+	CHECK(hero.gold == 50);
+	CHECK(rpg::get_skill_cap(hero, "Fireball") == 10);
+	CHECK(rpg::can_take_lesson(hero, lesson) == rpg::LessonResult::Known);
 }

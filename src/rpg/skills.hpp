@@ -12,6 +12,8 @@ constexpr int max_learned_level = 5;
 
 // with the ones that everybody has
 void begin_skills(Hero& hero, const world::SkillData& data);
+// how far it can be learned with points
+int get_skill_cap(const Hero& hero, const std::string& name);
 // 0 if the hero doesn't have it
 int get_learned_level(const Hero& hero, const std::string& name);
 // with what items add; 0 if the hero can't do it

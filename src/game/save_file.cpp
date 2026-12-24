@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 8;
+constexpr uint32_t format_version = 9;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -26,6 +26,7 @@ constexpr uint32_t shrine_version = 5;
 constexpr uint32_t summon_version = 6;
 constexpr uint32_t dragon_version = 7;
 constexpr uint32_t look_version = 8;
+constexpr uint32_t crafting_version = 9;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -267,12 +268,14 @@ void transfer(Archive& archive, rpg::ItemStack& value)
 {
 	transfer_all(archive, value.prototype, value.name, value.amount);
 	require(value.amount >= 0);
+	if (archive.version >= crafting_version) transfer_all(archive, value.enchantments, value.charms);
 }
 
 template<class Archive>
 void transfer(Archive& archive, CharacterRecord& value)
 {
 	transfer_all(archive, value.is_on_stage, value.is_dead, value.can_attack, value.can_be_attacked, value.can_be_hurt, value.can_die, value.faction_attitudes, value.character_attitudes, value.script, value.dialog, value.place, value.walking_speed, value.running_speed, value.quest_mark, value.goods, value.gold, value.has_inventory, value.opinion);
+	if (archive.version >= crafting_version) transfer(archive, value.lesson_limit);
 }
 
 template<class Archive>
@@ -313,6 +316,7 @@ void transfer(Archive& archive, rpg::Hero& value)
 	transfer_all(archive, value.skills, value.cooldowns);
 	for (std::string& slot : value.slots) transfer(archive, slot);
 	if (archive.version >= look_version) transfer_all(archive, value.head, value.hair);
+	if (archive.version >= crafting_version) transfer(archive, value.skill_caps);
 }
 
 template<class Archive>
@@ -345,6 +349,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= shrine_version) transfer(archive, value.closed_shrines);
 	if (archive.version >= summon_version) transfer(archive, value.summons);
 	if (archive.version >= dragon_version) transfer_all(archive, value.can_be_dragon, value.disabled_dragon_zones);
+	if (archive.version >= crafting_version) transfer(archive, value.known_formulas);
 }
 
 // FNV-1a; against damage, not against cheating

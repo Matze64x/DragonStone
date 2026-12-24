@@ -112,6 +112,8 @@ struct Character
 	std::string script;
 	// that begins when a player talks to it; may be empty
 	std::string dialog;
+	// what it teaches, among the lessons of the items' data; may be empty
+	std::string lessons;
 	// what it has, among the inventories of the items' data
 	std::string inventory;
 	// that decides who are its friends

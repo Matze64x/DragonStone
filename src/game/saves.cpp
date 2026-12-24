@@ -9,7 +9,7 @@ namespace game
 {
 bool Game::can_save() const
 {
-	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && !trader && !is_dead(0) && !simulation->is_fighting(0) && simulation->get_player(0).is_on_ground && transformations.empty();
+	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && !trader && !workshop && !is_dead(0) && !simulation->is_fighting(0) && simulation->get_player(0).is_on_ground && transformations.empty();
 }
 
 bool Game::take_autosave_request()
@@ -20,7 +20,7 @@ bool Game::take_autosave_request()
 SaveData Game::save()
 {
 	const sim::PlayerState& player = simulation->get_player(0);
-	SaveData data{.episode = setup.episode, .place = {.level_directory = level_name, .position = player.position, .yaw = player.yaw}, .story = story_machine->get_state(), .character_records = character_records, .item_records = item_records, .hidden_scenery = hidden_scenery, .global_events = global_events, .dialog_flags = dialog_flags, .faction_attitudes = faction_changes, .timers = timers, .later_events = later_events, .registrations = registrations, .quest_log = quest_log, .known_markers = known_markers, .lasting_effects = lasting_effects, .closed_shrines = closed_shrines, .summons = summons, .can_be_dragon = can_be_dragon, .disabled_dragon_zones = disabled_dragon_zones, .heroes = heroes, .characters = {}, .created_count = created_count, .random = random.get_state(), .tick_count = tick_count};
+	SaveData data{.episode = setup.episode, .place = {.level_directory = level_name, .position = player.position, .yaw = player.yaw}, .story = story_machine->get_state(), .character_records = character_records, .item_records = item_records, .hidden_scenery = hidden_scenery, .global_events = global_events, .dialog_flags = dialog_flags, .faction_attitudes = faction_changes, .timers = timers, .later_events = later_events, .registrations = registrations, .quest_log = quest_log, .known_markers = known_markers, .lasting_effects = lasting_effects, .closed_shrines = closed_shrines, .summons = summons, .can_be_dragon = can_be_dragon, .disabled_dragon_zones = disabled_dragon_zones, .known_formulas = known_formulas, .heroes = heroes, .characters = {}, .created_count = created_count, .random = random.get_state(), .tick_count = tick_count};
 	const sim::Characters& characters = *simulation->get_characters();
 	for (std::size_t i = 0; i < characters.get_count(); i++)
 	{
@@ -81,6 +81,8 @@ void Game::load(SaveData data)
 	transformations.clear();
 	can_be_dragon = data.can_be_dragon;
 	disabled_dragon_zones = std::move(data.disabled_dragon_zones);
+	known_formulas = std::move(data.known_formulas);
+	workshop.reset();
 	heroes = std::move(data.heroes);
 	created_count = data.created_count;
 	created_characters.clear();

@@ -185,6 +185,7 @@ public:
 		character.title = get_own("Name");
 		character.script = get_own("Script").empty() ? prototype->second.script : std::string(get_own("Script"));
 		character.dialog = get_own("Dialog");
+		character.lessons = formats::to_lower(get_own("SkillTrainer"));
 		copy_prototype(prototype->second, character);
 		character.inventory = get_own("InventoryPrototype").empty() ? prototype->second.inventory : formats::to_lower(get_own("InventoryPrototype"));
 		character.position = read_vector(*position);

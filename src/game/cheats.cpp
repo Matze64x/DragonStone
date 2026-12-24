@@ -16,6 +16,7 @@ void Game::travel(LevelRequest place)
 	next_messages.clear();
 	videos.clear();
 	trader.reset();
+	workshop.reset();
 	open_container.reset();
 	camera_shot.reset();
 	cutscene = false;
@@ -56,6 +57,34 @@ void Game::heal_hero()
 	hero.health = float(rpg::get_max_health(hero));
 	hero.mana = float(rpg::get_max_mana(hero));
 	hero.cooldowns.clear();
+}
+
+void Game::open_workshop(Workshop::Kind kind)
+{
+	workshop = Workshop{.kind = kind, .trainer = {}};
+	if (kind != Workshop::Kind::Training) return;
+	for (const auto& [name, character] : all_characters)
+	{
+		// the order isn't always the same
+		if (!character.lessons.empty() && (workshop->trainer.empty() || name < workshop->trainer)) workshop->trainer = name;
+	}
+}
+
+void Game::give_ingredients()
+{
+	constexpr int amount = 20;
+	rpg::Hero& hero = heroes.front();
+	std::set<std::string> ingredients;
+	for (const auto& [name, formula] : item_data.formulas)
+	{
+		known_formulas.insert(name);
+		for (const world::Formula::Ingredient& ingredient : formula.ingredients) ingredients.insert(ingredient.item);
+	}
+	for (const auto& [name, item] : item_data.prototypes)
+	{
+		if (item.type == "Charm") hero.inventory.add({.prototype = name, .name = {}, .amount = 1}, item_data);
+	}
+	for (const std::string& name : ingredients) hero.inventory.add({.prototype = name, .name = {}, .amount = amount}, item_data);
 }
 
 void Game::teach_all_skills()

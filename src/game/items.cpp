@@ -277,6 +277,10 @@ void Game::run_command(const PlayerInput::Command& command)
 			trader.reset();
 			raise("EngineTradeWindowClosed", {std::string("ENGINE_Divinity")});
 			break;
+		case Kind::TakeLesson:
+		case Kind::Brew:
+		case Kind::Enchant:
+		case Kind::CloseWorkshop: return run_workshop_command(command);
 		case Kind::Learn: rpg::learn(hero, skill_data, command.slot); break;
 		case Kind::SetSlot:
 		{
@@ -407,7 +411,7 @@ void Game::sell(std::size_t number)
 	record.gold -= price;
 	stack.amount = 1;
 	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(hero.inventory.count(stack.prototype))});
-	const auto same = std::ranges::find_if(record.goods, [&](const rpg::ItemStack& other) { return other.name.empty() && other.prototype == stack.prototype; });
+	const auto same = std::ranges::find_if(record.goods, [&](const rpg::ItemStack& other) { return other.name.empty() && other.prototype == stack.prototype && other.enchantments == stack.enchantments && other.charms == stack.charms; });
 	if (same != record.goods.end()) same->amount++;
 	else record.goods.push_back(std::move(stack));
 }

@@ -40,6 +40,12 @@ void begin_skills(Hero& hero, const world::SkillData& data)
 	}
 }
 
+int get_skill_cap(const Hero& hero, const std::string& name)
+{
+	const auto cap = hero.skill_caps.find(formats::to_lower(name));
+	return cap == hero.skill_caps.end() ? max_learned_level : std::max(cap->second, max_learned_level);
+}
+
 int get_learned_level(const Hero& hero, const std::string& name)
 {
 	const auto level = hero.skills.find(formats::to_lower(name));
@@ -69,7 +75,7 @@ LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std:
 {
 	const world::Skill* const skill = data.find(name);
 	const int level = get_learned_level(hero, name);
-	if (!skill || !skill->place || level >= std::min(int(skill->levels.size()), max_learned_level)) return LearnResult::NoMoreLevels;
+	if (!skill || !skill->place || level >= std::min(int(skill->levels.size()), get_skill_cap(hero, name))) return LearnResult::NoMoreLevels;
 	if (!is_supported(name)) return LearnResult::NotThereYet;
 	if (hero.level < skill->levels[std::size_t(level)].required_level) return LearnResult::LevelTooLow;
 	return (is_dragon_skill(name) ? get_dragon_points(hero, data) : hero.skill_points) > 0 ? LearnResult::Possible : LearnResult::NoPoints;

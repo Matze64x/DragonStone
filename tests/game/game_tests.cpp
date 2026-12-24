@@ -364,7 +364,8 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.story.goals = {story::StoryMachine::GoalState::Waiting, story::StoryMachine::GoalState::Completed};
 	data.story.facts["known/4"] = {{int32_t(-5), 2.5f, std::string("Rose"), story::Value()}};
 	data.character_records["rose"] = {.is_on_stage = false, .can_die = false, .faction_attitudes = {{"evil", 50}}, .place = game::LevelRequest{.level_directory = "World/Other/Main"}, .goods = {{.prototype = "apple", .amount = 3}}};
-	data.item_records["chest"] = {.is_locked = true, .position = glm::vec3(4.0f), .contents = {{.prototype = "ring", .name = "her_ring"}}};
+	data.item_records["chest"] = {.is_locked = true, .position = glm::vec3(4.0f), .contents = {{.prototype = "ring", .name = "her_ring", .enchantments = {"sharp"}}}};
+	data.known_formulas = {"f_sharp"};
 	data.hidden_scenery = {"rock"};
 	data.known_markers = {"cave"};
 	data.closed_shrines = {"mine"};
@@ -383,6 +384,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	hero.slots[7] = "fireball";
 	hero.is_female = true;
 	hero.hair = "Hero_F_Hair_A";
+	hero.skill_caps["fireball"] = 10;
 	hero.cooldowns = {{"fireball", 2.5f}};
 	data.characters = {{.name = "troll", .prototype = "weak", .memory = {.health = 0.5f, .start_position = glm::vec3(1.0f)}}};
 	const std::vector<std::byte> file = game::write_save(data);
@@ -391,6 +393,8 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.place.position == data.place.position);
 	CHECK(read.story.facts.at("known/4") == data.story.facts.at("known/4"));
 	CHECK(read.character_records.at("rose").goods.at(0).amount == 3);
+	CHECK(read.item_records.at("chest").contents.at(0).enchantments == std::vector<std::string>{"sharp"});
+	CHECK(read.known_formulas.contains("f_sharp"));
 	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);
 	CHECK(read.heroes.at(0).inventory.get_worn().at("torso").prototype == "coat");
 	CHECK(read.known_markers == data.known_markers);
@@ -403,6 +407,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.heroes.at(0).slots[7] == "fireball");
 	CHECK(read.heroes.at(0).is_female);
 	CHECK(read.heroes.at(0).hair == "Hero_F_Hair_A");
+	CHECK(read.heroes.at(0).skill_caps.at("fireball") == 10);
 	CHECK(read.heroes.at(0).cooldowns == hero.cooldowns);
 	CHECK(read.characters.at(0).memory.start_position == glm::vec3(1.0f));
 	CHECK(game::write_save(read) == file);

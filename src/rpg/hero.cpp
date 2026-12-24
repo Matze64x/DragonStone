@@ -41,7 +41,7 @@ int get_restored(const world::ItemPrototype& prototype, std::span<const std::str
 	int sum = 0;
 	for (const world::ItemEffect& effect : prototype.effects)
 	{
-		if (std::ranges::contains(types, effect.type)) sum += effect.value;
+		if (std::ranges::contains(types, effect.type)) sum += int(effect.value);
 	}
 	return sum;
 }
@@ -80,6 +80,30 @@ float Bonuses::apply(const std::string& type, float value) const
 	return value * (1.0f + (percent == percents.end() ? 0.0f : percent->second / 100.0f)) + get_points(type);
 }
 
+namespace
+{
+void add_modifiers(Bonuses& bonuses, const world::ItemPrototype& prototype)
+{
+	for (const world::ItemPrototype::Modifier& modifier : prototype.modifiers) (modifier.is_percent ? bonuses.percents : bonuses.points)[modifier.type] += modifier.value;
+	for (const world::ItemPrototype::SkillBoost& boost : prototype.skill_boosts) bonuses.skills[boost.skill] += boost.levels;
+}
+
+void add_enchantment(Bonuses& bonuses, const world::ItemEffect& effect)
+{
+	// those that only change values, and which ones
+	constexpr std::array<std::pair<std::string_view, const char*>, 9> values{{{"rmelee", "meleeresistanceflatmods"}, {"rranged", "rangedresistanceflatmods"}, {"rmagic", "magicresistanceflatmods"}, {"lifeline", "hpflatmods"}, {"endurance", "endflatmods"}, {"hatemonger", "critchance"}, {"mxtradmg", "magicdamageflatmods"}, {"nxtradmg", "meleedamageflatmods"}, {"auraheal", "hpregeneration"}}};
+	const auto value = std::ranges::find(values, std::string_view(effect.type), &std::pair<std::string_view, const char*>::first);
+	if (value == values.end())
+	{
+		bonuses.effects.push_back(effect);
+		return;
+	}
+	// this one is for a second, the others of its kind for a minute
+	bonuses.points[value->second] += effect.type == "auraheal" ? effect.value * 60.0f : effect.value;
+	if (effect.type == "nxtradmg") bonuses.points["rangeddamageflatmods"] += effect.value;
+}
+} // namespace
+
 void update_bonuses(Hero& hero, const world::ItemData& data)
 {
 	Bonuses bonuses;
@@ -87,8 +111,18 @@ void update_bonuses(Hero& hero, const world::ItemData& data)
 	{
 		const world::ItemPrototype* const prototype = data.find(stack.prototype);
 		if (!prototype || is_dragon_slot(slot) != hero.dragon.has_value()) continue;
-		for (const world::ItemPrototype::Modifier& modifier : prototype->modifiers) (modifier.is_percent ? bonuses.percents : bonuses.points)[modifier.type] += modifier.value;
-		for (const world::ItemPrototype::SkillBoost& boost : prototype->skill_boosts) bonuses.skills[boost.skill] += boost.levels;
+		add_modifiers(bonuses, *prototype);
+		for (const std::string& name : stack.charms)
+		{
+			if (const world::ItemPrototype* const charm = data.find(name)) add_modifiers(bonuses, *charm);
+		}
+		for (const std::vector<std::string>* const names : {&prototype->enchantments, &stack.enchantments})
+		{
+			for (const std::string& name : *names)
+			{
+				if (const auto effect = data.enchantments.find(name); effect != data.enchantments.end()) add_enchantment(bonuses, effect->second);
+			}
+		}
 	}
 	hero.bonuses = std::move(bonuses);
 	hero.health = std::min(hero.health, float(get_max_health(hero)));

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "formats/text.hpp"
@@ -94,11 +95,11 @@ std::unordered_map<std::string, ItemEffect> read_effects(const formats::GameFile
 	if (!document) return effects;
 	visit(document->get_root(), "enchantment", [&](const formats::XmlElement& source)
 	{
-		ItemEffect effect{.type = get_key(source, "EnchantmentType"), .value = get_integer(source, "Value"), .seconds = get_integer(source, "Duration"), .description = get_text(source, "Description")};
+		ItemEffect effect{.type = get_key(source, "EnchantmentType"), .value = parse_float(source.find_attribute("Value").value_or("0")), .seconds = get_integer(source, "Duration"), .description = get_text(source, "Description"), .chance = float(get_integer(source, "Chance", 100)), .title = get_text(source, "Name"), .item_type = get_key(source, "AffectedItemType"), .min_level = get_integer(source, "MinLvL")};
 		// the text has places for the numbers
-		for (const auto& [place, number] : {std::pair("[1]", effect.value), std::pair("[2]", effect.seconds)})
+		for (const auto& [place, number] : {std::pair("[1]", effect.value), std::pair("[2]", float(effect.seconds)), std::pair("[3]", effect.chance)})
 		{
-			if (const std::size_t position = effect.description.find(place); position != std::string::npos) effect.description.replace(position, 3, std::to_string(number));
+			if (const std::size_t position = effect.description.find(place); position != std::string::npos) effect.description.replace(position, 3, std::format("{:g}", number));
 		}
 		effects.try_emplace(get_key(source, "EnchantmentUUID"), std::move(effect));
 	});
@@ -111,6 +112,7 @@ ItemPrototype read_prototype(const formats::XmlElement& source)
 	prototype.can_pick_up = get_integer(source, "CanPickUp") != 0;
 	prototype.book = get_text(source, "BookContentUUID");
 	prototype.can_be_used = get_integer(source, "CanInteract") != 0;
+	prototype.charm_slots = get_integer(source, "NumberOfCharmSlots");
 	prototype.gold = get_integer(source, "GoldValue");
 	prototype.min_level = get_integer(source, "MinLevel");
 	prototype.max_level = get_integer(source, "MaxLevel");
@@ -188,13 +190,14 @@ std::unordered_map<std::string, ItemPrototype> load_item_prototypes(const format
 				prototype.mesh = visual->second.mesh;
 				prototype.icon = visual->second.icon;
 			}
-			if (prototype.type == "Consumable")
+			// recipes have what they make, but that doesn't do anything
+			visit(source, "Enchantment", [&](const formats::XmlElement& enchantment)
 			{
-				visit(source, "Enchantment", [&](const formats::XmlElement& enchantment)
-				{
-					if (const auto effect = effects.find(get_key(enchantment, "Name")); effect != effects.end()) prototype.effects.push_back(effect->second);
-				});
-			}
+				const auto effect = effects.find(get_key(enchantment, "Name"));
+				if (effect == effects.end()) return;
+				if (prototype.type == "Consumable") prototype.effects.push_back(effect->second);
+				else if (!prototype.slots.empty()) prototype.enchantments.push_back(effect->first);
+			});
 			prototypes.try_emplace(formats::to_lower(prototype.name), std::move(prototype));
 		}
 	}
@@ -211,7 +214,7 @@ std::unordered_map<std::string, ItemPrototype> load_item_prototypes(const format
 
 ItemData load_item_data(const formats::GameFiles& files, Episode episode)
 {
-	ItemData data{.prototypes = load_item_prototypes(files, episode), .inventories = {}, .treasures = {}, .groups = {}, .rewards = {}};
+	ItemData data{.prototypes = load_item_prototypes(files, episode), .inventories = {}, .treasures = {}, .groups = {}, .rewards = {}, .enchantments = read_effects(files, episode), .formulas = {}, .lessons = {}};
 	if (const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_inventoryprototypes"))
 	{
 		visit(document->get_root(), "inventory", [&](const formats::XmlElement& source)
@@ -239,6 +242,40 @@ ItemData load_item_data(const formats::GameFiles& files, Episode episode)
 		});
 	}
 	if (const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_questprototypes")) read_rewards(document->get_root(), data);
+	if (const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_itemformulas"))
+	{
+		// what a potion does tells which formula makes it
+		std::unordered_map<std::string, std::string> potions;
+		if (const std::optional<formats::XmlDocument> items = read(files, episode, "rpgstats_itemprototypes"))
+		{
+			visit(items->get_root(), "item", [&](const formats::XmlElement& source)
+			{
+				const std::optional<formats::XmlElement> list = source.find_child("EnchantmentList");
+				if (!list || get_text(source, "ItemType") != "Consumable") return;
+				for (const formats::XmlElement enchantment : list->get_children()) potions.try_emplace(get_key(enchantment, "Name"), get_key(source, "UUID"));
+			});
+		}
+		visit(document->get_root(), "Formula", [&](const formats::XmlElement& source)
+		{
+			Formula formula;
+			visit(source, "Ingredient", [&](const formats::XmlElement& ingredient) { formula.ingredients.push_back({.item = get_key(ingredient, "IngredientPrototype"), .amount = std::max(get_integer(ingredient, "IngredientAmount", 1), 1)}); });
+			if (const std::optional<formats::XmlElement> enchantment = source.find_child("Enchantment")) formula.enchantment = get_key(*enchantment, "UUID");
+			const auto known = data.enchantments.find(formula.enchantment);
+			if (known == data.enchantments.end()) return;
+			const auto potion = potions.find(formula.enchantment);
+			if (known->second.item_type == "potions" && potion != potions.end()) formula.potion = potion->second;
+			data.formulas.try_emplace(get_key(source, "Name"), std::move(formula));
+		});
+	}
+	if (const std::optional<formats::XmlDocument> document = read(files, episode, "rpgstats_skilltrainerlists"))
+	{
+		visit(document->get_root(), "Trainer", [&](const formats::XmlElement& source)
+		{
+			std::vector<Lesson>& lessons = data.lessons[get_key(source, "UUID")];
+			visit(source, "Skill", [&](const formats::XmlElement& skill) { lessons.push_back({.skill = get_key(skill, "Skill"), .max_level = get_integer(skill, "NewMaxLevel"), .gold = get_integer(skill, "GoldCost"), .required_level = get_integer(skill, "RequiredLevel"), .is_available = get_text(skill, "Available") == "True"}); });
+			std::ranges::sort(lessons, [](const Lesson& a, const Lesson& b) { return std::tie(a.skill, a.max_level) < std::tie(b.skill, b.max_level); });
+		});
+	}
 	return data;
 }
 

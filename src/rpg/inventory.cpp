@@ -70,6 +70,11 @@ int Inventory::count(std::string_view prototype) const
 	return amount;
 }
 
+void Inventory::change(const std::string& slot, std::size_t number, const std::function<void(ItemStack&)>& function)
+{
+	function(slot.empty() ? bag.at(number) : worn.at(slot));
+}
+
 ItemStack Inventory::take(std::size_t index)
 {
 	ItemStack stack = std::move(bag.at(index));

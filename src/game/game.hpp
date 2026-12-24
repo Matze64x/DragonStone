@@ -80,6 +80,11 @@ struct PlayerInput
 			Buy,
 			Sell,
 			CloseTrade,
+			// in a workshop: a lesson with the number, the potion of the formula in the slot's place, and that formula or a charm for the item in "target" (or in the bag)
+			TakeLesson,
+			Brew,
+			Enchant,
+			CloseWorkshop,
 			// to one of the shrines that can be chosen
 			Travel,
 			CloseShrine,
@@ -90,6 +95,8 @@ struct PlayerInput
 		Kind kind = Kind::Take;
 		uint32_t number = 0;
 		std::string slot;
+		// of Enchant: the slot in which it is worn; empty for the bag
+		std::string target = {};
 	};
 	std::optional<Command> command;
 	// one of the slots with skills
@@ -177,6 +184,20 @@ public:
 	// The video that the story wants to show, as a file in the game's directory for them. Nothing else happens until end_video(). Null if there is none.
 	const std::string* get_video() const { return videos.empty() ? nullptr : &videos.front(); }
 	void end_video();
+	// a place where somebody helps with things or skills
+	struct Workshop
+	{
+		enum class Kind
+		{
+			Training,
+			Alchemy,
+			Enchanting
+		};
+		Kind kind = Kind::Training;
+		// in lower case; only for training
+		std::string trainer;
+	};
+
 	// What the players should choose about their hero. Nothing should happen until end_creation().
 	enum class Creation
 	{
@@ -213,6 +234,10 @@ public:
 	void add_to_hero(int stat_points, int skill_points, int gold);
 	void heal_hero();
 	void teach_all_skills();
+	// anywhere; a trainer is found for training
+	void open_workshop(Workshop::Kind kind);
+	// for all potions and enchantments, with the formulas
+	void give_ingredients();
 	void give(const std::string& prototype, int amount);
 	// what fits the hero's level
 	void equip_hero();
@@ -304,6 +329,11 @@ public:
 	};
 	// nullopt if there is no trade
 	std::optional<Trade> get_trade() const;
+	const std::optional<Workshop>& get_workshop() const { return workshop; }
+	// of the trainer in the workshop
+	std::vector<world::Lesson> get_lessons() const;
+	// those that somebody has explained, and those in the bag; only for potions, or only for enchanting
+	std::vector<std::string> get_formulas(bool for_potions) const;
 	// for a single one; 0 if it can't be traded
 	int get_buying_price(const rpg::ItemStack& stack) const;
 	int get_selling_price(const rpg::ItemStack& stack) const;
@@ -468,6 +498,8 @@ private:
 	uint64_t camera_shot_end_tick = 0;
 	std::string camera_shot_text;
 	std::optional<std::string> trader;
+	std::optional<Workshop> workshop;
+	std::set<std::string> known_formulas;
 	std::optional<std::string> open_container;
 	glm::vec3 open_container_position{0.0f};
 	const world::Shrine* open_shrine = nullptr;
@@ -637,6 +669,15 @@ private:
 	void call_add_gold(Values parameters);
 	void call_add_items(Values parameters);
 	void call_open_trade(Values parameters);
+	void call_open_training(Values parameters);
+	void call_open_alchemy(Values parameters);
+	void call_open_enchanting(Values parameters);
+	void call_add_formula(Values parameters);
+	void call_set_lesson_limit(Values parameters);
+	void run_workshop_command(const PlayerInput::Command& command);
+	// what the enchantments of the hero's things do besides raising values
+	void apply_enchantments(const sim::Characters::Report& report);
+	void tick_auras();
 	void call_generate_treasure(Values parameters);
 	void call_clear_inventory(Values parameters);
 	void call_add_opinion(Values parameters);

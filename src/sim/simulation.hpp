@@ -85,6 +85,8 @@ public:
 	void move_player(std::size_t player, glm::vec3 position, float yaw);
 	void set_weapon(std::size_t player, PlayerWeapon weapon);
 	void kill_player(std::size_t player);
+	// goes where it aims, through everything
+	void set_flying(std::size_t player, bool is_flying);
 	// Plays an animation for a skill, such as "skill_cast_self". The character may rush forwards until it strikes. Returns false if it can't begin one now.
 	bool begin_cast(std::size_t player, const std::string& animation, float rush_distance = 0.0f);
 	// The moments when a skill works, since the last call: the player, and how many there were before in the same animation.
@@ -109,6 +111,7 @@ private:
 	std::vector<std::pair<std::size_t, std::size_t>> casts;
 
 	void move(Player& player);
+	void fly(Player& player);
 	void fight(std::size_t index);
 	// takes away the part of the velocity that leads into other characters
 	glm::vec2 avoid_characters(glm::vec3 position, glm::vec2 velocity) const;

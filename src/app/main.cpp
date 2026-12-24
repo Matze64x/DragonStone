@@ -298,7 +298,8 @@ void run(const app::Options& options, app::Updates* updates)
 	app::SoundPlayer sounds(files, *game_directory, has_sound);
 	// automated checks only write into a directory of their own
 	const bool has_user_data = !options.is_automated() || options.user_directory;
-	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds, .renderer = *renderer, .keys = keys};
+	app::CheatWindow cheats(files);
+	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds, .renderer = *renderer, .keys = keys, .cheats = cheats};
 	sounds.set_volumes(context.settings);
 	if (context.settings.is_fullscreen && !options.window_size) app::set_fullscreen(true);
 	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = has_sound};
@@ -317,6 +318,7 @@ void run(const app::Options& options, app::Updates* updates)
 			if (action.kind != app::MenuScreen::Action::Kind::Begin && action.kind != app::MenuScreen::Action::Kind::Load) return;
 			start.episode = action.episode;
 			start.save = action.save;
+			start.place = action.place;
 			// these are only for the first game
 			start.level_name.clear();
 			start.position.reset();

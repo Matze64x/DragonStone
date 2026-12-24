@@ -44,6 +44,8 @@ public:
 		// yaw and pitch of the camera in degrees
 		std::optional<std::array<float, 2>> direction;
 		std::string lighting_name;
+		// instead of all of this; may be of the other episode
+		std::optional<game::LevelRequest> place;
 		// goes on with this game instead of a new one; may be empty
 		std::filesystem::path save;
 		std::filesystem::path video_directory;
@@ -57,7 +59,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && window == Window::None && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
@@ -89,6 +91,8 @@ private:
 	// what was chosen in it, for the next update
 	MenuScreen::Action menu_action;
 	bool wants_to_leave = false;
+	CheatWindow::Requests cheat_requests;
+	bool has_cheated = false;
 	std::filesystem::path video_directory;
 	VideoPlayer video;
 	// of the skill that the mouse points at, by its name; it begins again and again
@@ -244,7 +248,10 @@ private:
 	void load_icons();
 	void update_effects(float seconds);
 	void open_window(Window next);
+	// what the cheats want, before the next frame
+	void perform(const CheatWindow::Requests& requests);
 	void draw_window_tabs();
+	void draw_game_overlay();
 	void draw_map();
 	void draw_map_picture(ImDrawList& list, const world::Map& map, ImVec2 origin, float size, ImVec2 start, ImVec2 end);
 	void draw_marker(ImDrawList& list, const std::string& kind, ImVec2 middle, float size, ImU32 color = IM_COL32_WHITE);

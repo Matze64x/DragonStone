@@ -43,6 +43,7 @@ enum class KeyAction : uint8_t
 	QuickLoad,
 	Fullscreen,
 	DebugWindow,
+	Cheats,
 	Count
 };
 constexpr std::size_t key_action_count = std::size_t(KeyAction::Count);

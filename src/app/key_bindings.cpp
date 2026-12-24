@@ -37,7 +37,8 @@ const std::array<KeyActionInfo, key_action_count> key_actions{{
 	{"quick_save", "Quick save", "Program", {SDLK_F5}},
 	{"quick_load", "Load the last game", nullptr, {SDLK_F9}},
 	{"fullscreen", "Full screen or window", nullptr, {SDLK_F11}},
-	{"debug_window", "Technical details", nullptr, {SDLK_F1}}
+	{"debug_window", "Technical details", nullptr, {SDLK_F1}},
+	{"cheats", "Cheats", nullptr, {SDLK_F2}}
 }};
 
 namespace

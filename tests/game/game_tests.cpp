@@ -401,3 +401,36 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	newer[4] = std::byte(255);
 	CHECK_THROWS_AS(game::read_save(newer), formats::FormatError);
 }
+
+TEST_CASE("cheats change the hero and lead everywhere")
+{
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{"Episodes\\Episode_1_Extended\\story\\story.div.osi", make_story()},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game.enter(level);
+	const rpg::Hero& hero = game.get_hero(0);
+	game.set_hero_level(20);
+	CHECK(hero.level == 20);
+	CHECK(hero.stat_points > 0);
+	CHECK(hero.skill_points > 0);
+	CHECK(hero.health == float(rpg::get_max_health(hero)));
+	// from there, it goes on as usual
+	CHECK(hero.experience == rpg::get_needed_experience(20));
+	game.set_hero_level(1000);
+	CHECK(hero.level == rpg::max_level);
+	game.set_hero_level(3);
+	CHECK(hero.level == 3);
+	game.add_to_hero(0, 0, 500);
+	game.add_to_hero(0, 0, -100000);
+	CHECK(hero.gold == 0);
+	game.travel({.level_directory = "World/City/Main", .position = {1.0f, 2.0f, 3.0f}});
+	REQUIRE(game.get_level_request());
+	CHECK(game.get_level_request()->level_directory == "World/City/Main");
+}

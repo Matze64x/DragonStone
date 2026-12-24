@@ -2,6 +2,8 @@ add_executable(engine
 	character_scene.cpp
 	character_scene.hpp
 	character_view.cpp
+	cheat_window.cpp
+	cheat_window.hpp
 	character_view.hpp
 	console.cpp
 	console.hpp

@@ -96,6 +96,11 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 		if (start.position) first_level->position = {(*start.position)[0], (*start.position)[1], (*start.position)[2]};
 		if (start.direction) first_level->yaw = glm::radians((*start.direction)[0]);
 	}
+	if (start.place)
+	{
+		first_level = start.place;
+		has_cheated = true;
+	}
 	if (start.direction) first_pitch = glm::radians((*start.direction)[1]);
 	begin_game();
 	if (!start.save.empty()) load_game(start.save);
@@ -155,6 +160,9 @@ void GameView::load_game(const std::filesystem::path& path)
 			begin_game();
 		}
 		game->load(std::move(data));
+		// a usual game again
+		game->get_cheats() = {};
+		has_cheated = false;
 		video.stop();
 		shows_menu = false;
 		dead_seconds = 0.0f;
@@ -191,6 +199,29 @@ void GameView::act(const MenuScreen::Action& action)
 		case Kind::Quit:
 		case Kind::InstallUpdate: break;
 	}
+}
+
+void GameView::perform(const CheatWindow::Requests& requests)
+{
+	if (requests.lighting && *requests.lighting < scene.get_lighting_names().size()) scene.load_lighting(*requests.lighting);
+	if (!requests.travel) return;
+	has_cheated = true;
+	if (requests.travel->episode != game->get_episode())
+	{
+		// another story begins, but with the same hero
+		rpg::Hero hero = game->get_hero(own_player);
+		const game::Cheats cheats = game->get_cheats();
+		episode = requests.travel->episode;
+		first_level = requests.travel->place;
+		begin_game();
+		game->set_hero(std::move(hero));
+		game->get_cheats() = cheats;
+	}
+	else game->travel(requests.travel->place);
+	video.stop();
+	shows_menu = false;
+	window = Window::None;
+	dead_seconds = 0.0f;
 }
 
 bool GameView::play_video(float seconds)
@@ -277,7 +308,8 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	// closes what is open first
 	if (keys.was_pressed(KeyAction::Menu))
 	{
-		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
+		if (context.cheats.is_open()) context.cheats.set_open(false);
+		else if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (book) book.reset();
 		else if (window != Window::None) open_window(Window::None);
@@ -337,6 +369,13 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	// first, one sees what happens
 	constexpr float end_delay = 2.0f;
 	act(std::exchange(menu_action, {}));
+	perform(std::exchange(cheat_requests, {}));
+	if (context.keys.was_pressed(KeyAction::Cheats))
+	{
+		context.cheats.set_open(!context.cheats.is_open());
+		if (context.cheats.is_open()) window = Window::None;
+	}
+	has_cheated = has_cheated || context.cheats.is_open();
 	if (context.keys.was_pressed(KeyAction::Fullscreen))
 	{
 		context.settings.is_fullscreen = !context.settings.is_fullscreen;
@@ -376,7 +415,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
 	// the picture stays as it is until the next frame
 	if (game->get_level_request()) return;
-	if (context.saves.is_usable() && game->take_autosave_request()) save_game(context.saves.find_automatic_path(), "Saved automatically");
+	if (context.saves.is_usable() && game->take_autosave_request() && !has_cheated) save_game(context.saves.find_automatic_path(), "Saved automatically");
 	if (outfit_version != game->get_outfit_version() || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
 	if (visibility_version != game->get_visibility_version())
 	{
@@ -531,6 +570,17 @@ void GameView::draw_debug_ui()
 }
 
 void GameView::draw_overlay()
+{
+	{
+		const CheatWindow::MouseGuard guard = context.cheats.guard_mouse();
+		draw_game_overlay();
+	}
+	if (is_loading() || video.is_playing()) return;
+	CheatWindow::Requests requests = context.cheats.draw(context.ui, context.keys.get_name(KeyAction::Cheats), game.get(), scene.get_lighting_names(), scene.get_current_lighting());
+	if (requests.travel || requests.lighting) cheat_requests = std::move(requests);
+}
+
+void GameView::draw_game_overlay()
 {
 	if (video.is_playing() || game->get_video()) return video.draw();
 	if (is_loading()) return draw_loading_screen(context.ui);

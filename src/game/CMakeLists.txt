@@ -1,4 +1,5 @@
 add_library(game STATIC
+	cheats.cpp
 	dialog_player.cpp
 	dialog_player.hpp
 	fights.cpp

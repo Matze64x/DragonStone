@@ -62,6 +62,7 @@ struct Simulation::Player
 {
 	PlayerState state;
 	PlayerInput input;
+	bool is_flying = false;
 	JPH::Ref<JPH::CharacterVirtual> character;
 	PlayerWeapon weapon;
 	// the blow that has begun
@@ -130,7 +131,8 @@ void Simulation::tick()
 	for (std::size_t i = 0; i < players.size(); i++)
 	{
 		fight(i);
-		move(*players[i]);
+		if (players[i]->is_flying) fly(*players[i]);
+		else move(*players[i]);
 	}
 	tick_count++;
 	if (!characters) return;
@@ -182,6 +184,31 @@ void Simulation::kill_player(std::size_t index)
 	player.state.is_dead = true;
 	player.state.animation = "die_melee_01";
 	player.state.animation_tick = tick_count;
+}
+
+void Simulation::set_flying(std::size_t player, bool is_flying)
+{
+	players.at(player)->is_flying = is_flying;
+}
+
+void Simulation::fly(Player& player)
+{
+	constexpr float speed = 25.0f;
+	constexpr float slow_speed = 6.0f;
+	PlayerState& state = player.state;
+	const glm::vec2 direction = player.input.direction;
+	const glm::vec2 view = glm::length(glm::vec2(player.input.aim)) > 0.01f ? glm::normalize(glm::vec2(player.input.aim)) : glm::vec2(std::sin(state.yaw), std::cos(state.yaw));
+	const glm::vec3 aim = player.input.aim == glm::vec3(0.0f) ? glm::vec3(view, 0.0f) : player.input.aim;
+	const float forwards = glm::dot(direction, view);
+	state.position += (aim * forwards + glm::vec3(direction - view * forwards, 0.0f)) * (player.input.walks ? slow_speed : speed) * seconds_per_tick;
+	state.safe_position = state.position;
+	state.velocity = glm::vec3(0.0f);
+	state.air_seconds = 0.0f;
+	state.is_on_ground = true;
+	if (glm::length(direction) > 0.1f) state.yaw = std::atan2(view.x, view.y);
+	player.attack.reset();
+	player.character->SetPosition(to_jolt(state.position));
+	player.character->SetLinearVelocity(JPH::Vec3::sZero());
 }
 
 bool Simulation::begin_cast(std::size_t index, const std::string& animation, float rush_distance)

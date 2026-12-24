@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "app/game_ui.hpp"
+#include "app/cheat_window.hpp"
 #include "app/key_bindings.hpp"
 #include "app/options_panel.hpp"
 #include "app/save_list.hpp"
@@ -30,6 +31,7 @@ struct MenuContext
 	SoundPlayer& sounds;
 	render::Renderer& renderer;
 	KeyBindings& keys;
+	CheatWindow& cheats;
 
 	// what has been changed; if it can't be written, it only lasts until the end
 	void save_settings() const;
@@ -75,6 +77,8 @@ public:
 		world::Episode episode = world::Episode::EgoDraconis;
 		// which one; to save, none means a new one
 		std::filesystem::path save;
+		// of a new game; the usual one if there is none
+		std::optional<game::LevelRequest> place;
 	};
 
 	explicit MenuScreen(MenuContext& context) : context(context), saves(context), options(context) {}

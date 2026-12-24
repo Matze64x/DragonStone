@@ -21,7 +21,6 @@ constexpr float damage_per_stat = 0.5f;
 
 // How many enemies of one's own level a level takes. The original doesn't tell; with what its quests give, this fits the levels of its regions.
 constexpr int kills_per_level = 20;
-constexpr int max_level = 60;
 constexpr int stat_points_per_level = 4;
 constexpr int skill_points_per_level = 1;
 

@@ -125,6 +125,15 @@ struct Message
 	bool is_offer = false;
 };
 
+// what the players have turned on; it isn't saved
+struct Cheats
+{
+	bool is_invulnerable = false;
+	bool has_free_skills = false;
+	bool kills_at_once = false;
+	bool is_flying = false;
+};
+
 // The whole campaign: the level where the players are, and everything that is kept while they are elsewhere. It shows nothing by itself. Levels are loaded by whoever
 // runs it, as they are needed for the pictures as well.
 class Game : private story::StoryHost
@@ -170,6 +179,21 @@ public:
 	void load(SaveData data);
 	// for a moment, on the screen
 	void show_notice(std::string text);
+
+	// For looking at the game without playing it through, see cheats.cpp.
+	Cheats& get_cheats() { return cheats; }
+	// leaves everything that goes on; a level is requested
+	void travel(LevelRequest place);
+	void set_hero(rpg::Hero hero);
+	void set_hero_level(int new_level);
+	void add_to_hero(int stat_points, int skill_points, int gold);
+	void heal_hero();
+	void teach_all_skills();
+	void give(const std::string& prototype, int amount);
+	// what fits the hero's level
+	void equip_hero();
+	void kill_enemies(float distance);
+	void show_all_markers();
 
 	// null before the first level
 	sim::Simulation* get_simulation() { return simulation.get(); }
@@ -333,6 +357,7 @@ private:
 	std::set<std::string> known_markers;
 	std::vector<LastingEffect> lasting_effects;
 	std::vector<Effect> effects;
+	Cheats cheats;
 	// by player
 	std::vector<rpg::Hero> heroes{1};
 	uint64_t last_hit_tick = 0;

@@ -13,6 +13,8 @@
 
 namespace rpg
 {
+constexpr int max_level = 60;
+
 // what a player can raise
 struct Stats
 {

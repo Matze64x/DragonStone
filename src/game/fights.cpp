@@ -64,7 +64,18 @@ void Game::tick_heroes()
 	if (is_dead(0)) return;
 	rpg::tick_effects(hero, sim::seconds_per_tick);
 	rpg::tick_cooldowns(hero, sim::seconds_per_tick);
-	const rpg::Fighter fighter = rpg::make_fighter(hero, item_data, skill_data);
+	rpg::Fighter fighter = rpg::make_fighter(hero, item_data, skill_data);
+	if (cheats.kills_at_once)
+	{
+		constexpr int damage = 1000000;
+		fighter.melee_damage = fighter.ranged_damage = fighter.magic_damage = {.min = damage, .max = damage};
+	}
+	if (cheats.has_free_skills)
+	{
+		hero.mana = float(rpg::get_max_mana(hero));
+		hero.cooldowns.clear();
+	}
+	simulation->set_flying(0, cheats.is_flying);
 	if (const world::Skill::Level* const regeneration = rpg::find_skill_level(hero, skill_data, "regenerate")) hero.health += fighter.max_health * regeneration->get(1) / 100.0f * sim::seconds_per_tick;
 	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);
@@ -125,7 +136,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		rpg::Hero& hero = heroes.front();
 		simulation->alert_player(0);
 		last_hit_tick = tick_count;
-		hero.health = std::max(hero.health - report.blow.damage, 0.0f);
+		if (!cheats.is_invulnerable) hero.health = std::max(hero.health - report.blow.damage, 0.0f);
 		if (is_dead(0))
 		{
 			simulation->kill_player(0);

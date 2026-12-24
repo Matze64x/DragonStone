@@ -272,3 +272,25 @@ TEST_CASE("barriers stop a player, but not a look")
 	CHECK(simulation.get_player(0).position.x > 2.0f);
 	CHECK(simulation.get_player(0).position.x < 3.0f);
 }
+
+TEST_CASE("whoever flies goes where they look, through everything")
+{
+	TestLevel level;
+	level.add_box({2.0f, 2.0f, 8.0f}, {0.0f, 5.0f, 0.0f});
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.1f}, 0.0f);
+	simulation.set_flying(0, true);
+	simulation.set_input(0, {.direction = {0.0f, 1.0f}, .aim = {0.0f, 1.0f, 1.0f}});
+	run(simulation, 1.0f);
+	const glm::vec3 position = simulation.get_player(0).position;
+	CHECK(position.y > 10.0f);
+	CHECK(position.z == Approx(position.y + 0.1f).margin(0.01));
+	// it stays there
+	simulation.set_input(0, {});
+	run(simulation, 1.0f);
+	CHECK(simulation.get_player(0).position.z == Approx(position.z));
+	simulation.set_flying(0, false);
+	run(simulation, 1.0f);
+	CHECK(simulation.get_player(0).position.z < position.z - 1.0f);
+}

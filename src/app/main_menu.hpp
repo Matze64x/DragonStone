@@ -11,7 +11,7 @@ namespace app
 class MainMenu : public Viewer
 {
 public:
-	explicit MainMenu(MenuContext& context) : sounds(context.sounds), screen(context)
+	explicit MainMenu(MenuContext& context) : context(context), sounds(context.sounds), screen(context)
 	{
 		screen.open(MenuScreen::Page::Main);
 		sounds.load_bank(music_bank);
@@ -25,12 +25,21 @@ public:
 	MainMenu(const MainMenu&) = delete;
 	MainMenu& operator=(const MainMenu&) = delete;
 
-	void update(const vkte::EventHandler&, float) override { screen.update(); }
+	void update(const vkte::EventHandler&, float) override
+	{
+		if (context.keys.was_pressed(KeyAction::Cheats)) context.cheats.set_open(!context.cheats.is_open());
+		screen.update();
+	}
 	render::View get_view(vk::Extent2D) const override { return {}; }
 	void draw_debug_ui() override {}
 	void draw_overlay() override
 	{
-		if (const MenuScreen::Action next = screen.draw(); next.kind != MenuScreen::Action::Kind::None) action = next;
+		{
+			const CheatWindow::MouseGuard guard = context.cheats.guard_mouse();
+			if (const MenuScreen::Action next = screen.draw(); next.kind != MenuScreen::Action::Kind::None) action = next;
+		}
+		const CheatWindow::Requests requests = context.cheats.draw(context.ui, context.keys.get_name(KeyAction::Cheats), nullptr, {}, 0);
+		if (requests.travel) action = {.kind = MenuScreen::Action::Kind::Begin, .episode = requests.travel->episode, .save = {}, .place = requests.travel->place};
 	}
 	bool is_over() const override { return action.kind != MenuScreen::Action::Kind::None; }
 	const MenuScreen::Action& get_action() const { return action; }
@@ -38,6 +47,7 @@ public:
 private:
 	static constexpr std::string_view music_bank = "MU_TitleScreen";
 
+	MenuContext& context;
 	SoundPlayer& sounds;
 	MenuScreen screen;
 	MenuScreen::Action action;

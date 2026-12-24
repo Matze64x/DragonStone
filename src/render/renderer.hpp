@@ -60,6 +60,15 @@ public:
 	void request_resize() { resize_requested = true; }
 	// writes the next drawn frame as a binary PPM image
 	void request_screenshot(const std::filesystem::path& path) { screenshot_path = path; }
+	// of three bytes for red, green and blue, from the upper left corner
+	struct Picture
+	{
+		uint32_t width = 0;
+		uint32_t height = 0;
+		std::vector<uint8_t> pixels;
+	};
+	// The function gets the next drawn frame, without the interface, made smaller until it isn't wider than that.
+	void request_picture(uint32_t max_width, std::function<void(Picture)> function) { picture_request = PictureRequest{.max_width = max_width, .function = std::move(function)}; }
 	// hides the mouse pointer and keeps it from leaving the window
 	void set_mouse_captured(bool is_captured);
 	std::string get_gpu_name() const;
@@ -93,15 +102,24 @@ private:
 	std::vector<std::vector<std::byte>> font_files;
 	bool resize_requested = false;
 	std::optional<std::filesystem::path> screenshot_path;
+	struct PictureRequest
+	{
+		uint32_t max_width = 0;
+		std::function<void(Picture)> function;
+	};
+	std::optional<PictureRequest> picture_request;
 
 	bool resize();
 	void ensure_render_finished_semaphores();
 	std::optional<uint32_t> acquire_image(const FrameResources& frame);
 	void draw_shadows(vk::CommandBuffer cb);
 	void draw_scene(vk::CommandBuffer cb, const View& view);
-	void record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer);
+	void record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer, const std::optional<vkte::ResourceHandle>& picture_buffer);
+	// from the image that is drawn into, which is left for being drawn into again or for being shown
+	void copy_image(vk::CommandBuffer cb, vk::Image image, vkte::ResourceHandle buffer, bool is_shown_next);
 	void present(uint32_t image_idx);
 	vkte::ResourceHandle create_screenshot_buffer();
+	Picture read_picture(vkte::ResourceHandle buffer);
 	void write_screenshot(vkte::ResourceHandle buffer, const std::filesystem::path& path);
 };
 } // namespace render

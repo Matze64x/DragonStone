@@ -31,6 +31,8 @@ add_executable(engine
 	options.hpp
 	orbit_camera.cpp
 	orbit_camera.hpp
+	save_list.cpp
+	save_list.hpp
 	save_store.cpp
 	save_store.hpp
 	settings.cpp

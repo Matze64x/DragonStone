@@ -36,26 +36,6 @@ constexpr float label_size = 41.0f;
 constexpr ImU32 label_color = IM_COL32(222, 205, 170, 255);
 constexpr ImU32 selected_color = IM_COL32(255, 244, 214, 255);
 constexpr ImU32 disabled_color = IM_COL32(120, 112, 98, 255);
-
-std::string describe_save(const std::filesystem::path& path)
-{
-	const std::string name = path.stem().string();
-	std::string text = name.starts_with("auto") ? "Automatic" : "Quick save";
-	try
-	{
-		const game::SaveData data = game::read_save(read_file(path));
-		text += std::format(", level {}, {}", data.heroes.front().level, world::split_level(data.place.level_directory).region);
-	}
-	catch (const std::exception&)
-	{
-		text += ", can't be loaded";
-	}
-	SDL_PathInfo info{};
-	SDL_DateTime time{};
-	const std::u8string file = path.u8string();
-	if (!SDL_GetPathInfo(reinterpret_cast<const char*>(file.c_str()), &info) || !SDL_TimeToDateTime(info.modify_time, &time, true)) return text;
-	return std::format("{}-{:02}-{:02} {:02}:{:02} ({})", time.year, time.month, time.day, time.hour, time.minute, text);
-}
 } // namespace
 
 void MenuContext::save_settings() const
@@ -84,6 +64,16 @@ void MenuScreen::open(Page page)
 	show_page();
 }
 
+bool MenuScreen::shows_saves() const
+{
+	return !pages.empty() && (pages.back() == Page::Load || pages.back() == Page::Save || pages.back() == Page::Overwrite || pages.back() == Page::Delete);
+}
+
+void MenuScreen::update()
+{
+	if (shows_saves()) saves.update();
+}
+
 void MenuScreen::go_back()
 {
 	pages.pop_back();
@@ -96,12 +86,12 @@ void MenuScreen::show_page()
 	buttons.clear();
 	seconds = 0.0f;
 	selected.reset();
-	const std::vector<std::filesystem::path> saves = context.saves.find_all();
+	const std::vector<std::filesystem::path> all_saves = context.saves.find_all();
 	const auto add = [&](std::string text, Kind kind) -> Button& { return buttons.emplace_back(Button{.text = std::move(text), .page = {}, .action = {.kind = kind, .save = {}}}); };
 	const auto add_page = [&](std::string text, Page page) -> Button& { return buttons.emplace_back(Button{.text = std::move(text), .page = page, .action = {}}); };
 	const auto add_newest = [&](std::string text)
 	{
-		if (!saves.empty()) add(std::move(text), Kind::Load).action.save = saves.front();
+		if (!all_saves.empty()) add(std::move(text), Kind::Load).action.save = all_saves.front();
 	};
 	switch (pages.back())
 	{
@@ -109,29 +99,36 @@ void MenuScreen::show_page()
 			add_newest("Continue");
 			add("New Game - Divinity 2", Kind::Begin);
 			add("New Game - Flames of Vengeance", Kind::Begin).action.episode = world::Episode::FlamesOfVengeance;
-			add_page("Load Game", Page::Load).is_enabled = !saves.empty();
+			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
 			add_page("Options", Page::Options);
 			if (context.updates && context.updates->get_status().can_install) add("Install the new version", Kind::InstallUpdate);
 			add("Exit game", Kind::Quit);
 			break;
 		case Page::Pause:
 			add("Continue", Kind::Resume);
-			add("Save Game", Kind::Save);
-			add_page("Load Game", Page::Load).is_enabled = !saves.empty();
+			add_page("Save Game", Page::Save);
+			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
 			add_page("Options", Page::Options);
 			add("Exit to Main menu", Kind::Leave);
 			break;
 		case Page::End:
 			add_newest("Load the last game");
-			add_page("Load Game", Page::Load).is_enabled = !saves.empty();
+			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
 			add("Exit to Main menu", Kind::Leave);
 			break;
 		case Page::Load:
-			for (const std::filesystem::path& save : saves)
-			{
-				// one is for going back
-				if (buttons.size() + 1 < button_x.size()) add(describe_save(save), Kind::Load).action.save = save;
-			}
+			add("Load", Kind::Load).needs_save = true;
+			add_page("Delete", Page::Delete).needs_save = true;
+			break;
+		case Page::Save:
+			add("New saved game", Kind::Save);
+			add_page("Overwrite", Page::Overwrite).needs_save = true;
+			add_page("Delete", Page::Delete).needs_save = true;
+			break;
+		case Page::Overwrite: add("Yes, overwrite it", Kind::Save).needs_save = true; break;
+		case Page::Delete:
+			add("Yes, delete it", Kind::None).needs_save = true;
+			buttons.back().deletes = true;
 			break;
 		case Page::Options:
 			add("Full screen", Kind::None).setting = &Settings::is_fullscreen;
@@ -143,7 +140,7 @@ void MenuScreen::show_page()
 			break;
 		case Page::Controls: break;
 	}
-	if (pages.size() > 1) add("Back", Kind::None);
+	if (pages.size() > 1) add(pages.back() == Page::Overwrite || pages.back() == Page::Delete ? "No" : "Back", Kind::None);
 }
 
 MenuScreen::Action MenuScreen::choose(const Button& button)
@@ -169,11 +166,29 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 	}
 	if (button.page)
 	{
+		// the questions are about the same list
+		const bool had_saves = shows_saves();
 		pages.push_back(*button.page);
+		if (shows_saves() && !had_saves) saves.open();
 		show_page();
 		return {};
 	}
-	const Action action = button.action;
+	if (button.deletes)
+	{
+		try
+		{
+			if (saves.get_selected()) context.saves.remove(*saves.get_selected());
+		}
+		catch (const std::exception& e)
+		{
+			spdlog::error("{}", e.what());
+		}
+		go_back();
+		saves.open();
+		return {};
+	}
+	Action action = button.action;
+	if (button.needs_save && saves.get_selected()) action.save = *saves.get_selected();
 	if (action.kind == Action::Kind::None) go_back();
 	return action;
 }
@@ -296,11 +311,32 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 	}
 	for (Button& button : buttons)
 	{
-		if (button.action.kind == Action::Kind::Save) button.is_enabled = can_save;
+		const bool saves_game = button.action.kind == Action::Kind::Save || button.page == Page::Save || button.page == Page::Overwrite;
+		if (saves_game) button.is_enabled = can_save;
+		if (button.needs_save) button.is_enabled = saves.get_selected() && (!saves_game || can_save) && (button.action.kind != Action::Kind::Load || saves.can_load());
 	}
 	draw_backdrop();
 	if (pages.back() == Page::Controls) draw_controls();
+	const bool is_question = pages.back() == Page::Overwrite || pages.back() == Page::Delete;
+	bool is_save_chosen = false;
+	if (shows_saves())
+	{
+		const ImVec2 screen = ImGui::GetIO().DisplaySize;
+		const float scale = screen.y / stage_height;
+		is_save_chosen = saves.draw(screen.x - (stage_width - panel.x - button_x.front() + 30.0f) * scale, scale, !is_question);
+		if (is_question)
+		{
+			const char* const text = pages.back() == Page::Delete ? "Delete this saved game?" : "Overwrite this saved game?";
+			ImGui::GetBackgroundDrawList()->AddText(context.ui.title, 48.0f * scale, ImVec2(90.0f * scale, 128.0f * scale), selected_color, text);
+		}
+	}
 	std::optional<std::size_t> chosen = draw_buttons();
+	// the same as the button for it
+	if (is_save_chosen)
+	{
+		const auto button = std::ranges::find_if(buttons, [](const Button& other) { return other.needs_save && other.is_enabled; });
+		if (button != buttons.end()) chosen = std::size_t(button - buttons.begin());
+	}
 	const int direction = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
 	const bool has_any = std::ranges::any_of(buttons, &Button::is_enabled);
 	if (direction != 0 && has_any)

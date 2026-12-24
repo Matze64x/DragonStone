@@ -129,7 +129,8 @@ private:
 	std::span<const render::ModelInstance> instances;
 
 	void begin_game();
-	void save_game(bool is_automatic);
+	// into this file, with a picture of what can be seen
+	void save_game(const std::filesystem::path& path, const char* notice);
 	// goes on as before if it can't be read
 	void load_game(const std::filesystem::path& path);
 	void open_menu(MenuScreen::Page page);

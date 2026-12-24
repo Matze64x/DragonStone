@@ -107,7 +107,7 @@ void GameView::begin_game()
 	game->start(first_level);
 }
 
-void GameView::save_game(bool is_automatic)
+void GameView::save_game(const std::filesystem::path& path, const char* notice)
 {
 	if (!context.saves.is_usable()) return;
 	if (!game->can_save())
@@ -117,8 +117,21 @@ void GameView::save_game(bool is_automatic)
 	}
 	try
 	{
-		context.saves.write(game::write_save(game->save()), is_automatic);
-		game->show_notice(is_automatic ? "Saved automatically" : "Saved");
+		context.saves.write(path, game::write_save(game->save()));
+		game->show_notice(notice);
+		constexpr uint32_t picture_width = 640;
+		renderer.request_picture(picture_width, [saves = context.saves, path](render::Renderer::Picture picture)
+		{
+			try
+			{
+				saves.write_picture(path, {.width = picture.width, .height = picture.height, .pixels = std::move(picture.pixels)});
+			}
+			catch (const std::exception& e)
+			{
+				// one can do without
+				spdlog::warn("{}", e.what());
+			}
+		});
 	}
 	catch (const std::exception& e)
 	{
@@ -164,7 +177,7 @@ void GameView::act(const MenuScreen::Action& action)
 	{
 		case Kind::Resume: shows_menu = false; break;
 		case Kind::Save:
-			save_game(false);
+			save_game(action.save.empty() ? context.saves.find_new_path() : action.save, "Saved");
 			shows_menu = false;
 			break;
 		case Kind::Load: load_game(action.save); break;
@@ -260,7 +273,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		else if (shows_inventory) shows_inventory = false;
 		else return open_menu(MenuScreen::Page::Pause);
 	}
-	if (event_handler.was_key_pressed(vkte::Key::F5)) save_game(false);
+	if (event_handler.was_key_pressed(vkte::Key::F5)) save_game(context.saves.get_quick_path(), "Saved");
 	if (event_handler.was_key_pressed(vkte::Key::H)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::M)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::I)) shows_inventory = !shows_inventory;
@@ -326,7 +339,8 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		// the time that it took doesn't count
 		seconds = 0.0f;
 	}
-	if (!shows_menu) read_input(event_handler);
+	if (shows_menu) menu.update();
+	else read_input(event_handler);
 	play_skill_video(seconds);
 	seconds = std::min(seconds, max_seconds_per_frame);
 	dead_seconds = game->is_dead(own_player) ? dead_seconds + seconds : 0.0f;
@@ -343,7 +357,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
 	// the picture stays as it is until the next frame
 	if (game->get_level_request()) return;
-	if (context.saves.is_usable() && game->take_autosave_request()) save_game(true);
+	if (context.saves.is_usable() && game->take_autosave_request()) save_game(context.saves.find_automatic_path(), "Saved automatically");
 	if (outfit_version != game->get_outfit_version() || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
 	if (visibility_version != game->get_visibility_version())
 	{

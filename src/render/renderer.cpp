@@ -1,5 +1,6 @@
 #include "render/renderer.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
 #include <stdexcept>
@@ -31,6 +32,30 @@ vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 	engine_settings.features.device_selection.mode = vkte::DeviceSelection::Mode::Automatic;
 	engine_settings.features.device_selection.preferred_name = settings.gpu_name;
 	return engine_settings;
+}
+} // namespace
+
+namespace
+{
+// each pixel is the average of those that it stands for
+Renderer::Picture shrink(const Renderer::Picture& source, uint32_t max_width)
+{
+	const uint32_t factor = std::max((source.width + max_width - 1) / max_width, 1u);
+	Renderer::Picture picture{.width = source.width / factor, .height = source.height / factor, .pixels = {}};
+	picture.pixels.reserve(std::size_t(picture.width) * picture.height * 3);
+	for (uint32_t y = 0; y < picture.height; y++)
+	{
+		for (uint32_t x = 0; x < picture.width; x++)
+		{
+			for (uint32_t channel = 0; channel < 3; channel++)
+			{
+				uint32_t sum = 0;
+				for (uint32_t i = 0; i < factor * factor; i++) sum += source.pixels[(std::size_t(y * factor + i / factor) * source.width + x * factor + i % factor) * 3 + channel];
+				picture.pixels.push_back(uint8_t(sum / (factor * factor)));
+			}
+		}
+	}
+	return picture;
 }
 } // namespace
 
@@ -119,10 +144,12 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 
 	std::optional<vkte::ResourceHandle> screenshot_buffer;
 	if (screenshot_path) screenshot_buffer = create_screenshot_buffer();
+	std::optional<vkte::ResourceHandle> picture_buffer;
+	if (picture_request) picture_buffer = create_screenshot_buffer();
 
 	vkte::Command& command = engine.get_command();
 	const vk::CommandBuffer cb = command.begin(frame.command_buffer);
-	record(cb, *image_idx, view, draw_ui, show_debug_window, screenshot_buffer);
+	record(cb, *image_idx, view, draw_ui, show_debug_window, screenshot_buffer, picture_buffer);
 	cb.end();
 
 	const vk::SemaphoreSubmitInfo wait_info(engine.get(frame.image_available), 0, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
@@ -137,6 +164,15 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 		write_screenshot(*screenshot_buffer, *screenshot_path);
 		engine.get_storage().destroy(*screenshot_buffer);
 		screenshot_path.reset();
+	}
+	if (picture_buffer)
+	{
+		engine.wait_idle();
+		const PictureRequest request = std::move(*picture_request);
+		picture_request.reset();
+		Picture picture = read_picture(*picture_buffer);
+		engine.get_storage().destroy(*picture_buffer);
+		request.function(shrink(picture, request.max_width));
 	}
 	engine.end_frame();
 	return true;
@@ -253,7 +289,7 @@ void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 	});
 }
 
-void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer)
+void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer, const std::optional<vkte::ResourceHandle>& picture_buffer)
 {
 	const vkte::Swapchain& swapchain = engine.get_swapchain();
 	const vk::Image color_image = swapchain.get_image(image_idx);
@@ -294,6 +330,13 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	cb.setViewportWithCount(vk::Viewport(0.0f, 0.0f, float(resolution.width), float(resolution.height), 0.0f, 1.0f));
 	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
 	screen_renderer.draw_picture(engine, cb, view.environment.exposure);
+	if (picture_buffer)
+	{
+		cb.endRendering();
+		copy_image(cb, color_image, *picture_buffer, false);
+		color_attachment.loadOp = vk::AttachmentLoadOp::eLoad;
+		cb.beginRendering(rendering_info);
+	}
 	// ImGui skips windows that are fully transparent, along with their input
 	ImGui::GetStyle().Alpha = show_debug_window ? 1.0f : 0.0f;
 	engine.get_ui().new_frame("Debug");
@@ -302,34 +345,45 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	engine.get_ui().end_frame(cb);
 	cb.endRendering();
 
-	vkte::ImageTransitionDescription to_present{
+	if (screenshot_buffer) return copy_image(cb, color_image, *screenshot_buffer, true);
+	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
 		.image = color_image,
 		.old_layout = vk::ImageLayout::eColorAttachmentOptimal,
 		.new_layout = vk::ImageLayout::ePresentSrcKHR,
 		.src_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
 		.src_access = vk::AccessFlagBits2::eColorAttachmentWrite
+	});
+}
+
+void Renderer::copy_image(vk::CommandBuffer cb, vk::Image image, vkte::ResourceHandle buffer, bool is_shown_next)
+{
+	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
+		.image = image,
+		.old_layout = vk::ImageLayout::eColorAttachmentOptimal,
+		.new_layout = vk::ImageLayout::eTransferSrcOptimal,
+		.src_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+		.src_access = vk::AccessFlagBits2::eColorAttachmentWrite,
+		.dst_stage = vk::PipelineStageFlagBits2::eCopy,
+		.dst_access = vk::AccessFlagBits2::eTransferRead
+	});
+	const vk::BufferImageCopy region(0, 0, 0, vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1), vk::Offset3D(), vk::Extent3D(engine.get_swapchain().get_extent(), 1));
+	cb.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, engine.get_storage().get_buffer(buffer).get(), region);
+	const vk::MemoryBarrier2 host_barrier(vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead);
+	cb.pipelineBarrier2(vk::DependencyInfo({}, host_barrier, {}, {}));
+	vkte::ImageTransitionDescription afterwards{
+		.image = image,
+		.old_layout = vk::ImageLayout::eTransferSrcOptimal,
+		.new_layout = vk::ImageLayout::ePresentSrcKHR,
+		.src_stage = vk::PipelineStageFlagBits2::eCopy,
+		.src_access = vk::AccessFlagBits2::eNone
 	};
-	if (screenshot_buffer)
+	if (!is_shown_next)
 	{
-		vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
-			.image = color_image,
-			.old_layout = vk::ImageLayout::eColorAttachmentOptimal,
-			.new_layout = vk::ImageLayout::eTransferSrcOptimal,
-			.src_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-			.src_access = vk::AccessFlagBits2::eColorAttachmentWrite,
-			.dst_stage = vk::PipelineStageFlagBits2::eCopy,
-			.dst_access = vk::AccessFlagBits2::eTransferRead
-		});
-		const vk::Extent2D extent = swapchain.get_extent();
-		const vk::BufferImageCopy region(0, 0, 0, vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1), vk::Offset3D(), vk::Extent3D(extent, 1));
-		cb.copyImageToBuffer(color_image, vk::ImageLayout::eTransferSrcOptimal, engine.get_storage().get_buffer(*screenshot_buffer).get(), region);
-		const vk::MemoryBarrier2 host_barrier(vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eHost, vk::AccessFlagBits2::eHostRead);
-		cb.pipelineBarrier2(vk::DependencyInfo({}, host_barrier, {}, {}));
-		to_present.old_layout = vk::ImageLayout::eTransferSrcOptimal;
-		to_present.src_stage = vk::PipelineStageFlagBits2::eCopy;
-		to_present.src_access = vk::AccessFlagBits2::eNone;
+		afterwards.new_layout = vk::ImageLayout::eColorAttachmentOptimal;
+		afterwards.dst_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+		afterwards.dst_access = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite;
 	}
-	vkte::perform_image_layout_transition(cb, to_present);
+	vkte::perform_image_layout_transition(cb, afterwards);
 }
 
 void Renderer::present(uint32_t image_idx)
@@ -357,7 +411,7 @@ vkte::ResourceHandle Renderer::create_screenshot_buffer()
 	return engine.get_storage().add_buffer("screenshot", settings);
 }
 
-void Renderer::write_screenshot(vkte::ResourceHandle buffer, const std::filesystem::path& path)
+Renderer::Picture Renderer::read_picture(vkte::ResourceHandle buffer)
 {
 	const vk::Format format = engine.get_swapchain().get_color_format();
 	const bool is_bgra = format == vk::Format::eB8G8R8A8Unorm || format == vk::Format::eB8G8R8A8Srgb;
@@ -365,20 +419,25 @@ void Renderer::write_screenshot(vkte::ResourceHandle buffer, const std::filesyst
 	if (!is_bgra && !is_rgba) throw std::runtime_error("Screenshots don't support the swapchain format " + vk::to_string(format));
 
 	const vk::Extent2D extent = engine.get_swapchain().get_extent();
-	std::vector<char> pixels(std::size_t(extent.width) * extent.height * 4);
+	std::vector<uint8_t> pixels(std::size_t(extent.width) * extent.height * 4);
 	engine.get_storage().get_buffer(buffer).obtain_data_bytes(pixels.data(), pixels.size());
-	std::vector<char> rgb;
-	rgb.reserve(pixels.size() / 4 * 3);
+	Picture picture{.width = extent.width, .height = extent.height, .pixels = {}};
+	picture.pixels.reserve(pixels.size() / 4 * 3);
 	for (std::size_t i = 0; i < pixels.size(); i += 4)
 	{
-		rgb.push_back(pixels[i + (is_bgra ? 2 : 0)]);
-		rgb.push_back(pixels[i + 1]);
-		rgb.push_back(pixels[i + (is_bgra ? 0 : 2)]);
+		picture.pixels.push_back(pixels[i + (is_bgra ? 2 : 0)]);
+		picture.pixels.push_back(pixels[i + 1]);
+		picture.pixels.push_back(pixels[i + (is_bgra ? 0 : 2)]);
 	}
+	return picture;
+}
 
+void Renderer::write_screenshot(vkte::ResourceHandle buffer, const std::filesystem::path& path)
+{
+	const Picture picture = read_picture(buffer);
 	std::ofstream file(path, std::ios::binary);
-	file << "P6\n" << extent.width << ' ' << extent.height << "\n255\n";
-	file.write(rgb.data(), std::streamsize(rgb.size()));
+	file << "P6\n" << picture.width << ' ' << picture.height << "\n255\n";
+	file.write(reinterpret_cast<const char*>(picture.pixels.data()), std::streamsize(picture.pixels.size()));
 	if (!file) throw std::runtime_error("Failed to write the screenshot to " + path.string());
 	VKTE_INFO("Wrote a screenshot to {}", path.string());
 }

@@ -25,7 +25,7 @@ public:
 	MainMenu(const MainMenu&) = delete;
 	MainMenu& operator=(const MainMenu&) = delete;
 
-	void update(const vkte::EventHandler&, float) override {}
+	void update(const vkte::EventHandler&, float) override { screen.update(); }
 	render::View get_view(vk::Extent2D) const override { return {}; }
 	void draw_debug_ui() override {}
 	void draw_overlay() override

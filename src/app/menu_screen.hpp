@@ -6,10 +6,12 @@
 #include <vector>
 
 #include "app/game_ui.hpp"
+#include "app/save_list.hpp"
 #include "app/save_store.hpp"
 #include "app/settings.hpp"
 #include "app/sound_player.hpp"
 #include "app/updates.hpp"
+#include "render/renderer.hpp"
 #include "world/episode.hpp"
 
 namespace app
@@ -24,6 +26,7 @@ struct MenuContext
 	// null if there are none for this program
 	Updates* updates = nullptr;
 	SoundPlayer& sounds;
+	render::Renderer& renderer;
 
 	// what has been changed; if it can't be written, it only lasts until the end
 	void save_settings() const;
@@ -40,6 +43,10 @@ public:
 		Pause,
 		End,
 		Load,
+		Save,
+		// ask before something is lost
+		Overwrite,
+		Delete,
 		Options,
 		Controls
 	};
@@ -60,12 +67,15 @@ public:
 
 		Kind kind = Kind::None;
 		world::Episode episode = world::Episode::EgoDraconis;
+		// which one; to save, none means a new one
 		std::filesystem::path save;
 	};
 
-	explicit MenuScreen(MenuContext& context) : context(context) {}
+	explicit MenuScreen(MenuContext& context) : context(context), saves(context) {}
 
 	void open(Page page);
+	// Once per frame, before it is drawn.
+	void update();
 	// While ImGui's frame is made. Returns what the player has chosen.
 	Action draw(bool can_save = false);
 
@@ -77,6 +87,9 @@ private:
 		std::optional<Page> page;
 		Action action;
 		bool is_enabled = true;
+		// it is about the saved game that is selected
+		bool needs_save = false;
+		bool deletes = false;
 		// one of the settings that it turns on or off
 		bool Settings::* setting = nullptr;
 		// or one that it raises until it begins again at 0
@@ -84,6 +97,7 @@ private:
 	};
 
 	MenuContext& context;
+	SaveList saves;
 	// the last one is shown, the others are where it goes back to
 	std::vector<Page> pages;
 	std::vector<Button> buttons;
@@ -92,6 +106,7 @@ private:
 	// in the last frame
 	std::optional<std::size_t> last_selected;
 
+	bool shows_saves() const;
 	void show_page();
 	void go_back();
 	Action choose(const Button& button);

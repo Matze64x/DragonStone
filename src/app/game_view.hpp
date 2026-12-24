@@ -74,6 +74,11 @@ private:
 	bool wants_to_leave = false;
 	std::filesystem::path video_directory;
 	VideoPlayer video;
+	// of the skill that the mouse points at, by its name; it begins again and again
+	VideoPlayer skill_video;
+	std::string hovered_skill;
+	std::string shown_skill;
+	bool has_skill_video = false;
 	// one frame says so before a level is loaded
 	bool has_announced_loading = false;
 	// of the camera at the beginning
@@ -157,6 +162,7 @@ private:
 	void draw_target();
 	// these are in skill_window.cpp
 	void draw_skills();
+	void play_skill_video(float seconds);
 	void draw_skill_bar();
 	void draw_skill_icon(ImDrawList& list, const std::string& name, ImVec2 middle, float radius, bool is_bright);
 	void draw_skill_description(const world::Skill& skill, ImVec2 start, float width, float scale);

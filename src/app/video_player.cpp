@@ -109,6 +109,11 @@ void VideoPlayer::update(float seconds)
 	}
 }
 
+void VideoPlayer::draw(ImDrawList& list, ImVec2 start, ImVec2 end) const
+{
+	if (reader && picture) list.AddImage(ImTextureID(*picture), start, end);
+}
+
 void VideoPlayer::draw() const
 {
 	ImDrawList* const list = ImGui::GetForegroundDrawList();

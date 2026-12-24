@@ -2,8 +2,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <numbers>
+#include <system_error>
+#include <utility>
 
 #include "app/game_view.hpp"
 #include "formats/text.hpp"
@@ -79,10 +82,27 @@ void GameView::draw_skill_description(const world::Skill& skill, ImVec2 start, f
 	write(ui.text, 24.0f, dark_color, skill.flavor);
 }
 
+void GameView::play_skill_video(float seconds)
+{
+	if (!shows_skills || shows_menu) hovered_skill.clear();
+	const bool is_new = std::exchange(shown_skill, hovered_skill) != hovered_skill;
+	if (is_new) skill_video.stop();
+	// one that can't be played isn't tried again all the time
+	if (!shown_skill.empty() && !skill_video.is_playing() && (is_new || has_skill_video))
+	{
+		std::string name = shown_skill;
+		std::erase(name, ' ');
+		const std::filesystem::path path = video_directory / "Skills" / (name + ".wmv");
+		std::error_code error;
+		has_skill_video = std::filesystem::exists(path, error) && skill_video.begin(path);
+	}
+	skill_video.update(seconds);
+}
+
 void GameView::draw_skills()
 {
 	constexpr ImVec2 first(150.0f, 200.0f);
-	constexpr ImVec2 distance(144.0f, 118.0f);
+	constexpr ImVec2 distance(144.0f, 107.0f);
 	constexpr float icon_radius = 38.0f;
 	const GameUi& ui = context.ui;
 	ImDrawList& list = *ImGui::GetForegroundDrawList();
@@ -122,12 +142,21 @@ void GameView::draw_skills()
 		}
 		if (is_hovered) hovered = &skill;
 	}
+	hovered_skill = hovered ? hovered->name : std::string();
 	if (!hovered)
 	{
 		draw_centered(list, *ui.text, 28.0f * scale, place(stage_width / 2.0f, 1000.0f), dark_color, "Point at a skill to read about it. K or Escape closes the window.");
 		return;
 	}
-	draw_skill_description(*hovered, place(150.0f, 885.0f), 1300.0f * scale, scale);
+	const bool has_video = skill_video.is_playing() && shown_skill == hovered->name;
+	draw_skill_description(*hovered, place(150.0f, 800.0f), (has_video ? 880.0f : 1300.0f) * scale, scale);
+	if (has_video)
+	{
+		const ImVec2 start = place(1080.0f, 812.0f);
+		const ImVec2 end = place(1450.0f, 1090.0f);
+		skill_video.draw(list, start, end);
+		list.AddRect(start, end, dark_color, 0.0f, 0, 2.0f * scale);
+	}
 	using Kind = game::PlayerInput::Command::Kind;
 	if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) input.command = {.kind = Kind::Learn, .number = 0, .slot = hovered->name};
 	if (rpg::get_skill_level(hero, hovered->name) == 0 || (hovered->levels.front().cost <= 0 && hovered->levels.front().cooldown <= 0.0f)) return;

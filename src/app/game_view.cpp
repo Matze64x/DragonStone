@@ -69,7 +69,7 @@ void draw_text(const std::string& text, float height, bool grows_up, float size_
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), context(context), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), episode(start.episode)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), context(context), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
 {
 	if (!start.level_name.empty())
 	{
@@ -323,6 +323,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		seconds = 0.0f;
 	}
 	if (!shows_menu) read_input(event_handler);
+	play_skill_video(seconds);
 	seconds = std::min(seconds, max_seconds_per_frame);
 	dead_seconds = game->is_dead(own_player) ? dead_seconds + seconds : 0.0f;
 	if (dead_seconds > end_delay && !shows_menu) open_menu(MenuScreen::Page::End);

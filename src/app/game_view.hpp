@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -55,10 +56,18 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading() && !shows_skills; }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading() && !shows_skills && !shows_quests; }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
+	// what is seen of a list of items
+	struct ItemList
+	{
+		// the last one has everything
+		std::size_t tab = 5;
+		std::size_t first_row = 0;
+	};
+
 	const formats::GameFiles& files;
 	LevelScene& scene;
 	render::Renderer& renderer;
@@ -104,6 +113,12 @@ private:
 	bool shows_quests = false;
 	bool shows_inventory = false;
 	bool shows_skills = false;
+	ItemList bag_view;
+	ItemList container_view;
+	ItemList trader_view;
+	std::string last_hovered;
+	std::string selected_quest;
+	std::size_t first_quest = 0;
 	uint64_t outfit_version = 0;
 	bool holds_weapons = false;
 	std::string weapon_ending;
@@ -147,18 +162,42 @@ private:
 	void place_camera(float seconds);
 	// returns whether the story or a dialog has one
 	bool place_story_camera();
+	// These are in windows.cpp. The character is shown in the inventory by a camera in front of it.
+	bool place_inventory_camera();
 	void draw_dialog();
 	void draw_message();
-	void draw_quests() const;
+	void draw_quests();
 	void draw_inventory();
 	void draw_container();
 	void draw_trade();
-	// a line with the name and picture of an item, and more about it while the mouse is on it; returns whether it was clicked
-	bool draw_item(const rpg::ItemStack& stack, const std::string& prefix = {});
-	// Pictures of items in rows. The name has to be another one for each call in a window. Returns the one that was clicked.
-	std::optional<std::size_t> draw_items(const char* name, const std::vector<rpg::ItemStack>& stacks);
-	bool draw_picture(const rpg::ItemStack& stack, float size);
-	void draw_tooltip(const rpg::ItemStack& stack) const;
+	void draw_hero_bars();
+	struct Grid
+	{
+		// on the screen
+		ImVec2 start;
+		// without the scale of the window
+		ImVec2 cell;
+		std::size_t columns = 1;
+		std::size_t rows = 1;
+		bool has_lines = true;
+	};
+	// among the stacks
+	struct Selection
+	{
+		std::optional<std::size_t> hovered;
+		std::optional<std::size_t> clicked;
+	};
+	// Those that aren't possible are dark and can't be clicked.
+	Selection draw_items(ImDrawList& list, ItemList& view, const std::vector<rpg::ItemStack>& stacks, const Grid& grid, float scale, const std::function<bool(const rpg::ItemStack&)>& is_possible);
+	void draw_tabs(ImDrawList& list, ItemList& view, ImVec2 start, float scale);
+	void draw_stack(ImDrawList& list, const rpg::ItemStack& stack, ImVec2 start, float size, bool is_bright);
+	// next to the mouse
+	void draw_item_description(const rpg::ItemStack& stack, const std::string& note);
+	// these return whether they were clicked
+	bool draw_plate_button(ImDrawList& list, const std::string& text, ImVec2 start, float scale);
+	bool draw_close_button(ImDrawList& list, ImVec2 middle, float radius);
+	// once per frame, for the sound; empty if the mouse points at nothing
+	void note_hover(std::string id);
 	// 0 if there is none, or not yet
 	uint64_t find_icon(const std::string& name);
 	void load_icons();

@@ -40,11 +40,13 @@ add_executable(engine
 	skill_window.cpp
 	sound_player.cpp
 	sound_player.hpp
+	stage.hpp
 	updates.cpp
 	updates.hpp
 	video_player.cpp
 	video_player.hpp
 	viewer.hpp
+	windows.cpp
 )
 target_link_libraries(engine PRIVATE audio formats game model render sim update video world engine_options)
 set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")

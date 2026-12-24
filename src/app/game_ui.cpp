@@ -1,6 +1,7 @@
 #include "app/game_ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <memory>
 #include <string>
@@ -17,6 +18,10 @@ namespace app
 namespace
 {
 const std::string directory = "GUI/Win32/";
+
+// of the windows in the game
+constexpr std::array window_pictures{"equipment_I7", "equipment_I9", "equipment_IB", "equipment_ID", "equipment_IF", "equipment_I11", "equipment_I13", "equipment_I15", "equipment_I17", "equipment_I19", "equipment_I1B", "equipment_I1D", "equipment_I2A", "equipment_I2D", "equipment_I4D", "inventory_I16", "inventory_I22", "inventory_I44",
+	"bt_chest_I2A", "bt_chest_I2F", "bt_chest_I31", "bt_chest_I33", "bt_chest_I35", "bt_chest_I37", "bt_chest_I46", "chest_I8", "battleTower_main_IC", "animatedWait_I19", "animatedWait_I1C", "tooltip_IE", "tooltip_I13", "questLog_I53", "dialog_IB", "dialog_IE", "dialog_I11", "hud_I3C"};
 
 GameUi::Picture load_picture(const formats::GameFiles& files, render::Renderer& renderer, const std::string& name)
 {
@@ -82,7 +87,15 @@ GameUi GameUi::load(const formats::GameFiles& files, render::Renderer& renderer)
 	ui.loading_frame = load_picture(files, renderer, "loadingScreen_I9");
 	ui.skill_frame = load_picture(files, renderer, "skillTree_I3");
 	ui.skill_bar = load_picture(files, renderer, "hudSlots_I1");
+	for (const char* const name : window_pictures) ui.pictures.emplace(name, load_picture(files, renderer, name));
 	return ui;
+}
+
+const GameUi::Picture& GameUi::find(const std::string& name) const
+{
+	static const Picture none;
+	const auto picture = pictures.find(name);
+	return picture == pictures.end() ? none : picture->second;
 }
 
 void GameUi::draw(ImDrawList& list, const Picture& picture, ImVec2 start, float scale, ImU32 color, bool is_mirrored)

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 
 #include <imgui.h>
 
@@ -38,7 +40,11 @@ struct GameUi
 	// around a skill, and the bar with those that the number keys use
 	Picture skill_frame;
 	Picture skill_bar;
+	// those of the other windows, by the names of their files
+	std::unordered_map<std::string, Picture> pictures;
 
+	// an empty one if there is none
+	const Picture& find(const std::string& name) const;
 	// only before the first frame
 	static GameUi load(const formats::GameFiles& files, render::Renderer& renderer);
 	// with the upper left corner there; nothing if there is no such picture

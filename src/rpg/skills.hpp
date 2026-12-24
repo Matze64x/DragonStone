@@ -23,8 +23,12 @@ enum class LearnResult
 	NoPoints,
 	LevelTooLow,
 	// more would need a trainer
-	NoMoreLevels
+	NoMoreLevels,
+	// the engine can't do it yet
+	NotThereYet
 };
+// whether the engine knows what it does
+bool is_supported(const std::string& name);
 LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std::string& name);
 // for a point; an active one goes to the first free slot
 bool learn(Hero& hero, const world::SkillData& data, const std::string& name);

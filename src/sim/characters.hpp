@@ -76,6 +76,42 @@ struct PlayerBody
 	bool can_be_attacked = true;
 };
 
+// something bad that lasts for a while
+struct Condition
+{
+	enum class Kind
+	{
+		// can't do anything
+		Stunned,
+		// loses health; the value is how much in a second
+		Burning,
+		// runs away
+		Afraid,
+		// has less damage and armor; the value is how much less
+		Weak
+	};
+
+	Kind kind = Kind::Stunned;
+	float seconds = 0.0f;
+	float value = 0.0f;
+	// in percent
+	float chance = 100.0f;
+};
+
+// what a blow, an arrow or a spell does to somebody
+struct Impact
+{
+	rpg::DamageKind kind = rpg::DamageKind::Melee;
+	// a factor for the damage of the attacker's weapon, and what comes on top of that
+	float strength = 1.0f;
+	float extra_damage = 0.0f;
+	std::optional<Condition> condition;
+	// in percent
+	float knockdown_chance = 0.0f;
+	// whoever has less than this part of its health left dies at once
+	float deadly_part = 0.0f;
+};
+
 // an arrow or a spell on its way
 struct Projectile
 {
@@ -83,9 +119,21 @@ struct Projectile
 	// in meters per second
 	glm::vec3 velocity{0.0f};
 	CharacterId owner = no_character;
-	rpg::DamageKind kind = rpg::DamageKind::Ranged;
-	// a factor for the damage
-	float strength = 1.0f;
+	Impact impact;
+	// everybody that near is hit as well
+	float explosion_radius = 0.0f;
+	// that it turns to; may be nobody
+	CharacterId target = no_character;
+	uint64_t end_tick = 0;
+};
+
+// a place that does something to all enemies of its owner
+struct Zone
+{
+	glm::vec3 position{0.0f};
+	float radius = 0.0f;
+	CharacterId owner = no_character;
+	Condition condition;
 	uint64_t end_tick = 0;
 };
 
@@ -184,16 +232,27 @@ public:
 	// whether they would fight if they saw each other
 	bool are_enemies(CharacterId first, CharacterId second) const;
 	bool is_alive(CharacterId id) const;
-	// Hits all enemies in front of the attacker. Returns how many.
-	std::size_t strike(CharacterId attacker, float reach, float strength);
+	// Hits all enemies in front of the attacker, or around it. Returns how many.
+	std::size_t strike(CharacterId attacker, float reach, const Impact& impact, bool is_all_around = false);
+	std::size_t strike(CharacterId attacker, float reach, float strength) { return strike(attacker, reach, Impact{.strength = strength}); }
+	void hit(CharacterId attacker, CharacterId victim, const Impact& impact);
+	void add_condition(CharacterId attacker, CharacterId victim, const Condition& condition);
+	// a place that does something to all enemies in it
+	void add_zone(CharacterId owner, float radius, float seconds, const Condition& condition);
+	// that can be hit; the nearest ones first
+	std::vector<CharacterId> find_enemies(CharacterId of, float max_distance) const;
+	std::optional<glm::vec3> find_middle(CharacterId id) const;
+	bool has_condition(std::size_t character, Condition::Kind kind) const;
 	// The way to the middle of the enemy that is nearest to this direction. The angle is how much it may be to the side.
 	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
-	void shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength);
+	void shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f, CharacterId target = no_character);
+	const rpg::Fighter* find_fighter(CharacterId id) const;
 	void kill(std::size_t character, CharacterId attacker);
 	CharacterMemory remember(std::size_t character) const;
 	// nobody is told if it is dead
 	void restore(std::size_t character, const CharacterMemory& memory);
 	const std::vector<Projectile>& get_projectiles() const { return projectiles; }
+	const std::vector<Zone>& get_zones() const { return zones; }
 	// Tells all scripts that asked for it. Their functions for it are named "Event<name>_True" and "Event<name>_False".
 	void raise_event(const std::string& name, bool value);
 	// what went wrong in scripts since the last call
@@ -329,6 +388,13 @@ private:
 		// while it reels from a blow
 		uint64_t stagger_end_tick = 0;
 		uint64_t next_stagger_tick = 0;
+		struct ActiveCondition
+		{
+			Condition condition;
+			CharacterId from = no_character;
+			uint64_t end_tick = 0;
+		};
+		std::vector<ActiveCondition> conditions;
 		std::shared_ptr<const AnimationTimes> animation_times;
 		CharacterState state;
 		float running_speed = 0.0f;
@@ -371,6 +437,7 @@ private:
 	std::vector<PlayerBody> players;
 	std::vector<rpg::Fighter> player_fighters;
 	std::vector<Projectile> projectiles;
+	std::vector<Zone> zones;
 	world::Factions factions;
 	// The first one is that of the players. What they think of each other is only worked out once.
 	std::vector<std::string> faction_names;
@@ -418,7 +485,6 @@ private:
 	std::size_t get_faction_index(const std::string& name);
 	int get_attitude(CharacterId first, CharacterId second) const;
 	void remember_attitudes();
-	const rpg::Fighter* find_fighter(CharacterId id) const;
 	float get_radius(CharacterId id) const;
 	float get_height(CharacterId id) const;
 	float find_yaw(CharacterId id) const;
@@ -433,8 +499,12 @@ private:
 	std::string find_attack(const Character& character, Attack::Kind kind, bool runs_in, uint32_t choice) const;
 	std::string find_variant(const Character& character, const std::string& name) const;
 	void begin_attack(Character& character, Attack& attack, const std::string& animation, uint64_t& end_tick);
-	void deal(CharacterId attacker, CharacterId victim, rpg::DamageKind kind, float strength);
-	void launch(CharacterId owner, glm::vec3 start, glm::vec3 direction, rpg::DamageKind kind, float strength);
+	void launch(Projectile projectile, glm::vec3 direction);
+	void stagger(Character& character, const std::string& animation);
+	void tick_conditions(Character& character);
+	void tick_zones();
+	// returns whether it can't do anything else now
+	bool suffer(Character& character);
 	void move_forwards(Character& character, float distance);
 	void keep_apart(Character& character);
 	void tick_projectiles();

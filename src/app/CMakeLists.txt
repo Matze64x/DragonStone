@@ -33,6 +33,7 @@ add_executable(engine
 	save_store.hpp
 	settings.cpp
 	settings.hpp
+	skill_window.cpp
 	updates.cpp
 	updates.hpp
 	video_player.cpp

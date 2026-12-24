@@ -42,6 +42,7 @@ void Game::load(SaveData data)
 	held_characters.clear();
 	message.reset();
 	videos.clear();
+	wanted_skill.reset();
 	next_messages.clear();
 	offers.clear();
 	trader.reset();

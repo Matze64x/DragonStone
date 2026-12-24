@@ -67,6 +67,7 @@ struct Simulation::Player
 	// the blow that has begun
 	std::optional<AnimationFacts> attack;
 	std::size_t next_hit = 0;
+	bool is_cast = false;
 };
 
 Simulation::Simulation(Collision& collision) : collision(collision), memory(std::make_unique<Memory>()) {}
@@ -183,6 +184,31 @@ void Simulation::kill_player(std::size_t index)
 	player.state.animation_tick = tick_count;
 }
 
+bool Simulation::begin_cast(std::size_t index, const std::string& animation, float rush_distance)
+{
+	constexpr float usual_seconds = 0.8f;
+	Player& player = *players.at(index);
+	if (player.attack || player.state.is_dead || !player.state.is_on_ground || !characters) return false;
+	const std::string name = animation + "_" + player.weapon.name;
+	AnimationFacts facts{.seconds = usual_seconds};
+	if (player.weapon.animation_times)
+	{
+		if (const auto found = player.weapon.animation_times->find(name); found != player.weapon.animation_times->end()) facts = found->second;
+	}
+	if (!facts.casts.empty()) facts.blows = facts.casts;
+	if (facts.blows.empty()) facts.blows = {facts.seconds * 0.5f};
+	if (rush_distance > 0.0f) facts.speeds = {{0.0f, rush_distance / std::max(facts.blows.front(), 0.1f)}, {facts.blows.front(), 0.0f}};
+	player.attack = std::move(facts);
+	player.is_cast = true;
+	player.next_hit = 0;
+	player.state.animation = name;
+	player.state.animation_tick = tick_count;
+	const glm::vec3 aim = player.input.aim;
+	if (glm::length(glm::vec2(aim)) > 0.01f) player.state.yaw = std::atan2(aim.x, aim.y);
+	alert_player(index);
+	return true;
+}
+
 void Simulation::fight(std::size_t index)
 {
 	constexpr uint32_t blow_count = 5;
@@ -205,6 +231,11 @@ void Simulation::fight(std::size_t index)
 		while (player.next_hit < attack.blows.size() && seconds >= attack.blows[player.next_hit])
 		{
 			player.next_hit++;
+			if (player.is_cast)
+			{
+				casts.emplace_back(index, player.next_hit - 1);
+				continue;
+			}
 			// all of them together are worth one
 			const float strength = 1.0f / float(attack.blows.size());
 			if (!player.weapon.shoots)
@@ -213,7 +244,7 @@ void Simulation::fight(std::size_t index)
 				continue;
 			}
 			const std::optional<glm::vec3> target = characters->find_aim(id, aim, aim_angle, aim_distance);
-			characters->shoot(id, target.value_or(aim), rpg::DamageKind::Ranged, strength);
+			characters->shoot(id, target.value_or(aim), {.kind = rpg::DamageKind::Ranged, .strength = strength});
 		}
 		if (seconds < attack.seconds) return;
 		player.attack.reset();
@@ -229,6 +260,7 @@ void Simulation::fight(std::size_t index)
 	}
 	if (facts.blows.empty()) facts.blows = {facts.seconds * 0.5f};
 	player.attack = std::move(facts);
+	player.is_cast = false;
 	player.next_hit = 0;
 	state.animation = name;
 	state.animation_tick = tick_count;

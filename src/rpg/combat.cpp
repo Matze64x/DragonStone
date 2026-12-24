@@ -1,6 +1,10 @@
 #include "rpg/combat.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <string>
+
+#include "rpg/equipment.hpp"
 
 namespace rpg
 {
@@ -25,6 +29,12 @@ Range add_bonus(Range damage, float stat)
 	const int bonus = int(stat * damage_per_stat);
 	return {.min = damage.min + bonus, .max = damage.max + bonus};
 }
+
+Range increase(Range damage, float percent, float points)
+{
+	const auto change = [&](int value) { return std::max(int(std::lround(float(value) * (1.0f + percent / 100.0f) + points)), 0); };
+	return {.min = change(damage.min), .max = change(damage.max)};
+}
 } // namespace
 
 Fighter make_fighter(const world::CombatValues& values)
@@ -39,10 +49,33 @@ Fighter make_fighter(const world::CombatValues& values)
 	return fighter;
 }
 
-Fighter make_fighter(const Hero& hero, const world::ItemData& data)
+Fighter make_fighter(const Hero& hero, const world::ItemData& data, const world::SkillData& skills)
 {
 	const Range damage = get_damage(hero, data);
-	return {.level = hero.level, .max_health = float(get_max_health(hero)), .melee_damage = damage, .ranged_damage = damage, .magic_damage = get_magic_damage(hero, data), .armor = get_armor(hero, data), .critical_chance = hero_critical_chance};
+	Fighter fighter{.level = hero.level, .max_health = float(get_max_health(hero)), .melee_damage = damage, .ranged_damage = damage, .magic_damage = get_magic_damage(hero, data), .armor = get_armor(hero, data), .critical_chance = hero_critical_chance};
+	const auto get = [&](const char* name, std::size_t parameter)
+	{
+		const world::Skill::Level* const level = find_skill_level(hero, skills, name);
+		return level ? level->get(parameter) : 0.0f;
+	};
+	const std::string weapon = get_weapon_name(hero.inventory, data);
+	const char* const expertise = weapon == "ua" ? "unarmed expertise" : weapon == "1h" ? "single handed weapon expertise" : weapon == "1hsh" ? "sword and shield expertise" : weapon == "2hsw" ? "two handed weapon expertise" : weapon == "dw" ? "dual wielding expertise" : "";
+	fighter.melee_damage = increase(fighter.melee_damage, get(expertise, 1), 0.0f);
+	if (weapon == "1hsh") fighter.armor.melee += int(float(fighter.armor.melee) * get(expertise, 2) / 100.0f);
+	fighter.ranged_damage = increase(fighter.ranged_damage, get("ranger strength", 1), 0.0f);
+	fighter.magic_damage = increase(fighter.magic_damage, 0.0f, get("destruction", 1));
+	fighter.critical_chance += get("death blow", 1);
+	fighter.evasion = get("evade", 1);
+	for (const ActiveEffect& effect : hero.effects)
+	{
+		if (effect.type == "melee damage") fighter.melee_damage = increase(fighter.melee_damage, 0.0f, effect.value);
+		else if (effect.type == "ranged damage") fighter.ranged_damage = increase(fighter.ranged_damage, 0.0f, effect.value);
+		else if (effect.type == "magic damage") fighter.magic_damage = increase(fighter.magic_damage, 0.0f, effect.value);
+		else if (effect.type == "melee armor") fighter.armor.melee += int(effect.value);
+		else if (effect.type == "ranged armor") fighter.armor.ranged += int(effect.value);
+		else if (effect.type == "magic armor") fighter.armor.magic += int(effect.value);
+	}
+	return fighter;
 }
 
 float get_protection(const Fighter& defender, DamageKind kind, int attacker_level)
@@ -52,10 +85,10 @@ float get_protection(const Fighter& defender, DamageKind kind, int attacker_leve
 	return std::min(float(armor) / (float(armor) + armor_base + armor_per_level * float(std::max(attacker_level, 1))), max_protection);
 }
 
-Blow roll_blow(const Fighter& attacker, const Fighter& defender, DamageKind kind, float strength, Random& random)
+Blow roll_blow(const Fighter& attacker, const Fighter& defender, DamageKind kind, float strength, Random& random, float extra_damage)
 {
 	const Range range = kind == DamageKind::Melee ? attacker.melee_damage : kind == DamageKind::Ranged ? attacker.ranged_damage : attacker.magic_damage;
-	Blow blow{.damage = float(random.next_int(range.min, range.max)) * strength};
+	Blow blow{.damage = float(random.next_int(range.min, range.max)) * strength + extra_damage};
 	blow.is_critical = random.next_float() * 100.0f < attacker.critical_chance;
 	if (blow.is_critical) blow.damage *= critical_factor;
 	// every blow counts at least a bit

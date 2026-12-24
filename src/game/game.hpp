@@ -69,6 +69,10 @@ struct PlayerInput
 			TakeOff,
 			// one of the stats, in the order of rpg::Stats
 			RaiseStat,
+			// the skill whose name is in the slot's place
+			Learn,
+			// puts that skill into the slot with this number; none empties it
+			SetSlot,
 			// one of the trader's goods, or one of what is in the bag
 			Buy,
 			Sell,
@@ -80,6 +84,8 @@ struct PlayerInput
 		std::string slot;
 	};
 	std::optional<Command> command;
+	// one of the slots with skills
+	std::optional<uint32_t> skill;
 };
 
 // something that a player could use
@@ -289,6 +295,16 @@ private:
 	std::vector<SaveData::Present> returning_characters;
 	bool returns = false;
 	bool wants_autosave = false;
+	// the skill whose animation plays, and where to
+	std::string cast_skill;
+	glm::vec3 cast_aim{0.0f};
+	// one that was wanted while the last blow or skill still went on
+	struct WantedSkill
+	{
+		uint32_t slot = 0;
+		uint64_t end_tick = 0;
+	};
+	std::optional<WantedSkill> wanted_skill;
 	std::deque<std::string> videos;
 	std::optional<uint64_t> armed_version;
 	rpg::Random random;
@@ -382,6 +398,10 @@ private:
 	void open(const world::Item& container);
 	void run_command(const PlayerInput::Command& command);
 	void consume(std::size_t number);
+	// Returns false if it has to be tried again, as something else goes on.
+	bool use_skill(std::size_t slot, glm::vec3 aim);
+	// at the moment when it works, which some do several times
+	void perform_skill(const std::string& name, std::size_t number);
 	void begin_hero();
 	// with what it has at the beginning
 	CharacterRecord& stock_trader(const std::string& name);

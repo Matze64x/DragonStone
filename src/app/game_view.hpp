@@ -54,7 +54,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool captures_mouse() const override { return is_mouse_captured && !has_choices() && !shows_inventory && !game->get_open_container() && !game->get_trade() && !shows_menu && !video.is_playing() && !is_loading() && !shows_skills; }
 	bool is_over() const override { return wants_to_leave; }
 
 private:
@@ -96,6 +96,7 @@ private:
 	bool is_mouse_captured = true;
 	bool shows_quests = false;
 	bool shows_inventory = false;
+	bool shows_skills = false;
 	uint64_t outfit_version = 0;
 	bool holds_weapons = false;
 	std::string weapon_ending;
@@ -151,11 +152,16 @@ private:
 	bool draw_picture(const rpg::ItemStack& stack, float size);
 	void draw_tooltip(const rpg::ItemStack& stack) const;
 	// 0 if there is none, or not yet
-	uint64_t find_icon(const world::ItemPrototype& prototype);
+	uint64_t find_icon(const std::string& name);
 	void load_icons();
 	void draw_target();
+	// these are in skill_window.cpp
+	void draw_skills();
+	void draw_skill_bar();
+	void draw_skill_icon(ImDrawList& list, const std::string& name, ImVec2 middle, float radius, bool is_bright);
+	void draw_skill_description(const world::Skill& skill, ImVec2 start, float width, float scale);
 	// the health of the player and of the enemies, and what flies around
-	void draw_fight() const;
+	void draw_fight();
 	// nullopt if it isn't in front of the camera
 	std::optional<ImVec2> project(glm::vec3 place) const;
 	std::vector<std::string> get_player_animation_files(const std::string& weapon) const;

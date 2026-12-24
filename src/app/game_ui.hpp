@@ -35,6 +35,9 @@ struct GameUi
 	Picture pillar_edge;
 	Picture button;
 	Picture loading_frame;
+	// around a skill, and the bar with those that the number keys use
+	Picture skill_frame;
+	Picture skill_bar;
 
 	// only before the first frame
 	static GameUi load(const formats::GameFiles& files, render::Renderer& renderer);

@@ -33,6 +33,8 @@ struct ActiveEffect
 	// all of it, and what is left
 	float duration = 0.0f;
 	float seconds = 0.0f;
+	// of the skill that it comes from, for the player; may be empty
+	std::string source;
 };
 
 // A player's character.

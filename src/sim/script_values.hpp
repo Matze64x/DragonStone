@@ -17,6 +17,9 @@
 
 namespace sim
 {
+// to a place that a character walks to
+inline constexpr float close_enough = 0.1f;
+
 inline float get_horizontal_distance(glm::vec3 a, glm::vec3 b)
 {
 	return glm::distance(glm::vec2(a), glm::vec2(b));

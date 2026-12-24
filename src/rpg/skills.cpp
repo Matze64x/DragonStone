@@ -1,7 +1,9 @@
 #include "rpg/skills.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <string_view>
 
 #include "formats/text.hpp"
 
@@ -10,6 +12,13 @@ namespace rpg
 namespace
 {
 constexpr const char* cheap_skills = "fatigue consumption";
+constexpr std::array<std::string_view, 41> supported_skills{"magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
+
+// others always work
+bool is_active(const world::Skill::Level& level)
+{
+	return level.cost > 0 || level.cooldown > 0.0f;
+}
 
 void put_into_slot(Hero& hero, const std::string& name)
 {
@@ -40,11 +49,17 @@ const world::Skill::Level* find_skill_level(const Hero& hero, const world::Skill
 	return skill && level >= 1 && level <= int(skill->levels.size()) ? &skill->levels[std::size_t(level - 1)] : nullptr;
 }
 
+bool is_supported(const std::string& name)
+{
+	return std::ranges::contains(supported_skills, std::string_view(formats::to_lower(name)));
+}
+
 LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std::string& name)
 {
 	const world::Skill* const skill = data.find(name);
 	const int level = get_skill_level(hero, name);
 	if (!skill || !skill->place || level >= std::min(int(skill->levels.size()), max_learned_level)) return LearnResult::NoMoreLevels;
+	if (!is_supported(name)) return LearnResult::NotThereYet;
 	if (hero.level < skill->levels[std::size_t(level)].required_level) return LearnResult::LevelTooLow;
 	return hero.skill_points > 0 ? LearnResult::Possible : LearnResult::NoPoints;
 }
@@ -66,7 +81,7 @@ void set_skill_level(Hero& hero, const world::SkillData& data, const std::string
 	if (level > 0)
 	{
 		hero.skills[key] = level;
-		if (skill->levels.front().cost > 0) put_into_slot(hero, key);
+		if (is_active(skill->levels.front())) put_into_slot(hero, key);
 		return;
 	}
 	hero.skills.erase(key);
@@ -85,7 +100,7 @@ int get_cost(const Hero& hero, const world::SkillData& data, const std::string& 
 UseResult can_use(const Hero& hero, const world::SkillData& data, const std::string& name)
 {
 	const world::Skill::Level* const level = find_skill_level(hero, data, name);
-	if (!level || level->cost <= 0) return UseResult::Unknown;
+	if (!level || !is_active(*level)) return UseResult::Unknown;
 	if (hero.cooldowns.contains(formats::to_lower(name))) return UseResult::NotReady;
 	return hero.mana >= float(get_cost(hero, data, name)) ? UseResult::Possible : UseResult::NoMana;
 }

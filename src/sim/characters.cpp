@@ -21,8 +21,6 @@ constexpr float awake_margin = 15.0f;
 constexpr double rest_seconds = 1.0;
 constexpr double very_far = 1.0e6;
 constexpr double max_action_seconds = 3600.0;
-// to a place that a character walks to
-constexpr float close_enough = 0.1f;
 
 std::string get_variable_key(CharacterId owner, const std::string& name)
 {
@@ -232,6 +230,7 @@ void Characters::tick(uint64_t new_tick_count, std::span<const PlayerBody> new_p
 	if (player_fighters.size() < players.size()) player_fighters.resize(players.size());
 	remember_attitudes();
 	tick_projectiles();
+	tick_zones();
 	for (std::size_t i = 0; i < characters.size(); i++)
 	{
 		Character& character = characters[i];
@@ -253,6 +252,8 @@ void Characters::tick(uint64_t new_tick_count, std::span<const PlayerBody> new_p
 			if (character.held_yaw) act(character, Turn{.yaw = *character.held_yaw});
 			continue;
 		}
+		tick_conditions(character);
+		if (character.state.is_dead || suffer(character)) continue;
 		if (tick_count < character.stagger_end_tick)
 		{
 			reel(character);

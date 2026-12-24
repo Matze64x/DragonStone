@@ -1,0 +1,196 @@
+// what the skills of players do; the meaning of their parameters is in the descriptions of the game
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string_view>
+
+#include "formats/text.hpp"
+#include "game/game.hpp"
+
+namespace game
+{
+namespace
+{
+using sim::Condition;
+using sim::Impact;
+using rpg::DamageKind;
+
+constexpr float arrow_distance = 45.0f;
+constexpr float arrow_angle = 0.1f;
+constexpr float spell_angle = 0.25f;
+
+bool needs_bow(std::string_view name)
+{
+	return name.ends_with("arrows") || name == "ranger surprise" || name == "way of the ranger";
+}
+
+bool needs_blade(std::string_view name)
+{
+	constexpr std::array<std::string_view, 4> skills{"whirlwind", "rush attack", "fatality", "thousand strikes"};
+	return std::ranges::contains(skills, name);
+}
+
+const char* get_animation(std::string_view name)
+{
+	constexpr std::array<std::pair<std::string_view, const char*>, 7> animations{{{"whirlwind", "skill_whirlwind"}, {"rush attack", "skill_rush"}, {"fatality", "skill_fatality"}, {"thousand strikes", "skill_kstrikes"}, {"fireball", "skill_cast_target"}, {"magic missile", "skill_cast_target"}, {"magic blast", "skill_cast_target"}}};
+	const auto animation = std::ranges::find(animations, name, &std::pair<std::string_view, const char*>::first);
+	if (animation != animations.end()) return animation->second;
+	return needs_bow(name) && name != "way of the ranger" ? "ranged_0" : "skill_cast_self";
+}
+} // namespace
+
+bool Game::use_skill(std::size_t slot, glm::vec3 aim)
+{
+	rpg::Hero& hero = heroes.front();
+	if (slot >= hero.slots.size() || hero.slots[slot].empty() || is_dead(0)) return true;
+	const std::string name = hero.slots[slot];
+	const auto tell = [&](const char* text)
+	{
+		show_notice(text);
+		return true;
+	};
+	switch (rpg::can_use(hero, skill_data, name))
+	{
+		case rpg::UseResult::Possible: break;
+		case rpg::UseResult::NoMana: return tell("You don't have enough mana.");
+		case rpg::UseResult::Unknown:
+		case rpg::UseResult::NotReady: return true;
+	}
+	if (!rpg::is_supported(name)) return tell("This skill doesn't work yet.");
+	const bool has_bow = get_weapon_name(0) == "bow";
+	if (needs_bow(name) && !has_bow) return tell("This needs a bow.");
+	if (needs_blade(name) && has_bow) return tell("This doesn't work with a bow.");
+	const sim::Characters& characters = *simulation->get_characters();
+	float rush_distance = 0.0f;
+	if (name == "rush attack")
+	{
+		constexpr float max_distance = 12.0f;
+		constexpr float max_angle = 0.6f;
+		const std::optional<glm::vec3> way = characters.find_aim(0, aim, max_angle, max_distance);
+		if (!way) return tell("There is nobody to rush to.");
+		aim = *way;
+		// not into the enemy
+		rush_distance = std::max(glm::length(glm::vec2(*way)) - 1.2f, 0.0f);
+	}
+	if (!simulation->begin_cast(0, get_animation(name), rush_distance)) return false;
+	rpg::use(hero, skill_data, name);
+	cast_skill = name;
+	cast_aim = aim;
+	if (glm::length(glm::vec2(aim)) > 0.01f) simulation->turn_player(0, std::atan2(aim.x, aim.y));
+	return true;
+}
+
+void Game::perform_skill(const std::string& name, std::size_t number)
+{
+	constexpr float blade_reach = 1.8f;
+	constexpr sim::CharacterId player = 0;
+	rpg::Hero& hero = heroes.front();
+	const world::Skill::Level* const learned = rpg::find_skill_level(hero, skill_data, name);
+	const world::Skill* const skill = skill_data.find(name);
+	if (!learned || !skill) return;
+	sim::Characters& characters = *simulation->get_characters();
+	const auto get = [&](std::size_t parameter) { return learned->get(parameter); };
+	const auto add_effect = [&](const char* type, float value, float seconds)
+	{
+		std::erase_if(hero.effects, [&](const rpg::ActiveEffect& other) { return other.type == type; });
+		hero.effects.push_back({.type = type, .value = value, .duration = seconds, .seconds = seconds, .source = skill->name});
+	};
+	const auto find_way = [&](float angle) { return characters.find_aim(player, cast_aim, angle, arrow_distance).value_or(cast_aim); };
+	// some magic stuns
+	std::optional<Condition> confusion;
+	if (const world::Skill::Level* const passive = rpg::find_skill_level(hero, skill_data, "confusion")) confusion = Condition{.kind = Condition::Kind::Stunned, .seconds = passive->get(2), .chance = passive->get(1)};
+	const auto shoot_arrow = [&](Impact impact, float radius = 0.0f)
+	{
+		impact.kind = DamageKind::Ranged;
+		characters.shoot(player, find_way(arrow_angle), impact, radius);
+	};
+
+	if (needs_blade(name))
+	{
+		if (name == "whirlwind") characters.strike(player, blade_reach + 0.7f, Impact{.extra_damage = get(1), .knockdown_chance = get(2)}, true);
+		else if (name == "rush attack") characters.strike(player, blade_reach, Impact{.strength = get(1), .condition = Condition{.kind = Condition::Kind::Stunned, .seconds = 3.0f, .chance = get(2)}});
+		else if (name == "fatality") characters.strike(player, blade_reach, Impact{.deadly_part = number == 0 ? get(1) / 100.0f : 0.0f});
+		else characters.strike(player, blade_reach, Impact{.strength = get(2) / 2.0f, .knockdown_chance = get(1)});
+		return;
+	}
+	// the others work once, even if their animations have several moments
+	if (number > 0) return;
+	if (name == "fireball")
+	{
+		const Condition fire{.kind = Condition::Kind::Burning, .seconds = 5.0f, .value = std::max(get(11), 1.0f), .chance = get(10)};
+		characters.shoot(player, find_way(spell_angle), Impact{.kind = DamageKind::Magic, .extra_damage = get(3), .condition = confusion ? confusion : std::optional(fire)}, get(5));
+	}
+	else if (name == "magic missile" || name == "magic blast")
+	{
+		const bool seeks = name == "magic missile";
+		const int count = std::clamp(int(get(1)), 1, 12);
+		const std::vector<sim::CharacterId> enemies = seeks ? characters.find_enemies(player, arrow_distance * 0.6f) : std::vector<sim::CharacterId>();
+		const glm::vec3 way = find_way(spell_angle);
+		for (int i = 0; i < count; i++)
+		{
+			// a fan, from left to right
+			const float angle = (float(i) - float(count - 1) / 2.0f) * (seeks ? 0.35f : 0.06f);
+			const glm::vec3 direction(way.x * std::cos(angle) + way.y * std::sin(angle), way.y * std::cos(angle) - way.x * std::sin(angle), way.z);
+			characters.shoot(player, direction, Impact{.kind = DamageKind::Magic, .strength = 1.0f / float(count), .extra_damage = get(2), .condition = confusion}, 0.0f, enemies.empty() ? sim::no_character : enemies[std::size_t(i) % enemies.size()]);
+		}
+	}
+	else if (name == "healing") add_effect("healing", get(1) * get(2), std::max(get(2), 1.0f));
+	else if (name == "life tap")
+	{
+		const float health = std::min(float(rpg::get_max_health(hero)) * 0.1f, hero.health - 1.0f);
+		hero.health -= health;
+		hero.mana = std::min(hero.mana + health * get(1), float(rpg::get_max_mana(hero)));
+	}
+	else if (name == "poison arrows") shoot_arrow(Impact{.condition = Condition{.kind = Condition::Kind::Burning, .seconds = get(2), .value = get(1)}});
+	else if (name == "stun arrows") shoot_arrow(Impact{.condition = Condition{.kind = Condition::Kind::Stunned, .seconds = get(1)}});
+	else if (name == "explosive arrows") shoot_arrow(Impact{.extra_damage = get(1), .knockdown_chance = get(3)}, get(2));
+	else if (name == "ranger surprise") shoot_arrow(Impact{.strength = 0.0f, .condition = Condition{.kind = Condition::Kind::Weak, .seconds = get(4), .value = -get(2)}});
+	else if (name == "splitting arrows")
+	{
+		// one for each, and if there are fewer, only for them
+		const std::vector<sim::CharacterId> enemies = characters.find_enemies(player, arrow_distance * 0.6f);
+		const std::size_t count = std::min(std::size_t(std::max(get(1), 1.0f)), enemies.size());
+		if (count == 0) shoot_arrow(Impact());
+		for (std::size_t i = 0; i < count; i++) characters.shoot(player, *characters.find_middle(enemies[i]) - simulation->get_player(0).position - glm::vec3(0.0f, 0.0f, 1.35f), Impact{.kind = DamageKind::Ranged});
+	}
+	else if (name == "firewall") characters.add_zone(player, 5.0f, get(2), Condition{.kind = Condition::Kind::Burning, .seconds = 1.0f, .value = get(1)});
+	else if (name == "fear" || name == "curse")
+	{
+		const bool is_fear = name == "fear";
+		for (const sim::CharacterId enemy : characters.find_enemies(player, get(is_fear ? 3 : 4)))
+		{
+			if (characters.find_fighter(enemy)->level > int(get(1))) continue;
+			characters.add_condition(player, enemy, is_fear ? Condition{.kind = Condition::Kind::Afraid, .seconds = get(2)} : Condition{.kind = Condition::Kind::Weak, .seconds = get(2), .value = -get(3)});
+		}
+	}
+	else if (name == "battle rage")
+	{
+		add_effect("melee damage", get(2), get(1));
+		add_effect("melee armor", get(3), get(1));
+	}
+	else if (name == "defensive posture")
+	{
+		add_effect("melee damage", get(2), get(1));
+		add_effect("ranged damage", get(3), get(1));
+		add_effect("melee armor", get(4), get(1));
+		add_effect("ranged armor", get(5), get(1));
+	}
+	else if (name == "way of the battle mage")
+	{
+		add_effect("magic damage", get(2), get(1));
+		add_effect("magic armor", get(3), get(1));
+	}
+	else if (name == "way of the wise wizard")
+	{
+		add_effect("magic damage", get(2), get(1));
+		add_effect("magic armor", get(3), get(1));
+	}
+	else if (name == "way of the ranger")
+	{
+		add_effect("melee damage", get(2), get(1));
+		add_effect("melee armor", get(3), get(1));
+		add_effect("ranged damage", get(4), get(1));
+		add_effect("ranged armor", get(5), get(1));
+	}
+}
+} // namespace game

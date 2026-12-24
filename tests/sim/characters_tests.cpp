@@ -28,7 +28,7 @@ public:
 	explicit TestWorld(const TestLevel& level = {}) : collision(level), navigation(level)
 	{
 		setup.level_directory = "World/Test/Main";
-		setup.get_animation_times = [times = std::make_shared<const sim::AnimationTimes>(sim::AnimationTimes{{"wave", {.seconds = 1.5f}}, {"melee_static_01", {.seconds = 1.0f, .blows = {0.5f}}}, {"ranged_0", {.seconds = 1.0f, .blows = {0.4f}}}, {"die_melee_01", {.seconds = 1.0f}}})](const std::string&) { return times; };
+		setup.get_animation_times = [times = std::make_shared<const sim::AnimationTimes>(sim::AnimationTimes{{"wave", {.seconds = 1.5f}}, {"melee_static_01", {.seconds = 1.0f, .blows = {0.5f}}}, {"ranged_0", {.seconds = 1.0f, .blows = {0.4f}}}, {"die_melee_01", {.seconds = 1.0f}}, {"stunned", {.seconds = 1.0f}}, {"hit_knockdown", {.seconds = 1.5f}}})](const std::string&) { return times; };
 		setup.points["well"] = {.level_directory = "World/Test/Main", .position = {5.0f, 5.0f, 0.0f}, .direction = {1.0f, 0.0f, 0.0f}};
 		setup.points["elsewhere"] = {.level_directory = "World/Other/Main"};
 		setup.paths["patrol"] = {.level_directory = "World/Test/Main", .waypoints = {{"A", {0.0f, 0.0f, 0.0f}}, {"B", {4.0f, 0.0f, 0.0f}}, {"C", {4.0f, 4.0f, 0.0f}}}};
@@ -482,4 +482,78 @@ TEST_CASE("the story protects characters from blows")
 	CHECK(world.get(0).is_dead);
 	world.characters->set_health(0, 1.0f);
 	CHECK(world.get(0).health == 0.0f);
+}
+
+TEST_CASE("the stunned do nothing, and the burning lose health")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 6.0f, 0.0f}, fighting);
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	const float health = world.get(0).max_health;
+	const sim::CharacterId goblin = sim::Characters::to_id(0);
+	world.characters->add_condition(0, goblin, {.kind = sim::Condition::Kind::Stunned, .seconds = 2.0f});
+	world.characters->add_condition(0, goblin, {.kind = sim::Condition::Kind::Burning, .seconds = 3.0f, .value = 4.0f});
+	world.characters->add_condition(0, goblin, {.kind = sim::Condition::Kind::Weak, .seconds = 3.0f, .chance = 0.0f});
+	CHECK_FALSE(world.characters->has_condition(0, sim::Condition::Kind::Weak));
+	world.run(1.5f, players);
+	CHECK(world.get(0).position.y == Approx(6.0f).margin(0.1));
+	CHECK(world.get(0).animation == "stunned");
+	CHECK(world.get(0).health == Approx(health - 6.0f).margin(0.3));
+	world.run(2.0f, players);
+	// it goes on
+	CHECK(world.get(0).position.y < 5.0f);
+	CHECK(world.get(0).health == Approx(health - 12.0f).margin(0.3));
+	world.characters->add_condition(0, goblin, {.kind = sim::Condition::Kind::Burning, .seconds = 3.0f, .value = 1000.0f});
+	world.run(0.2f, players);
+	CHECK(world.get(0).is_dead);
+	const std::vector<sim::Characters::Report> reports = world.characters->take_reports();
+	const auto death = std::ranges::find(reports, sim::Characters::Report::Kind::Death, &sim::Characters::Report::kind);
+	REQUIRE(death != reports.end());
+	CHECK(death->attacker == 0);
+}
+
+TEST_CASE("the afraid run away and come back")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 4.0f, 0.0f}, fighting);
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	world.characters->add_condition(0, sim::Characters::to_id(0), {.kind = sim::Condition::Kind::Afraid, .seconds = 1.5f});
+	world.run(1.4f, players);
+	CHECK(glm::length(world.get(0).position) > 6.0f);
+	world.run(6.0f, players);
+	CHECK(glm::length(world.get(0).position) < 3.0f);
+	CHECK(world.characters->take_problems().empty());
+}
+
+TEST_CASE("some projectiles explode, and some find their target")
+{
+	TestWorld world;
+	add_enemy(world, "Target", {0.0f, 10.0f, 0.0f}, "");
+	add_enemy(world, "Near", {2.0f, 10.0f, 0.0f}, "");
+	add_enemy(world, "Far", {12.0f, 10.0f, 0.0f}, "");
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	world.characters->set_player_fighter(0, {.magic_damage = {.min = 1, .max = 1}});
+	const float health = world.get(0).max_health;
+	const sim::Impact fire{.kind = rpg::DamageKind::Magic, .extra_damage = 9.0f};
+	world.characters->shoot(0, {0.0f, 1.0f, 0.0f}, fire, 4.0f);
+	world.run(2.0f, players);
+	CHECK(world.get(0).health == health - 10.0f);
+	CHECK(world.get(1).health == health - 10.0f);
+	CHECK(world.get(2).health == health);
+	// it begins in another direction
+	world.characters->shoot(0, {0.0f, 1.0f, 0.3f}, fire, 0.0f, sim::Characters::to_id(2));
+	world.run(2.5f, players);
+	CHECK(world.get(2).health == health - 10.0f);
+	CHECK(world.get(0).health == health - 10.0f);
+	CHECK(world.characters->find_enemies(0, 11.0f) == std::vector{sim::Characters::to_id(0), sim::Characters::to_id(1)});
+	world.characters->add_zone(0, 11.0f, 1.0f, {.kind = sim::Condition::Kind::Burning, .seconds = 0.5f, .value = 2.0f});
+	world.run(1.1f, players);
+	CHECK(world.get(0).health < health - 10.5f);
+	CHECK(world.get(2).health == health - 10.0f);
+	// whoever is weak enough dies at once
+	world.characters->hit(0, sim::Characters::to_id(0), {.strength = 0.0f, .deadly_part = 0.9f});
+	CHECK(world.get(0).is_dead);
 }

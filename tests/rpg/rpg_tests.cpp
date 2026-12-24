@@ -283,3 +283,28 @@ TEST_CASE("skills are learned for points and used for mana")
 	CHECK(hero.slots[0].empty());
 	CHECK(rpg::get_skill_level(hero, "Fireball") == 0);
 }
+
+TEST_CASE("what always works makes a hero stronger")
+{
+	const world::ItemData items = make_data();
+	world::SkillData skills;
+	const auto add = [&](const char* name, std::vector<float> parameters) { skills.skills[name] = {.name = name, .levels = {{.parameters = std::move(parameters)}}, .place = world::Skill::Place()}; };
+	add("single handed weapon expertise", {50.0f});
+	add("unarmed expertise", {900.0f});
+	add("death blow", {3.0f});
+	add("evade", {10.0f});
+	rpg::Hero hero;
+	hero.inventory.add({.prototype = "sword"}, items);
+	REQUIRE(hero.inventory.wear(0, items));
+	const rpg::Fighter before = rpg::make_fighter(hero, items, skills);
+	for (const auto& [name, skill] : skills.skills) hero.skills[name] = 1;
+	rpg::Fighter fighter = rpg::make_fighter(hero, items, skills);
+	CHECK(before.melee_damage.max == 4);
+	CHECK(fighter.melee_damage.max == 6);
+	CHECK(fighter.critical_chance == before.critical_chance + 3.0f);
+	CHECK(fighter.evasion == 10.0f);
+	hero.effects = {{.type = "melee damage", .value = -100.0f, .duration = 1.0f, .seconds = 1.0f}, {.type = "magic armor", .value = 7.0f, .duration = 1.0f, .seconds = 1.0f}};
+	fighter = rpg::make_fighter(hero, items, skills);
+	CHECK(fighter.melee_damage.min == 0);
+	CHECK(fighter.armor.magic == before.armor.magic + 7);
+}

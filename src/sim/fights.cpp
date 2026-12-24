@@ -402,10 +402,10 @@ bool Characters::act(Character& character, Attack& attack, uint64_t& end_tick)
 		switch (attack.kind)
 		{
 			case Attack::Kind::Melee:
-				if (can_be_target(attack.target) && get_horizontal_distance(*target, character.state.position) < character.source.radius + get_radius(attack.target) + reach + blow_margin && std::abs(target->z - character.state.position.z) < max_blow_height && std::abs(get_turn(character.state.yaw, get_yaw(*target - character.state.position))) < max_blow_angle) deal(own, attack.target, rpg::DamageKind::Melee, attack.strength);
+				if (can_be_target(attack.target) && get_horizontal_distance(*target, character.state.position) < character.source.radius + get_radius(attack.target) + reach + blow_margin && std::abs(target->z - character.state.position.z) < max_blow_height && std::abs(get_turn(character.state.yaw, get_yaw(*target - character.state.position))) < max_blow_angle) hit(own, attack.target, {.kind = rpg::DamageKind::Melee, .strength = attack.strength});
 				break;
-			case Attack::Kind::Shot: launch(own, hands, aim, rpg::DamageKind::Ranged, attack.strength); break;
-			case Attack::Kind::Spell: launch(own, hands, aim, rpg::DamageKind::Magic, attack.strength); break;
+			case Attack::Kind::Shot: launch({.position = hands, .owner = own, .impact = {.kind = rpg::DamageKind::Ranged, .strength = attack.strength}}, aim); break;
+			case Attack::Kind::Spell: launch({.position = hands, .owner = own, .impact = {.kind = rpg::DamageKind::Magic, .strength = attack.strength}}, aim); break;
 			case Attack::Kind::Healing:
 				if (Character* const patient = find(attack.target); patient && !patient->state.is_dead) patient->state.health = std::min(patient->state.health + patient->state.max_health * healed_part, patient->state.max_health);
 				break;
@@ -450,30 +450,162 @@ void Characters::keep_apart(Character& character)
 	}
 }
 
-void Characters::deal(CharacterId attacker, CharacterId victim, rpg::DamageKind kind, float strength)
+void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& impact)
 {
 	const rpg::Fighter* const attacking = find_fighter(attacker);
 	const rpg::Fighter* const defending = find_fighter(victim);
 	if (!attacking || !defending || !can_be_target(victim)) return;
-	const rpg::Blow blow = rpg::roll_blow(*attacking, *defending, kind, strength, random);
-	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
+	if (impact.kind == rpg::DamageKind::Melee && random.next_float() * 100.0f < defending->evasion) return;
 	Character* const character = find(victim);
+	// others have no weaker values than their own
+	const auto get_weakness = [&](CharacterId id)
+	{
+		const Character* const other = find(id);
+		float weakness = 0.0f;
+		if (!other) return weakness;
+		for (const Character::ActiveCondition& active : other->conditions) weakness += active.condition.kind == Condition::Kind::Weak ? active.condition.value : 0.0f;
+		return weakness;
+	};
+	rpg::Fighter weakened = *defending;
+	const int weakness = int(get_weakness(victim));
+	weakened.armor = {.melee = weakened.armor.melee - weakness, .ranged = weakened.armor.ranged - weakness, .magic = weakened.armor.magic - weakness};
+	rpg::Blow blow;
+	if (impact.strength > 0.0f || impact.extra_damage > 0.0f) blow = rpg::roll_blow(*attacking, weakened, impact.kind, impact.strength, random, impact.extra_damage - get_weakness(attacker));
+	const bool is_deadly = character && character->can_be_hurt && character->can_die && character->state.health < character->state.max_health * impact.deadly_part;
+	if (is_deadly) blow = {.damage = std::max(character->state.health, blow.damage), .is_critical = true};
+	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
 	if (!character) return;
 	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage, character->can_die ? 0.0f : 1.0f);
-	if (character->state.health <= 0.0f)
+	if (character->state.health <= 0.0f) return kill(std::size_t(victim - first_character_id), attacker);
+	if (character->mood != Mood::Fighting && !character->is_held) begin_fight(*character, attacker);
+	if (impact.condition) add_condition(attacker, victim, *impact.condition);
+	const bool is_knocked_down = random.next_float() * 100.0f < impact.knockdown_chance;
+	if (is_knocked_down) return stagger(*character, "hit_knockdown");
+	if (tick_count >= character->next_stagger_tick && (blow.damage >= character->state.max_health * stagger_part || blow.is_critical)) stagger(*character, "hit_front");
+}
+
+void Characters::stagger(Character& character, const std::string& name)
+{
+	const std::string animation = find_variant(character, name);
+	const float seconds = get_animation_time(character, animation);
+	if (seconds <= 0.0f) return;
+	character.stagger_end_tick = get_tick_in(double(seconds));
+	character.next_stagger_tick = get_tick_in(double(seconds) + stagger_pause);
+	character.state.animation = animation;
+	character.state.animation_tick = tick_count;
+}
+
+void Characters::add_condition(CharacterId attacker, CharacterId victim, const Condition& condition)
+{
+	Character* const character = find(victim);
+	if (!character || character->state.is_dead || !character->can_be_hurt || random.next_float() * 100.0f >= condition.chance) return;
+	std::erase_if(character->conditions, [&](const Character::ActiveCondition& other) { return other.condition.kind == condition.kind; });
+	character->conditions.push_back({.condition = condition, .from = attacker, .end_tick = get_tick_in(double(condition.seconds))});
+	// whatever it was about to do
+	if (condition.kind == Condition::Kind::Stunned || condition.kind == Condition::Kind::Afraid)
 	{
-		kill(std::size_t(victim - first_character_id), attacker);
-		return;
+		character->action.reset();
+		character->state.animation.clear();
 	}
 	if (character->mood != Mood::Fighting && !character->is_held) begin_fight(*character, attacker);
-	if (tick_count < character->next_stagger_tick || (blow.damage < character->state.max_health * stagger_part && !blow.is_critical)) return;
-	const std::string animation = find_variant(*character, "hit_front");
-	const float seconds = get_animation_time(*character, animation);
-	if (seconds <= 0.0f) return;
-	character->stagger_end_tick = get_tick_in(double(seconds));
-	character->next_stagger_tick = get_tick_in(double(seconds) + stagger_pause);
-	character->state.animation = animation;
-	character->state.animation_tick = tick_count;
+}
+
+bool Characters::has_condition(std::size_t character, Condition::Kind kind) const
+{
+	return std::ranges::any_of(characters.at(character).conditions, [&](const Character::ActiveCondition& active) { return active.condition.kind == kind; });
+}
+
+void Characters::tick_conditions(Character& character)
+{
+	const CharacterId own = to_id(std::size_t(&character - characters.data()));
+	CharacterId killer = no_character;
+	for (const Character::ActiveCondition& active : character.conditions)
+	{
+		if (active.condition.kind != Condition::Kind::Burning || !character.can_be_hurt) continue;
+		character.state.health = std::max(character.state.health - active.condition.value * seconds_per_tick, character.can_die ? 0.0f : 1.0f);
+		if (character.state.health <= 0.0f) killer = active.from;
+	}
+	std::erase_if(character.conditions, [&](const Character::ActiveCondition& active) { return tick_count >= active.end_tick; });
+	if (character.state.health <= 0.0f && !character.state.is_dead) kill(std::size_t(own - first_character_id), killer);
+}
+
+bool Characters::suffer(Character& character)
+{
+	constexpr float flight_distance = 12.0f;
+	constexpr double flight_seconds = 3.0;
+	const auto find_condition = [&](Condition::Kind kind) { return std::ranges::find_if(character.conditions, [&](const Character::ActiveCondition& active) { return active.condition.kind == kind; }); };
+	if (find_condition(Condition::Kind::Stunned) != character.conditions.end())
+	{
+		character.action.reset();
+		if (const std::string animation = find_variant(character, "stunned"); character.state.animation != animation)
+		{
+			character.state.animation = animation;
+			character.state.animation_tick = tick_count;
+		}
+		return true;
+	}
+	const auto fear = find_condition(Condition::Kind::Afraid);
+	if (fear == character.conditions.end())
+	{
+		// the end of having been stunned
+		if (!character.action && !character.state.animation.empty() && character.state.animation == find_variant(character, "stunned")) character.state.animation.clear();
+		return false;
+	}
+	if (!character.action || tick_count >= character.action->end_tick)
+	{
+		const glm::vec3 from = find_position(fear->from).value_or(character.state.position);
+		const glm::vec2 way = glm::vec2(character.state.position - from);
+		// not all of them into the same direction
+		const float angle = (random.next_float() - 0.5f) * 1.5f + (glm::length(way) > 0.01f ? std::atan2(way.x, way.y) : character.state.yaw);
+		const glm::vec3 wish = character.state.position + glm::vec3(std::sin(angle), std::cos(angle), 0.0f) * flight_distance;
+		character.action = make_walk({navigation.find_ground(wish, flight_distance * 0.5f).value_or(character.state.position)}, close_enough, flight_seconds, true);
+		character.state.animation.clear();
+	}
+	if (act(character, *character.action)) character.action.reset();
+	return true;
+}
+
+void Characters::add_zone(CharacterId owner, float radius, float seconds, const Condition& condition)
+{
+	if (const std::optional<glm::vec3> position = find_position(owner)) zones.push_back({.position = *position, .radius = radius, .owner = owner, .condition = condition, .end_tick = get_tick_in(double(seconds))});
+}
+
+void Characters::tick_zones()
+{
+	constexpr uint64_t interval = 30;
+	std::erase_if(zones, [&](const Zone& zone) { return tick_count >= zone.end_tick; });
+	if (tick_count % interval != 0) return;
+	for (const Zone& zone : zones)
+	{
+		for (std::size_t i = 0; i < characters.size(); i++)
+		{
+			const CharacterId id = to_id(i);
+			if (glm::distance(characters[i].state.position, zone.position) < zone.radius + characters[i].source.radius && can_be_target(id) && are_enemies(zone.owner, id)) add_condition(zone.owner, id, zone.condition);
+		}
+	}
+}
+
+std::vector<CharacterId> Characters::find_enemies(CharacterId of, float max_distance) const
+{
+	std::vector<std::pair<float, CharacterId>> found;
+	const std::optional<glm::vec3> position = find_position(of);
+	if (!position) return {};
+	for (std::size_t i = 0; i < characters.size(); i++)
+	{
+		const CharacterId id = to_id(i);
+		const float distance = glm::distance(characters[i].state.position, *position);
+		if (distance <= max_distance && can_be_target(id) && are_enemies(of, id)) found.emplace_back(distance, id);
+	}
+	std::ranges::sort(found);
+	std::vector<CharacterId> enemies;
+	for (const auto& [distance, id] : found) enemies.push_back(id);
+	return enemies;
+}
+
+std::optional<glm::vec3> Characters::find_middle(CharacterId id) const
+{
+	const std::optional<glm::vec3> position = find_position(id);
+	return position ? std::optional(*position + glm::vec3(0.0f, 0.0f, get_height(id) * 0.6f)) : std::nullopt;
 }
 
 void Characters::reel(Character& character)
@@ -497,6 +629,7 @@ void Characters::kill(std::size_t index, CharacterId attacker)
 	character.enemy = no_character;
 	character.action.reset();
 	character.order.reset();
+	character.conditions.clear();
 	constexpr uint32_t count = 5;
 	const uint32_t choice = random.next();
 	character.state.animation.clear();
@@ -505,7 +638,7 @@ void Characters::kill(std::size_t index, CharacterId attacker)
 	reports.push_back({.kind = Report::Kind::Death, .character = index, .victim = to_id(index), .attacker = attacker});
 }
 
-std::size_t Characters::strike(CharacterId attacker, float strike_reach, float strength)
+std::size_t Characters::strike(CharacterId attacker, float strike_reach, const Impact& impact, bool is_all_around)
 {
 	const std::optional<glm::vec3> position = find_position(attacker);
 	if (!position) return 0;
@@ -517,8 +650,8 @@ std::size_t Characters::strike(CharacterId attacker, float strike_reach, float s
 		const glm::vec3 way = characters[i].state.position - *position;
 		const float distance = glm::length(glm::vec2(way));
 		if (distance > strike_reach + get_radius(attacker) + characters[i].source.radius || std::abs(way.z) > max_blow_height || !can_be_target(id) || !are_enemies(attacker, id)) continue;
-		if (distance > 0.3f && std::abs(get_turn(yaw, get_yaw(way))) > max_blow_angle) continue;
-		deal(attacker, id, rpg::DamageKind::Melee, strength);
+		if (!is_all_around && distance > 0.3f && std::abs(get_turn(yaw, get_yaw(way))) > max_blow_angle) continue;
+		hit(attacker, id, impact);
 		hits++;
 	}
 	return hits;
@@ -547,16 +680,18 @@ std::optional<glm::vec3> Characters::find_aim(CharacterId attacker, glm::vec3 di
 	return best;
 }
 
-void Characters::shoot(CharacterId attacker, glm::vec3 direction, rpg::DamageKind kind, float strength)
+void Characters::shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius, CharacterId target)
 {
-	if (const std::optional<glm::vec3> position = find_position(attacker)) launch(attacker, *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part), direction, kind, strength);
+	if (const std::optional<glm::vec3> position = find_position(attacker)) launch({.position = *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part), .owner = attacker, .impact = impact, .explosion_radius = explosion_radius, .target = target}, direction);
 }
 
-void Characters::launch(CharacterId owner, glm::vec3 start, glm::vec3 direction, rpg::DamageKind kind, float strength)
+void Characters::launch(Projectile projectile, glm::vec3 direction)
 {
 	const float length = glm::length(direction);
 	if (!(length > 0.01f) || !std::isfinite(length)) return;
-	projectiles.push_back({.position = start, .velocity = direction / length * (kind == rpg::DamageKind::Magic ? spell_speed : arrow_speed), .owner = owner, .kind = kind, .strength = strength, .end_tick = get_tick_in(projectile_seconds)});
+	projectile.velocity = direction / length * (projectile.impact.kind == rpg::DamageKind::Magic ? spell_speed : arrow_speed);
+	projectile.end_tick = get_tick_in(projectile_seconds);
+	projectiles.push_back(std::move(projectile));
 }
 
 void Characters::tick_projectiles()
@@ -564,6 +699,15 @@ void Characters::tick_projectiles()
 	std::erase_if(projectiles, [&](Projectile& projectile)
 	{
 		if (tick_count >= projectile.end_tick) return true;
+		if (const std::optional<glm::vec3> goal = projectile.target != no_character && is_alive(projectile.target) ? find_middle(projectile.target) : std::nullopt)
+		{
+			// a curve instead of a corner
+			constexpr float turn_part = 6.0f * seconds_per_tick;
+			const float speed = glm::length(projectile.velocity);
+			const glm::vec3 way = *goal - projectile.position;
+			const glm::vec3 direction = projectile.velocity / speed + (glm::length(way) > 0.1f ? glm::normalize(way) : glm::vec3(0.0f)) * turn_part;
+			if (glm::length(direction) > 0.01f) projectile.velocity = glm::normalize(direction) * speed;
+		}
 		const glm::vec3 step = projectile.velocity * seconds_per_tick;
 		const float length = glm::length(step);
 		const std::optional<float> wall = collision.cast_ray(projectile.position, step / length, length);
@@ -579,8 +723,16 @@ void Characters::tick_projectiles()
 		CharacterId victim = no_character;
 		for (std::size_t i = 0; i < players.size() && victim == no_character; i++) victim = is_hit(CharacterId(i)) ? CharacterId(i) : no_character;
 		for (std::size_t i = 0; i < characters.size() && victim == no_character; i++) victim = is_hit(to_id(i)) ? to_id(i) : no_character;
-		if (victim != no_character) deal(projectile.owner, victim, projectile.kind, projectile.strength);
+		if (victim != no_character) hit(projectile.owner, victim, projectile.impact);
 		projectile.position = end;
+		if (projectile.explosion_radius > 0.0f && (victim != no_character || wall))
+		{
+			for (std::size_t i = 0; i < characters.size(); i++)
+			{
+				const CharacterId id = to_id(i);
+				if (id != victim && glm::distance(*find_middle(id), end) < projectile.explosion_radius && can_be_target(id) && are_enemies(projectile.owner, id)) hit(projectile.owner, id, projectile.impact);
+			}
+		}
 		return victim != no_character || wall.has_value();
 	});
 }

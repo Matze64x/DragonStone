@@ -164,7 +164,12 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	}
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
 	tick_heroes();
+	constexpr uint64_t patience_ticks = 2 * sim::ticks_per_second;
+	if (input.skill) wanted_skill = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};
+	if (is_watching || (wanted_skill && tick_count > wanted_skill->end_tick)) wanted_skill.reset();
+	if (wanted_skill && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
 	simulation->tick();
+	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
 	handle_reports();
 	tick_dialogs();
 	tick_timers();

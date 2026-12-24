@@ -159,6 +159,16 @@ void Game::run_command(const PlayerInput::Command& command)
 			trader.reset();
 			raise("EngineTradeWindowClosed", {std::string("ENGINE_Divinity")});
 			break;
+		case Kind::Learn: rpg::learn(hero, skill_data, command.slot); break;
+		case Kind::SetSlot:
+		{
+			const std::string name = formats::to_lower(command.slot);
+			if (command.number >= hero.slots.size() || (!name.empty() && rpg::get_skill_level(hero, name) == 0)) return;
+			// it changes places with the one that was there
+			std::ranges::replace(hero.slots, name, name.empty() ? std::string() : hero.slots[command.number]);
+			hero.slots[command.number] = name;
+			break;
+		}
 		case Kind::RaiseStat:
 		{
 			rpg::Stats& stats = hero.stats;
@@ -179,6 +189,13 @@ void Game::consume(std::size_t number)
 	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
 	if (!prototype || !rpg::can_consume(*prototype)) return;
 	rpg::consume(hero, *prototype);
+	if (const world::Skill::Level* const efficiency = rpg::find_skill_level(hero, skill_data, "potion efficiency"))
+	{
+		for (rpg::ActiveEffect& effect : hero.effects)
+		{
+			if (std::ranges::contains(prototype->effects, effect.type, &world::ItemEffect::type) && effect.seconds == effect.duration) effect.value *= 1.0f + efficiency->get(1) / 100.0f;
+		}
+	}
 	show_notice("- " + get_title({.prototype = stack.prototype, .name = {}, .amount = 1}));
 	if (stack.name.empty())
 	{
@@ -324,7 +341,8 @@ void Game::give_item(const std::string& item, const std::string& owner)
 void Game::give_experience(int64_t amount)
 {
 	rpg::Hero& hero = heroes.front();
-	if (rpg::add_experience(hero, amount) > 0) show_notice(std::format("You have reached level {}. You can raise {} stats (I).", hero.level, hero.stat_points));
+	if (const world::Skill::Level* const wisdom = rpg::find_skill_level(hero, skill_data, "wisdom")) amount += int64_t(double(amount) * double(wisdom->get(1)) / 100.0);
+	if (rpg::add_experience(hero, amount) > 0) show_notice(std::format("You have reached level {}. You can raise {} stats (I) and {} skills (K).", hero.level, hero.stat_points, hero.skill_points));
 }
 
 void Game::give_reward(const std::string& name)

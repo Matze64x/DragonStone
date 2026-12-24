@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -84,6 +85,10 @@ public:
 	void move_player(std::size_t player, glm::vec3 position, float yaw);
 	void set_weapon(std::size_t player, PlayerWeapon weapon);
 	void kill_player(std::size_t player);
+	// Plays an animation for a skill, such as "skill_cast_self". The character may rush forwards until it strikes. Returns false if it can't begin one now.
+	bool begin_cast(std::size_t player, const std::string& animation, float rush_distance = 0.0f);
+	// The moments when a skill works, since the last call: the player, and how many there were before in the same animation.
+	std::vector<std::pair<std::size_t, std::size_t>> take_casts() { return std::exchange(casts, {}); }
 	bool is_fighting(std::size_t player) const { return get_player(player).fight_end_tick > tick_count; }
 	// keeps the weapon in the hands for a while
 	void alert_player(std::size_t player);
@@ -101,6 +106,7 @@ private:
 	std::vector<std::unique_ptr<Player>> players;
 	std::unique_ptr<Characters> characters;
 	uint64_t tick_count = 0;
+	std::vector<std::pair<std::size_t, std::size_t>> casts;
 
 	void move(Player& player);
 	void fight(std::size_t index);

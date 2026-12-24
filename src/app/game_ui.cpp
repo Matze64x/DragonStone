@@ -80,6 +80,8 @@ GameUi GameUi::load(const formats::GameFiles& files, render::Renderer& renderer)
 	ui.pillar_edge = load_picture(files, renderer, "mainMenu_I1B");
 	ui.button = load_picture(files, renderer, "controlMapping_I3");
 	ui.loading_frame = load_picture(files, renderer, "loadingScreen_I9");
+	ui.skill_frame = load_picture(files, renderer, "skillTree_I3");
+	ui.skill_bar = load_picture(files, renderer, "hudSlots_I1");
 	return ui;
 }
 

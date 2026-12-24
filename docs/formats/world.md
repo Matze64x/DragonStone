@@ -64,6 +64,10 @@ The names of items for the player are in `rpgstats_itemprototypenames.xml`. `Mod
 `Win32/Characters/Attachables`; it replaces the usual mesh in the slot of the same name as the item's `PreferredSlot`. Weapons are on the back in the slots `weaponSlotBack` (right hand),
 `weaponSlotBack2` (left hand), `weaponSlotBack3` (shield) and `weaponSlotBack4` (bow).
 
+`rpgstats_skillprototypes.xml` has the skills with their levels: `EnduranceCost` in mana, `CooldownTime` in seconds, `RequiredLevel` of the hero, and `Param1`... (a few are only a space), whose meaning is told by
+the `Description` with places like `[1]`. `rpgstats_skilltree.xml` tells where they are in the window: `Y` is the school and `X` the place in it; from `Y` = 10 on, they are those of the dragon.
+`DefaultSkills.xml` has the levels at the beginning. The picture is `Win32/Textures/skillbutton_<name without spaces>_normal.nif`.
+
 What a potion or food does is in its `EnchantmentList`; `rpgstats_itemenchantments.xml` has the `EnchantmentType` (`Healing`, `Revitalising` for mana, `Rejuvenation` for both, `Strength`..., `MMR` for
 all armor), `Value`, `Duration` in seconds and a `Description` with places for both numbers: `[1]` and `[2]`.
 

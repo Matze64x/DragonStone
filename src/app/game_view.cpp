@@ -254,6 +254,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	{
 		if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
+		else if (shows_skills) shows_skills = false;
 		else if (shows_inventory) shows_inventory = false;
 		else return open_menu(MenuScreen::Page::Pause);
 	}
@@ -261,6 +262,8 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (event_handler.was_key_pressed(vkte::Key::H)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::M)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::I)) shows_inventory = !shows_inventory;
+	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->is_cutscene();
+	shows_skills = is_free && shows_skills != event_handler.was_key_pressed(vkte::Key::K);
 	if (event_handler.was_key_pressed(vkte::Key::R) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (event_handler.was_key_pressed(vkte::Key::Tab)) walks = !walks;
 	if (event_handler.was_key_pressed(vkte::Key::L)) shows_quests = !shows_quests;
@@ -294,7 +297,10 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	constexpr std::array number_keys{vkte::Key::One, vkte::Key::Two, vkte::Key::Three, vkte::Key::Four, vkte::Key::Five, vkte::Key::Six, vkte::Key::Seven, vkte::Key::Eight, vkte::Key::Nine};
 	for (std::size_t i = 0; i < number_keys.size(); i++)
 	{
-		if (event_handler.was_key_pressed(number_keys[i])) input.choice = uint32_t(i);
+		if (!event_handler.was_key_pressed(number_keys[i])) continue;
+		// in the window for skills, it puts one there
+		if (has_choices()) input.choice = uint32_t(i);
+		else if (!shows_skills) input.skill = uint32_t(i);
 	}
 }
 
@@ -444,6 +450,7 @@ void GameView::draw_overlay()
 	draw_message();
 	if (shows_quests) draw_quests();
 	if (shows_inventory) draw_inventory();
+	if (shows_skills) return draw_skills();
 	if (game->get_open_container()) draw_container();
 	draw_fight();
 	draw_text(insert_keys(game->get_hint()), 0.05f, false, 0.8f);
@@ -538,7 +545,7 @@ std::optional<ImVec2> GameView::project(glm::vec3 place) const
 	return ImVec2((projected.x / projected.w + 1.0f) / 2.0f * screen.x, (1.0f - projected.y / projected.w) / 2.0f * screen.y);
 }
 
-void GameView::draw_fight() const
+void GameView::draw_fight()
 {
 	if (game->get_dialog() || game->is_cutscene() || game->get_camera_shot()) return;
 	constexpr ImU32 health_color = IM_COL32(190, 35, 30, 255);
@@ -567,19 +574,36 @@ void GameView::draw_fight() const
 		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
 		list->AddText(ImGui::GetFont(), font_size, ImVec2(place->x - extent.x / 2.0f, place->y - extent.y - 3.0f), text_color, name.c_str());
 	}
+	// until there are real flames
+	for (const sim::Zone& zone : all.get_zones())
+	{
+		constexpr int count = 48;
+		const float time = scene.get_environment().seconds;
+		for (int i = 0; i < count; i++)
+		{
+			const float angle = float(i) / float(count) * 2.0f * std::acos(-1.0f);
+			const float phase = time * 1.7f + float(i) * 0.61f;
+			const float rise = phase - std::floor(phase);
+			const std::optional<ImVec2> flame = project(zone.position + glm::vec3(std::sin(angle) * zone.radius, std::cos(angle) * zone.radius, rise * 1.1f));
+			if (!flame) continue;
+			const float flame_size = std::clamp(unit * 5.0f / std::max(glm::distance(zone.position, camera.position), 1.0f), 1.5f, unit) * (1.0f - rise * 0.7f);
+			list->AddCircleFilled(*flame, flame_size, IM_COL32(255, int(190.0f - 130.0f * rise), 40, int(190.0f * (1.0f - rise))));
+		}
+	}
 	for (const sim::Projectile& projectile : all.get_projectiles())
 	{
 		const std::optional<ImVec2> front = project(projectile.position);
 		const std::optional<ImVec2> back = project(projectile.position - glm::normalize(projectile.velocity) * 0.8f);
 		if (!front || !back) continue;
 		const float size = std::clamp(unit * 4.0f / std::max(glm::distance(projectile.position, camera.position), 1.0f), 1.5f, unit);
-		if (projectile.kind == rpg::DamageKind::Magic) list->AddCircleFilled(*front, size, IM_COL32(255, 150, 60, 230));
+		if (projectile.impact.kind == rpg::DamageKind::Magic) list->AddCircleFilled(*front, size, IM_COL32(255, 150, 60, 230));
 		else list->AddLine(*back, *front, IM_COL32(230, 215, 180, 255), std::max(size * 0.4f, 1.5f));
 	}
 	const rpg::Hero& hero = game->get_hero(own_player);
 	const ImVec2 size(unit * 11.0f, unit * 0.7f);
 	const ImVec2 start(unit, screen.y - unit * 3.0f);
 	draw_bar(start, size, hero.health / float(rpg::get_max_health(hero)), health_color);
+	draw_skill_bar();
 	draw_bar(ImVec2(start.x, start.y + unit), size, hero.mana / float(rpg::get_max_mana(hero)), mana_color);
 	// how many things there are that help, and what works
 	const auto count = [&](bool (*restores)(const world::ItemPrototype&))
@@ -596,7 +620,14 @@ void GameView::draw_fight() const
 	if (const int amount = count(rpg::restores_health); amount > 0) draw_label(0.0f, std::format("H: {}", amount));
 	if (const int amount = count(rpg::restores_mana); amount > 0) draw_label(1.0f, std::format("M: {}", amount));
 	std::string effects;
-	for (const rpg::ActiveEffect& effect : hero.effects) effects += std::format("{}{} {:.0f} s", effects.empty() ? "" : ", ", effect.type == "mmr" ? "armor" : effect.type, std::ceil(effect.seconds));
+	std::string_view last_source;
+	for (const rpg::ActiveEffect& effect : hero.effects)
+	{
+		// a skill may have several
+		if (!effect.source.empty() && effect.source == last_source) continue;
+		last_source = effect.source;
+		effects += std::format("{}{} {:.0f} s", effects.empty() ? "" : ", ", !effect.source.empty() ? effect.source : effect.type == "mmr" ? "armor" : effect.type, std::ceil(effect.seconds));
+	}
 	list->AddText(ImGui::GetFont(), unit * 0.7f, ImVec2(start.x, start.y - unit), text_color, effects.c_str());
 	if (weapon_ending == "_bow" && holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
 	// a red shade for a moment after a blow
@@ -642,13 +673,13 @@ void GameView::draw_target()
 	list->AddText(ImGui::GetFont(), size, position, text_color, text.c_str());
 }
 
-uint64_t GameView::find_icon(const world::ItemPrototype& prototype)
+uint64_t GameView::find_icon(const std::string& name)
 {
-	if (prototype.icon.empty()) return 0;
-	const auto icon = icons.find(prototype.icon);
+	if (name.empty()) return 0;
+	const auto icon = icons.find(name);
 	if (icon != icons.end()) return icon->second;
 	// nothing can be loaded while the frame is drawn
-	wanted_icons.insert(prototype.icon);
+	wanted_icons.insert(name);
 	return 0;
 }
 
@@ -693,7 +724,7 @@ void GameView::draw_tooltip(const rpg::ItemStack& stack) const
 bool GameView::draw_picture(const rpg::ItemStack& stack, float size)
 {
 	const world::ItemPrototype* const prototype = game->get_item_data().find(stack.prototype);
-	const uint64_t icon = prototype ? find_icon(*prototype) : 0;
+	const uint64_t icon = prototype ? find_icon(prototype->icon) : 0;
 	const ImVec2 start = ImGui::GetCursorScreenPos();
 	const bool is_clicked = ImGui::InvisibleButton("picture", ImVec2(size, size));
 	const ImVec2 end(start.x + size, start.y + size);

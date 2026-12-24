@@ -62,7 +62,8 @@ void Game::tick_heroes()
 	if (is_dead(0)) return;
 	rpg::tick_effects(hero, sim::seconds_per_tick);
 	rpg::tick_cooldowns(hero, sim::seconds_per_tick);
-	const rpg::Fighter fighter = rpg::make_fighter(hero, item_data);
+	const rpg::Fighter fighter = rpg::make_fighter(hero, item_data, skill_data);
+	if (const world::Skill::Level* const regeneration = rpg::find_skill_level(hero, skill_data, "regenerate")) hero.health += fighter.max_health * regeneration->get(1) / 100.0f * sim::seconds_per_tick;
 	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);
 	const float max_mana = float(rpg::get_max_mana(hero));
@@ -101,6 +102,23 @@ void Game::handle_blow(const sim::Characters::Report& report)
 			simulation->kill_player(0);
 			open_container.reset();
 		}
+	}
+	const auto roll = [&](const char* name, std::size_t chance) -> const world::Skill::Level*
+	{
+		const world::Skill::Level* const level = rpg::find_skill_level(heroes.front(), skill_data, name);
+		return level && (chance == 0 || random.next_float() * 100.0f < level->get(chance)) ? level : nullptr;
+	};
+	if (is_player(report.attacker) && report.blow.damage > 0.0f && !is_player(report.victim) && get_weapon_name(0) != "bow")
+	{
+		rpg::Hero& hero = heroes.front();
+		if (const world::Skill::Level* const leech = roll("life leech", 2)) hero.health = std::min(hero.health + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_health(hero)));
+		if (const world::Skill::Level* const leech = roll("mana leech", 2)) hero.mana = std::min(hero.mana + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_mana(hero)));
+		if (const world::Skill::Level* const bleeding = roll("bleed", 1); bleeding && bleeding->get(3) > 0.0f) simulation->get_characters()->add_condition(report.attacker, report.victim, {.kind = sim::Condition::Kind::Burning, .seconds = bleeding->get(3), .value = report.blow.damage * bleeding->get(2) / 100.0f / bleeding->get(3)});
+	}
+	if (is_player(report.victim) && !is_player(report.attacker) && !is_dead(0))
+	{
+		// that isn't a blow of its own, or two of them would never stop
+		if (const world::Skill::Level* const reflection = roll("reflect", 0)) simulation->get_characters()->add_condition(report.victim, report.attacker, {.kind = sim::Condition::Kind::Burning, .seconds = 0.5f, .value = report.blow.damage * reflection->get(1) / 100.0f * 2.0f});
 	}
 	if (attacker.empty() || victim.empty()) return;
 	raise("CharacterAttackedCharacter", {attacker, victim});

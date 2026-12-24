@@ -204,7 +204,7 @@ void MenuScreen::draw_backdrop() const
 
 void MenuScreen::draw_controls() const
 {
-	constexpr std::array<std::pair<const char*, const char*>, 14> controls{{{"W A S D", "Move"}, {"Mouse", "Look around"}, {"Mouse wheel", "Distance of the camera"}, {"Left mouse button", "Attack"}, {"Space", "Jump, go on in dialogs"}, {"E", "Talk, open and use"}, {"1 - 9", "Answer in dialogs"}, {"I", "Inventory"}, {"L", "Quests"}, {"H, M", "Restore health, mana"}, {"R", "Take all"}, {"Tab", "Walk or run"}, {"F5, F9", "Save, load the last game"}, {"Escape", "Menu, skip videos"}}};
+	constexpr std::array<std::pair<const char*, const char*>, 15> controls{{{"W A S D", "Move"}, {"Mouse", "Look around"}, {"Mouse wheel", "Distance of the camera"}, {"Left mouse button", "Attack"}, {"Space", "Jump, go on in dialogs"}, {"E", "Talk, open and use"}, {"1 - 8", "Skills, answers in dialogs"}, {"K", "Skill tree"}, {"I", "Inventory"}, {"L", "Quests"}, {"H, M", "Restore health, mana"}, {"R", "Take all"}, {"Tab", "Walk or run"}, {"F5, F9", "Save, load the last game"}, {"Escape", "Menu, skip videos"}}};
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
 	const float scale = screen.y / stage_height;

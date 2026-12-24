@@ -58,6 +58,16 @@ private:
 		GpuTransform transform;
 		uint32_t first_bone;
 		float highlight;
+		// among those of the frame, plus 1; 0 if the material doesn't change
+		uint32_t material_state;
+	};
+	// laid out like in model_common.slang
+	struct GpuMaterialState
+	{
+		glm::vec3 emission;
+		float opacity;
+		// two rows for each picture
+		std::array<glm::vec3, 6> pictures;
 	};
 
 	// in the order in which they are drawn
@@ -116,6 +126,7 @@ private:
 		FrameBuffer lamps;
 		FrameBuffer instances;
 		FrameBuffer bones;
+		FrameBuffer materials;
 	};
 
 	// grows until the models are cleared, as it is on the GPU
@@ -148,6 +159,7 @@ private:
 		std::vector<std::vector<const ModelInstance*>> instances_by_model;
 		std::vector<GpuInstance> instances;
 		std::vector<GpuTransform> bones;
+		std::vector<GpuMaterialState> materials;
 	};
 	std::vector<Draw> collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, float min_radius, bool only_solid) const;
 	// into a part of the shadows, if there is one

@@ -38,6 +38,19 @@ namespace model
 		public Transform transform;
 		public uint first_bone;
 		public float highlight;
+		// among those of the frame, plus 1; 0 if the material doesn't change
+		public uint material_state;
+	};
+
+	// what changes over time replaces what the material has
+	public struct MaterialState
+	{
+		public float3 emission;
+		public float opacity;
+		// two rows for each picture: color, shade and detail
+		public float3 pictures[6];
+
+		public float2 place(uint picture, float2 uv) { return float2(dot(pictures[picture * 2], float3(uv, 1.0)), dot(pictures[picture * 2 + 1], float3(uv, 1.0))); }
 	};
 
 	public struct Material
@@ -47,6 +60,9 @@ namespace model
 		public vkte.ImageHandle normal;
 		public vkte.ImageHandle specular;
 		public vkte.ImageHandle glow;
+		// multiplied with the color; twice for the second one
+		public vkte.ImageHandle shade;
+		public vkte.ImageHandle detail;
 		public float3 specular_color;
 		public float glossiness;
 		public float3 emission;
@@ -54,6 +70,8 @@ namespace model
 		public float alpha_threshold;
 		// they are the same for both sides
 		public uint has_soft_normals;
+		// which of them use the second coordinates; 1: shade, 2: detail
+		public uint second_coordinates;
 	};
 
 	public struct PushConstants
@@ -69,6 +87,7 @@ namespace model
 		public uint material;
 		// which part of the shadows is drawn, only for those
 		public uint cascade;
+		public vkte.BufferHandle material_states;
 	};
 
 	public struct Varyings
@@ -79,8 +98,8 @@ namespace model
 		public float3 normal : NORMAL0;
 		public float4 tangent : TANGENT0;
 		public float4 color : COLOR0;
-		// The third number is how much the edges glow. As a value of its own, those that don't use it would lack an input.
-		public float3 second_uv : TEXCOORD2;
+		// The third number is how much the edges glow, the fourth one is Instance::material_state. As values of their own, those that don't use them would lack an input.
+		public float4 second_uv : TEXCOORD2;
 	};
 
 	public struct GroundLayer
@@ -158,7 +177,7 @@ namespace model
 		output.position = float4(0.0);
 		output.world_position = instance.transform.apply(position);
 		output.uv = vertex.uv;
-		output.second_uv = float3(vertex.second_uv, instance.highlight);
+		output.second_uv = float4(vertex.second_uv, instance.highlight, float(instance.material_state));
 		output.normal = instance.transform.rotate(normal);
 		output.tangent = float4(instance.transform.rotate(tangent), vertex.tangent.w);
 		output.color = float4((uint4(vertex.color) >> uint4(0, 8, 16, 24)) & 0xff) / 255.0;

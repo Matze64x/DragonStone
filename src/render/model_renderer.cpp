@@ -42,15 +42,19 @@ struct GpuMaterial
 	vkte::ImageHandle normal;
 	vkte::ImageHandle specular;
 	vkte::ImageHandle glow;
+	vkte::ImageHandle shade;
+	vkte::ImageHandle detail;
 	glm::vec3 specular_color;
 	float glossiness;
 	glm::vec3 emission;
 	float opacity;
 	float alpha_threshold;
 	uint32_t has_soft_normals;
+	// 1: shade, 2: detail
+	uint32_t second_coordinates;
 };
 static_assert(sizeof(vkte::ImageHandle) == 8);
-static_assert(sizeof(GpuMaterial) == 72);
+static_assert(sizeof(GpuMaterial) == 92);
 
 struct GpuGroundLayer
 {
@@ -113,9 +117,10 @@ struct PushConstants
 	vkte::BufferHandle materials;
 	uint32_t material;
 	uint32_t cascade;
+	vkte::BufferHandle material_states;
 };
 static_assert(sizeof(vkte::BufferHandle) == 8);
-static_assert(sizeof(PushConstants) == 56);
+static_assert(sizeof(PushConstants) == 64);
 
 GpuTransform to_gpu(const glm::mat4& matrix)
 {
@@ -192,7 +197,7 @@ void ModelRenderer::destruct(vkte::MemoryManager& memory_manager)
 	clear_models(memory_manager);
 	for (const Frame& frame : frames)
 	{
-		for (const FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones})
+		for (const FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones, &frame.materials})
 		{
 			if (buffer->handle.valid()) memory_manager.destroy(buffer->handle);
 		}
@@ -216,12 +221,15 @@ uint32_t ModelRenderer::add_material(vkte::Engine& engine, const model::Material
 		.normal = find_texture(engine, material.normal, ColorSpace::Linear),
 		.specular = find_texture(engine, material.specular, ColorSpace::Srgb),
 		.glow = find_texture(engine, material.glow, ColorSpace::Srgb),
+		.shade = find_texture(engine, material.shade, ColorSpace::Srgb),
+		.detail = find_texture(engine, material.detail, ColorSpace::Srgb),
 		.specular_color = material.specular_color,
 		.glossiness = material.glossiness,
 		.emission = material.emission,
 		.opacity = material.opacity,
 		.alpha_threshold = material.alpha_threshold,
-		.has_soft_normals = material.has_soft_normals ? 1u : 0u
+		.has_soft_normals = material.has_soft_normals ? 1u : 0u,
+		.second_coordinates = (material.has_second_shade ? 1u : 0u) | (material.has_second_detail ? 2u : 0u)
 	};
 	const std::span<const std::byte> bytes = std::as_bytes(std::span(&gpu_material, 1));
 	materials.data.insert(materials.data.end(), bytes.begin(), bytes.end());
@@ -340,7 +348,7 @@ void ModelRenderer::reserve(vkte::MemoryManager& memory_manager, FrameBuffer& bu
 void ModelRenderer::write_frame_data(vkte::Engine& engine)
 {
 	Frame& frame = frames[engine.get_current_frame()];
-	for (FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones})
+	for (FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones, &frame.materials})
 	{
 		if (!buffer->data.empty()) engine.get_memory_manager().get_buffer(buffer->handle).update_data_bytes(buffer->data.data(), buffer->data.size());
 	}
@@ -368,7 +376,19 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 					const float radius = mesh.radius * std::max({glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2]))});
 					if (radius < min_radius || !frustum.touches_sphere(glm::vec3(transform * glm::vec4(mesh.center, 1.0f)), radius)) continue;
 				}
-				collection.instances.push_back({.transform = to_gpu(transform), .first_bone = uint32_t(collection.bones.size()), .highlight = instance->highlight});
+				uint32_t material_state = 0;
+				if (const std::size_t number = std::size_t(&mesh - models[i].meshes.data()); number < instance->materials.size())
+				{
+					const model::MaterialState& state = instance->materials[number];
+					GpuMaterialState& gpu_state = collection.materials.emplace_back(GpuMaterialState{.emission = state.emission, .opacity = state.opacity, .pictures = {}});
+					for (std::size_t j = 0; j < state.pictures.size(); j++)
+					{
+						gpu_state.pictures[j * 2] = state.pictures[j].u;
+						gpu_state.pictures[j * 2 + 1] = state.pictures[j].v;
+					}
+					material_state = uint32_t(collection.materials.size());
+				}
+				collection.instances.push_back({.transform = to_gpu(transform), .first_bone = uint32_t(collection.bones.size()), .highlight = instance->highlight, .material_state = material_state});
 				for (const model::Bone& bone : mesh.bones) collection.bones.push_back(to_gpu(instance->nodes[bone.node] * bone.from_mesh));
 			}
 			const uint32_t instance_count = uint32_t(collection.instances.size()) - first_instance;
@@ -381,7 +401,8 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 
 void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades)
 {
-	static_assert(sizeof(GpuInstance) == 56);
+	static_assert(sizeof(GpuInstance) == 60);
+	static_assert(sizeof(GpuMaterialState) == 88);
 	vkte::MemoryManager& memory_manager = engine.get_memory_manager();
 	for (Table* const table : {&materials, &grounds})
 	{
@@ -439,6 +460,7 @@ void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::a
 	reserve(memory_manager, frame.scene, "scene", std::as_bytes(std::span(&scene, 1)));
 	reserve(memory_manager, frame.instances, "model instances", std::as_bytes(std::span(collection.instances)));
 	reserve(memory_manager, frame.bones, "model bones", std::as_bytes(std::span(collection.bones)));
+	reserve(memory_manager, frame.materials, "material states", std::as_bytes(std::span(collection.materials)));
 }
 
 void ModelRenderer::draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_transparent) const
@@ -482,7 +504,8 @@ void ModelRenderer::draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const 
 		// the shader for shadows only knows materials
 		.materials = mesh.pass == Pass::Ground && !cascade ? grounds.buffer : materials.buffer,
 		.material = mesh.pass == Pass::Ground && cascade ? no_material : mesh.material,
-		.cascade = uint32_t(cascade.value_or(0))
+		.cascade = uint32_t(cascade.value_or(0)),
+		.material_states = frame.materials.handle
 	};
 	cb.pushConstants(engine.get_pipeline_layout(pipeline), push_constant_stages, 0, sizeof(PushConstants), &push_constants);
 	cb.bindIndexBuffer(engine.get_memory_manager().get_buffer(mesh.indices).get(), 0, vk::IndexType::eUint32);

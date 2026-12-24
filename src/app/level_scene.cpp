@@ -61,6 +61,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	lasting_count = 0;
 	item_instances.clear();
 	node_places.clear();
+	material_states.clear();
 	models.clear();
 	particles.clear();
 	level = {};
@@ -81,6 +82,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 		models.push_back(renderer.add_model(model));
 		particles.add_model(models.back(), model);
 		node_places.push_back(model.place_nodes(model.get_poses()));
+		material_states.emplace_back(std::ranges::all_of(model.meshes, [](const model::Mesh& mesh) { return mesh.material.is_constant(); }) ? 0 : model.meshes.size());
 	}
 	filter([](const std::string&) { return true; }, [](const world::Item& item) { return std::optional(item.transform); });
 
@@ -96,7 +98,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 void LevelScene::filter(const std::function<bool(const std::string&)>& is_scenery_visible, const std::function<std::optional<glm::mat4>(const world::Item&)>& place_item)
 {
 	instances.clear();
-	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .max_distance = max_distance}); };
+	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .materials = material_states[model], .max_distance = max_distance}); };
 	for (const world::Placement& placement : level.placements)
 	{
 		if (!placement.is_visible) continue;
@@ -166,6 +168,10 @@ std::vector<render::ModelInstance>& LevelScene::collect_instances(glm::vec3 came
 	// from there on, it gets smaller instead of vanishing at once
 	constexpr float fade_distance = 50.0f;
 	instances.resize(lasting_count);
+	for (std::size_t i = 0; i < material_states.size(); i++)
+	{
+		for (std::size_t j = 0; j < material_states[i].size(); j++) material_states[i][j] = model::get_state(level.models[i].meshes[j].material, environment.seconds);
+	}
 	for (std::size_t i = 0; i < item_instances.size(); i++)
 	{
 		if (item_instances[i]) instances[*item_instances[i]].highlight = highlighted_item == i ? 1.0f : 0.0f;

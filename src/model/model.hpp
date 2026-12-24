@@ -72,6 +72,34 @@ struct Ground
 // more than two masks can tell
 constexpr std::size_t max_ground_layers = 9;
 
+// how a picture lies on a mesh: moved, then turned and scaled around the center
+struct PicturePlace
+{
+	glm::vec2 offset{0.0f};
+	glm::vec2 scale{1.0f};
+	float angle = 0.0f;
+	glm::vec2 center{0.5f};
+};
+
+// What changes about a material over time, such as flowing water. What isn't there stays as it is.
+struct MaterialChanges
+{
+	struct Picture
+	{
+		std::optional<Curve> offset_u;
+		std::optional<Curve> offset_v;
+		std::optional<Curve> angle;
+		std::optional<Curve> scale_u;
+		std::optional<Curve> scale_v;
+	};
+
+	std::optional<Curve> opacity;
+	// red, green and blue
+	std::optional<std::array<Curve, 3>> emission;
+	// of color, shade and detail
+	std::array<Picture, 3> pictures;
+};
+
 struct Material
 {
 	enum class Blend : uint8_t
@@ -91,6 +119,15 @@ struct Material
 	std::optional<Texture> normal;
 	std::optional<Texture> specular;
 	std::optional<Texture> glow;
+	// Both are multiplied with the color: the first one makes it darker, the second one also brighter.
+	std::optional<Texture> shade;
+	std::optional<Texture> detail;
+	// they use the second set of coordinates
+	bool has_second_shade = false;
+	bool has_second_detail = false;
+	// of color, shade and detail
+	std::array<PicturePlace, 3> places;
+	MaterialChanges changes;
 	Blend blend = Blend::None;
 	// of Additive: its alpha doesn't matter
 	bool ignores_alpha = false;
@@ -104,7 +141,27 @@ struct Material
 	glm::vec3 emission{0.0f};
 	float glossiness = 0.0f;
 	float opacity = 1.0f;
+
+	// otherwise, a mesh needs a MaterialState
+	bool is_constant() const;
 };
+
+// a material at some time
+struct MaterialState
+{
+	// A place on the picture is the product of each row with the coordinates and 1.
+	struct Picture
+	{
+		glm::vec3 u{1.0f, 0.0f, 0.0f};
+		glm::vec3 v{0.0f, 1.0f, 0.0f};
+	};
+
+	glm::vec3 emission{0.0f};
+	float opacity = 1.0f;
+	std::array<Picture, 3> pictures;
+};
+
+MaterialState get_state(const Material& material, float seconds);
 
 struct Vertex
 {

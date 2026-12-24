@@ -7,6 +7,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -67,6 +68,7 @@ public:
 		nodes.clear();
 		pending_skins.clear();
 		pending_particles.clear();
+		owners.clear();
 		add_object(root, carrier, {}, 0);
 		// bones may come after the mesh
 		for (const auto& [mesh, skin] : pending_skins) connect(model.meshes[mesh], *skin);
@@ -93,14 +95,17 @@ private:
 		Properties properties;
 	};
 	std::vector<PendingParticles> pending_particles;
+	// The names of what has a property. Sequences know the property only by these.
+	std::unordered_map<uint32_t, std::vector<std::string>> owners;
 
 	void add_object(uint32_t index, std::optional<uint32_t> parent, const Properties& inherited, int depth)
 	{
 		if (depth > max_depth) throw formats::FormatError("The model has a node within itself");
-		const auto collect_properties = [&](const formats::NifPlaced& object)
+		const auto collect_properties = [&](const formats::NifPlaced& object) -> Properties
 		{
 			Properties properties = object.properties;
 			properties.insert(properties.end(), inherited.begin(), inherited.end());
+			for (const uint32_t property : object.properties) owners[property].push_back(object.name);
 			return properties;
 		};
 		if (const formats::NifNode* const node = file->find<formats::NifNode>(index))
@@ -214,23 +219,93 @@ private:
 		model.meshes.push_back(std::move(mesh));
 	}
 
-	// The interpolator of a value that changes. If the file is an animated effect, the controller only has a placeholder, and the sequence has the real one.
-	uint32_t find_interpolator(uint32_t usual, const std::string& name, std::string_view controller, std::string_view id) const
+	// what tells how a value changes
+	struct ValueSource
 	{
-		if (usual != formats::no_block && !std::holds_alternative<std::monostate>(file->blocks[usual])) return usual;
+		uint32_t interpolator = formats::no_block;
+		// that it belongs to; may be null
+		const formats::NifSequence* sequence = nullptr;
+	};
+
+	// If the file is an animated effect, the controller only has a placeholder, and the sequence has the real interpolator.
+	ValueSource find_source(uint32_t usual, std::span<const std::string> names, std::string_view controller, std::string_view controller_id, std::string_view interpolator_id) const
+	{
+		if (usual != formats::no_block && !std::holds_alternative<std::monostate>(file->blocks[usual])) return {.interpolator = usual};
 		for (const formats::NifBlock& block : file->blocks)
 		{
 			const formats::NifSequence* const sequence = std::get_if<formats::NifSequence>(&block);
 			if (!sequence) continue;
-			const auto track = std::ranges::find_if(sequence->tracks, [&](const formats::NifSequence::Track& candidate) { return candidate.node == name && candidate.controller_type == controller && candidate.interpolator_id == id; });
-			if (track != sequence->tracks.end()) return track->interpolator;
+			const auto track = std::ranges::find_if(sequence->tracks, [&](const formats::NifSequence::Track& candidate) { return std::ranges::contains(names, candidate.node) && candidate.controller_type == controller && (controller_id.empty() || candidate.controller_id == controller_id) && (interpolator_id.empty() || candidate.interpolator_id == interpolator_id); });
+			if (track != sequence->tracks.end()) return {.interpolator = track->interpolator, .sequence = sequence};
 		}
-		return formats::no_block;
+		return {};
 	}
 
-	std::optional<Curve> read_curve(uint32_t interpolator, const formats::NifController& controller) const
+	// a curve without keys that has the times
+	static Curve make_curve(const ValueSource& source, const formats::NifController& controller)
 	{
-		Curve curve{.keys = {}, .repeats = controller.get_cycle() != formats::NifCycle::Clamp, .start_time = controller.start_time, .stop_time = controller.stop_time};
+		// Whoever shows a sequence that isn't repeated stops at its end.
+		if (source.sequence) return {.keys = {}, .repeats = true, .start_time = source.sequence->start_time, .stop_time = source.sequence->stop_time};
+		return {.keys = {}, .repeats = controller.get_cycle() != formats::NifCycle::Clamp, .start_time = controller.start_time, .stop_time = controller.stop_time};
+	}
+
+	// the points of a spline, a few of which are enough; there may be several values one after the other
+	std::vector<float> read_points(const formats::NifNumberSpline& spline) const
+	{
+		const auto* const points = file->find<formats::NifSplinePoints>(spline.points);
+		const auto* const basis = file->find<formats::NifSplineBasis>(spline.basis);
+		std::vector<float> values;
+		if (!spline.curve || !points || !basis) return values;
+		const std::size_t count = std::size_t(basis->point_count) * spline.value.size();
+		if (points->points.size() < spline.curve->first_point + count) return values;
+		values.reserve(count);
+		for (std::size_t i = 0; i < count; i++) values.push_back(spline.curve->offset + float(points->points[spline.curve->first_point + i]) / 32767.0f * spline.curve->half_range);
+		return values;
+	}
+
+	static void add_points(Curve& curve, const formats::NifNumberSpline& spline, std::span<const float> values, std::size_t first, std::size_t step)
+	{
+		const std::size_t count = values.size() / step;
+		for (std::size_t i = 0; i < count; i++)
+		{
+			const float part = count > 1 ? float(i) / float(count - 1) : 0.0f;
+			curve.keys.push_back({.time = spline.start_time + (spline.stop_time - spline.start_time) * part, .value = values[i * step + first]});
+		}
+	}
+
+	std::optional<std::array<Curve, 3>> read_color_curves(const ValueSource& source, const formats::NifController& controller) const
+	{
+		const Curve empty = make_curve(source, controller);
+		std::array<Curve, 3> curves{empty, empty, empty};
+		if (const auto* const color = file->find<formats::NifPointInterpolator>(source.interpolator))
+		{
+			const auto* const keys = file->find<formats::NifPointKeys>(color->keys);
+			for (std::size_t i = 0; i < curves.size(); i++)
+			{
+				curves[i].value = color->value[i];
+				if (!keys) continue;
+				curves[i].has_steps = keys->keys.kind == formats::NifTransformKeys::Kind::Constant;
+				for (const auto& key : keys->keys.keys) curves[i].keys.push_back({.time = key.time, .value = key.value[i]});
+			}
+			return curves;
+		}
+		if (const auto* const spline = file->find<formats::NifNumberSpline>(source.interpolator); spline && spline->value.size() == curves.size())
+		{
+			const std::vector<float> values = read_points(*spline);
+			for (std::size_t i = 0; i < curves.size(); i++)
+			{
+				curves[i].value = spline->value[i];
+				add_points(curves[i], *spline, values, i, curves.size());
+			}
+			return curves;
+		}
+		return std::nullopt;
+	}
+
+	std::optional<Curve> read_curve(const ValueSource& source, const formats::NifController& controller) const
+	{
+		Curve curve = make_curve(source, controller);
+		const uint32_t interpolator = source.interpolator;
 		if (const auto* const number = file->find<formats::NifNumberInterpolator>(interpolator))
 		{
 			curve.value = number->value;
@@ -253,16 +328,8 @@ private:
 		}
 		if (const auto* const spline = file->find<formats::NifNumberSpline>(interpolator); spline && spline->value.size() == 1)
 		{
-			// a few points of it are enough
-			const auto* const points = file->find<formats::NifSplinePoints>(spline->points);
-			const auto* const basis = file->find<formats::NifSplineBasis>(spline->basis);
 			curve.value = spline->value[0];
-			if (!spline->curve || !points || !basis || basis->point_count == 0 || points->points.size() < std::size_t(spline->curve->first_point) + basis->point_count) return curve;
-			for (uint32_t i = 0; i < basis->point_count; i++)
-			{
-				const float part = basis->point_count > 1 ? float(i) / float(basis->point_count - 1) : 0.0f;
-				curve.keys.push_back({.time = spline->start_time + (spline->stop_time - spline->start_time) * part, .value = spline->curve->offset + float(points->points[spline->curve->first_point + i]) / 32767.0f * spline->curve->half_range});
-			}
+			add_points(curve, *spline, read_points(*spline), 0, 1);
 			return curve;
 		}
 		return std::nullopt;
@@ -336,8 +403,9 @@ private:
 			index = controller->next;
 			if (controller->kind != formats::NifController::Kind::Emitter) continue;
 			constexpr std::string_view type = "NiPSysEmitterCtlr";
-			if (std::optional<Curve> rate = read_curve(find_interpolator(controller->interpolator, source.name, type, "BirthRate"), *controller)) source.rate = std::move(*rate);
-			if (std::optional<Curve> activity = read_curve(find_interpolator(controller->visibility, source.name, type, "EmitterActive"), *controller)) source.activity = std::move(*activity);
+			const std::span<const std::string> name(&source.name, 1);
+			if (std::optional<Curve> rate = read_curve(find_source(controller->interpolator, name, type, {}, "BirthRate"), *controller)) source.rate = std::move(*rate);
+			if (std::optional<Curve> activity = read_curve(find_source(controller->visibility, name, type, {}, "EmitterActive"), *controller)) source.activity = std::move(*activity);
 			break;
 		}
 		std::ranges::stable_sort(source.color_keys, {}, &ParticleSource::ColorKey::time);
@@ -413,6 +481,33 @@ private:
 		return texture.pixels ? std::optional(std::move(texture)) : std::nullopt;
 	}
 
+	void read_changes(MaterialChanges& changes, uint32_t property) const
+	{
+		using Kind = formats::NifController::Kind;
+		const formats::NifObject* object = file->find<formats::NifMaterial>(property);
+		if (!object) object = file->find<formats::NifTexturing>(property);
+		const auto names = owners.find(property);
+		if (!object || names == owners.end()) return;
+		uint32_t index = object->controller;
+		for (int i = 0; i < max_depth && index != formats::no_block; i++)
+		{
+			const formats::NifController* const controller = file->find<formats::NifController>(index);
+			if (!controller) break;
+			index = controller->next;
+			constexpr uint32_t emissive = 3;
+			if (controller->kind == Kind::Alpha) changes.opacity = read_curve(find_source(controller->interpolator, names->second, "NiAlphaController", {}, {}), *controller);
+			else if (controller->kind == Kind::MaterialColor && controller->target == emissive) changes.emission = read_color_curves(find_source(controller->interpolator, names->second, "NiMaterialColorController", "SELF_ILLUM", {}), *controller);
+			else if (controller->kind == Kind::TextureTransform && controller->texture_slot < changes.pictures.size())
+			{
+				constexpr std::array<std::string_view, 5> steps{"TT_TRANSLATE_U", "TT_TRANSLATE_V", "TT_ROTATE", "TT_SCALE_U", "TT_SCALE_V"};
+				MaterialChanges::Picture& picture = changes.pictures[controller->texture_slot];
+				const std::array<std::optional<Curve>*, steps.size()> targets{&picture.offset_u, &picture.offset_v, &picture.angle, &picture.scale_u, &picture.scale_v};
+				if (controller->target >= steps.size()) continue;
+				*targets[controller->target] = read_curve(find_source(controller->interpolator, names->second, "NiTextureTransformController", std::format("0-{}-{}", controller->texture_slot, steps[controller->target]), {}), *controller);
+			}
+		}
+	}
+
 	Material read_material(const Properties& properties)
 	{
 		Material material;
@@ -430,6 +525,15 @@ private:
 			material.normal = load_texture(texturing->normal);
 			material.specular = load_texture(texturing->gloss);
 			material.glow = load_texture(texturing->glow);
+			material.shade = load_texture(texturing->dark);
+			material.detail = load_texture(texturing->detail);
+			material.has_second_shade = texturing->dark && texturing->dark->get_uv_set() == 1;
+			material.has_second_detail = texturing->detail && texturing->detail->get_uv_set() == 1;
+			const std::array maps{&texturing->base, &texturing->dark, &texturing->detail};
+			for (std::size_t i = 0; i < maps.size(); i++)
+			{
+				if (const std::optional<formats::NifTexturing::Map>& map = *maps[i]) material.places[i] = {.offset = glm::make_vec2(map->offset.data()), .scale = glm::make_vec2(map->scale.data()), .angle = map->angle, .center = glm::make_vec2(map->center.data())};
+			}
 			if (texturing->normal && !material.normal) material.normal = load_related_texture(material.color, "nm");
 			if (texturing->gloss && !material.specular) material.specular = load_related_texture(material.color, "sm");
 		}
@@ -450,6 +554,14 @@ private:
 		}
 		if (const auto* const stencil = find_property.template operator()<formats::NifStencil>()) material.is_two_sided = stencil->is_two_sided();
 		if (const auto* const depth = find_property.template operator()<formats::NifDepth>()) material.writes_depth = depth->is_written();
+		// only the ones that count
+		const auto read_first = [&]<class T>()
+		{
+			const auto property = std::ranges::find_if(properties, [&](uint32_t index) { return file->find<T>(index) != nullptr; });
+			if (property != properties.end()) read_changes(material.changes, *property);
+		};
+		read_first.template operator()<formats::NifMaterial>();
+		read_first.template operator()<formats::NifTexturing>();
 		return material;
 	}
 };

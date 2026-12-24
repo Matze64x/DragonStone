@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include "model/model.hpp"
 #include "model/particles.hpp"
 
 namespace render
@@ -18,6 +19,8 @@ struct ModelInstance
 	glm::mat4 transform{1.0f};
 	// where its nodes are within the model; have to exist until the frame is recorded
 	std::span<const glm::mat4> nodes;
+	// By mesh of the model, or none if its materials don't change; have to exist until the frame is recorded as well.
+	std::span<const model::MaterialState> materials;
 	// it isn't drawn from further away
 	float max_distance = std::numeric_limits<float>::max();
 	bool casts_shadow = true;

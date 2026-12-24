@@ -137,6 +137,11 @@ struct NifTexturing : NifObject
 		// a NifTexture
 		uint32_t texture = no_block;
 		uint16_t flags = 0;
+		// how it lies on the mesh: moved, then turned (in radians) and scaled around the center
+		Float2 offset{};
+		Float2 scale{1.0f, 1.0f};
+		float angle = 0.0f;
+		Float2 center{0.5f, 0.5f};
 
 		uint32_t get_uv_set() const { return flags & 0xff; }
 		bool clamps_u() const { return !(flags & 0x2000); }

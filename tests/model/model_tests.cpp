@@ -253,3 +253,31 @@ TEST_CASE("textures have the name of the game's file")
 	CHECK(model::TextureCache::to_file_name("C:\\Art\\Prp_Anvil_A_DM.tga") == "win32/textures/prp_anvil_a_dm.nif");
 	CHECK(model::TextureCache::to_file_name("plain") == "win32/textures/plain.nif");
 }
+
+TEST_CASE("materials change over time")
+{
+	model::Material material{.emission = glm::vec3(0.5f), .opacity = 0.75f};
+	CHECK(material.is_constant());
+	const model::MaterialState usual = model::get_state(material, 3.0f);
+	CHECK(usual.emission == glm::vec3(0.5f));
+	CHECK(usual.opacity == 0.75f);
+	CHECK(glm::dot(usual.pictures[0].u, glm::vec3(0.25f, 0.5f, 1.0f)) == Catch::Approx(0.25f));
+	CHECK(glm::dot(usual.pictures[0].v, glm::vec3(0.25f, 0.5f, 1.0f)) == Catch::Approx(0.5f));
+
+	const auto make_curve = [](float end) { return model::Curve{.keys = {{.time = 0.0f, .value = 0.0f}, {.time = 2.0f, .value = end}}, .start_time = 0.0f, .stop_time = 2.0f}; };
+	material.changes.opacity = make_curve(1.0f);
+	material.changes.emission = std::array{make_curve(2.0f), make_curve(4.0f), make_curve(0.0f)};
+	material.changes.pictures[1].offset_u = make_curve(1.0f);
+	material.places[2] = {.scale = glm::vec2(2.0f), .center = glm::vec2(0.5f)};
+	CHECK_FALSE(material.is_constant());
+	// it begins again after two seconds
+	const model::MaterialState state = model::get_state(material, 3.0f);
+	CHECK(state.opacity == Catch::Approx(0.5f));
+	CHECK(state.emission.x == Catch::Approx(1.0f));
+	CHECK(state.emission.y == Catch::Approx(2.0f));
+	CHECK(state.emission.z == Catch::Approx(0.0f));
+	CHECK(state.pictures[1].u.z == Catch::Approx(0.5f));
+	// the center stays where it is, and the corner moves away
+	CHECK(glm::dot(state.pictures[2].u, glm::vec3(0.5f, 0.5f, 1.0f)) == Catch::Approx(0.5f));
+	CHECK(glm::dot(state.pictures[2].u, glm::vec3(1.0f, 0.0f, 1.0f)) == Catch::Approx(1.5f));
+}

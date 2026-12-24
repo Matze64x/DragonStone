@@ -60,6 +60,8 @@ private:
 	// by model of the level
 	std::vector<uint32_t> models;
 	std::vector<std::vector<glm::mat4>> node_places;
+	// Of those whose materials change, one for each mesh; the others have none. All of a kind look the same.
+	std::vector<std::vector<model::MaterialState>> material_states;
 	// those that are always there come first
 	std::vector<render::ModelInstance> instances;
 	std::size_t lasting_count = 0;

@@ -321,8 +321,13 @@ NifTexturing::Map read_texture_map(BlockReader& reader)
 	NifTexturing::Map map;
 	map.texture = reader.read_reference();
 	map.flags = reader.read_u16();
-	// a transformation: move, scale, angle, order, center
-	if (reader.read_bool()) reader.read_bytes(8 * sizeof(float));
+	if (!reader.read_bool()) return map;
+	map.offset = reader.read_floats<2>();
+	map.scale = reader.read_floats<2>();
+	map.angle = reader.read_float();
+	// the order of these steps, which hardly matters
+	reader.read_u32();
+	map.center = reader.read_floats<2>();
 	return map;
 }
 

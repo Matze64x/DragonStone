@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "rpg/inventory.hpp"
+#include "world/dragon_stats.hpp"
 #include "world/item_data.hpp"
 
 namespace rpg
@@ -60,6 +61,8 @@ struct Hero
 	std::map<std::string, float> cooldowns;
 	// these aren't saved
 	std::vector<ActiveEffect> effects;
+	// only while the hero is a dragon; not saved either
+	std::optional<world::DragonStats> dragon;
 };
 
 struct Range
@@ -75,6 +78,8 @@ struct Armor
 	int magic = 0;
 };
 
+// Turns a hero into a dragon or back, or fits a dragon to the level. The same part of the health and mana stays.
+void set_dragon(Hero& hero, std::optional<world::DragonStats> stats);
 // with what works at the moment
 Stats get_stats(const Hero& hero);
 int get_max_health(const Hero& hero);

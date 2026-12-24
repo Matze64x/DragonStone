@@ -313,6 +313,8 @@ public:
 	const world::Shrine* get_open_shrine() const { return open_shrine; }
 	std::vector<const world::Shrine*> get_destinations() const;
 	bool is_dragon() const;
+	// whether there is any reason to think about the dragon yet
+	bool knows_dragon() const { return is_dragon() || can_be_dragon || cheats.is_dragon_allowed || knows_dragon_skill(); }
 	const world::MapData& get_map_data() const { return map_data; }
 	bool is_marker_known(const world::Marker& marker) const { return known_markers.contains(marker.name); }
 	bool has_event(const std::string& name) const { return global_events.contains(name); }
@@ -343,6 +345,7 @@ private:
 	std::unordered_map<std::string, std::string> hints;
 	world::ItemData item_data;
 	world::SkillData skill_data;
+	std::vector<world::DragonStats> dragon_stats;
 	world::MapData map_data;
 	world::EffectData effect_data;
 	// the story changes them
@@ -428,6 +431,8 @@ private:
 	std::optional<LevelRequest> level_request;
 	// in the next level, where one is human otherwise
 	bool arrives_as_dragon = false;
+	// of its shield, in mana per second
+	float shield_cost = 0.0f;
 	std::unique_ptr<DialogPlayer> dialog;
 	std::vector<std::unique_ptr<DialogPlayer>> remarks;
 	// speakers of the dialog that are held
@@ -516,9 +521,9 @@ private:
 	void give_item(const std::string& item, const std::string& owner);
 	void use_door(const world::Item& door);
 	// returns false if there is no such creature
-	bool begin_summoning(const std::string& creature, int creature_level, float seconds);
+	bool begin_summoning(const std::string& creature, int creature_level, float seconds, std::size_t max_count = 1);
 	void dismiss(const Summon& summon);
-	bool transform_enemy(sim::CharacterId enemy, float seconds);
+	bool transform_enemy(sim::CharacterId enemy, float seconds, const std::string& form_name);
 	void tick_magic();
 	// whoever strikes or casts is seen again
 	void end_hiding();
@@ -526,6 +531,16 @@ private:
 	// why the player can't become a dragon now; nullopt if it is possible
 	std::optional<std::string> find_dragon_obstacle() const;
 	void change_form();
+	// fits the hero's values to the form and the level
+	void update_dragon();
+	bool knows_dragon_skill() const;
+	void use_dragon_skill(const std::string& name, glm::vec3 aim);
+	void end_dragon_shield();
+	// what is left of the damage of a blow for the hero
+	float absorb_damage(float damage);
+	float get_dragon_damage(float damage) const;
+	// where its fire comes from
+	glm::vec3 find_mouth(glm::vec3 aim) const;
 	// Lets buildings with that create flyers, while a dragon is near.
 	void tick_buildings();
 	// the item is a building or its ruin

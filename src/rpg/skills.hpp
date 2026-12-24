@@ -49,4 +49,9 @@ int get_cost(const Hero& hero, const world::SkillData& data, const std::string& 
 // from 1 right after it was used to 0
 float get_cooldown_part(const Hero& hero, const world::SkillData& data, const std::string& name);
 void tick_cooldowns(Hero& hero, float seconds);
+// Those that only a dragon can use. It has points of its own for them.
+bool is_dragon_skill(const std::string& name);
+int get_dragon_points(const Hero& hero, const world::SkillData& data);
+// What the number keys use now, by the names in lower case; empty for nothing. All that a dragon has learned are always at the same place.
+std::array<std::string, 8> get_slots(const Hero& hero);
 } // namespace rpg

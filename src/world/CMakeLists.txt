@@ -1,8 +1,12 @@
 add_library(world STATIC
+	buildings.cpp
+	buildings.hpp
 	characters.cpp
 	characters.hpp
 	dialogs.cpp
 	dialogs.hpp
+	dragon_stats.cpp
+	dragon_stats.hpp
 	effects.cpp
 	effects.hpp
 	episode.cpp
@@ -11,7 +15,6 @@ add_library(world STATIC
 	factions.hpp
 	item_data.cpp
 	item_data.hpp
-	buildings.cpp
 	items.cpp
 	items.hpp
 	level.cpp

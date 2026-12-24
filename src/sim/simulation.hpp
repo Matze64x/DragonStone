@@ -95,6 +95,8 @@ public:
 	void set_flying(std::size_t player, bool is_flying);
 	// Changes its body. Returns false if there isn't enough room for the larger one.
 	bool set_dragon(std::size_t player, bool is_dragon);
+	// an animation of a dragon for so long, without any other effect
+	void show_gesture(std::size_t player, const std::string& animation, float seconds);
 	// nobody notices it
 	void set_hidden(std::size_t player, bool is_hidden);
 	// Plays an animation for a skill, such as "skill_cast_self". The character may rush forwards until it strikes. Returns false if it can't begin one now.

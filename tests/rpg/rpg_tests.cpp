@@ -308,3 +308,29 @@ TEST_CASE("what always works makes a hero stronger")
 	CHECK(fighter.melee_damage.min == 0);
 	CHECK(fighter.armor.magic == before.armor.magic + 7);
 }
+
+TEST_CASE("a dragon has skills, points and health of its own")
+{
+	world::SkillData data;
+	data.skills["dragon burst"] = {.name = "Dragon Burst", .levels = {{.cost = 20, .cooldown = 5.0f, .required_level = 1}, {.cost = 30, .cooldown = 5.0f, .required_level = 1}}, .place = world::Skill::Place{.column = 0, .row = 11}};
+	rpg::Hero hero;
+	hero.level = 2;
+	hero.slots[0] = "fireball";
+	hero.health = float(rpg::get_max_health(hero)) / 2.0f;
+	CHECK(rpg::get_dragon_points(hero, data) == 2);
+	CHECK(rpg::learn(hero, data, "Dragon Burst"));
+	CHECK(rpg::learn(hero, data, "Dragon Burst"));
+	CHECK(rpg::get_dragon_points(hero, data) == 0);
+	CHECK(hero.skill_points == 0);
+	CHECK(rpg::get_slots(hero) == hero.slots);
+	const float health = hero.health;
+	const int max_health = rpg::get_max_health(hero);
+	rpg::set_dragon(hero, world::DragonStats{.level = 2, .vitality = 50, .spirit = 50});
+	CHECK(rpg::get_max_health(hero) > max_health);
+	CHECK(std::abs(hero.health - float(rpg::get_max_health(hero)) / 2.0f) < 0.01f);
+	CHECK_FALSE(std::ranges::contains(rpg::get_slots(hero), std::string("fireball")));
+	CHECK(std::ranges::contains(rpg::get_slots(hero), std::string("dragon burst")));
+	rpg::set_dragon(hero, std::nullopt);
+	CHECK(std::abs(hero.health - health) < 0.01f);
+	CHECK(rpg::get_slots(hero)[0] == "fireball");
+}

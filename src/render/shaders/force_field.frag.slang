@@ -5,8 +5,6 @@ import scene_common;
 [[vk::push_constant]]
 ConstantBuffer<model.PushConstants, ScalarDataLayout> pc;
 
-static const float3 glow_color = float3(1.0, 0.09, 0.04);
-
 // thin lines that wander over it, from 0 to 1
 float get_veins(float3 position, float seconds)
 {
@@ -27,6 +25,7 @@ float get_veins(float3 position, float seconds)
 [shader("fragment")]
 float4 main(model.Varyings input) : SV_Target0
 {
+	const model.Material material = vkte.get_ro_buffer<model.Material>(pc.materials)[pc.material];
 	const scene.Scene environment = vkte.get_ro_buffer<scene.Scene>(pc.scene)[0];
 	const float3 path = environment.camera_position - input.world_position;
 	const float distance = length(path);
@@ -37,5 +36,5 @@ float4 main(model.Varyings input) : SV_Target0
 	// whoever comes close should notice it
 	const float warning = 1.0 / (1.0 + distance * distance * 0.0006);
 	const float strength = 0.018 + 0.11 * edge * edge * edge + veins * (0.03 + 0.25 * warning);
-	return float4(glow_color * strength * (0.9 + 0.1 * sin(environment.seconds * 1.3)), 1.0);
+	return float4(material.emission * strength * (0.9 + 0.1 * sin(environment.seconds * 1.3)), 1.0);
 }

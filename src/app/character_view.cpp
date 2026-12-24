@@ -74,6 +74,7 @@ float CharacterView::choose(const Motion& motion)
 	const bool is_moving = motion.speed > 0.1f;
 	if (motion.is_dragon)
 	{
+		if (!motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
 		// steeper than that, it dives or rises
 		constexpr float steepness = 0.35f;
 		constexpr float hovering_speed = 2.0f;

@@ -23,14 +23,15 @@ glm::vec3 to_direction(float yaw)
 }
 } // namespace
 
-bool Game::begin_summoning(const std::string& creature, int creature_level, float seconds)
+bool Game::begin_summoning(const std::string& creature, int creature_level, float seconds, std::size_t max_count)
 {
-	const auto prototype = character_prototypes.find(std::format("{}{}_lvl_{}", summoned_start, creature, creature_level));
+	auto prototype = character_prototypes.end();
+	// not all levels exist
+	for (int i = creature_level; i > 0 && prototype == character_prototypes.end(); i--) prototype = character_prototypes.find(std::format("{}{}_lvl_{}", summoned_start, creature, i));
 	if (prototype == character_prototypes.end()) return false;
 	sim::Characters& characters = *simulation->get_characters();
-	std::size_t max_count = 1;
 	float more_power = 0.0f;
-	if (const world::Skill::Level* const mastery = rpg::find_skill_level(heroes.front(), skill_data, "summon mastery"))
+	if (const world::Skill::Level* const mastery = is_dragon() ? nullptr : rpg::find_skill_level(heroes.front(), skill_data, "summon mastery"))
 	{
 		more_power = mastery->get(1) / 100.0f;
 		max_count = std::size_t(std::max(mastery->get(2), 1.0f));
@@ -49,7 +50,7 @@ bool Game::begin_summoning(const std::string& creature, int creature_level, floa
 	character.level_directory = level_name;
 	character.direction = to_direction(player.yaw);
 	// in front, unless there is a wall
-	constexpr float distance = 2.0f;
+	const float distance = is_dragon() ? 8.0f : 2.0f;
 	const glm::vec3 chest = player.position + glm::vec3(0.0f, 0.0f, 1.0f);
 	const float free_distance = collision->cast_sphere(chest, std::min(character.radius, 0.5f), character.direction, distance).value_or(distance);
 	character.position = player.position + character.direction * std::max(free_distance - 0.2f, 0.0f);
@@ -78,9 +79,9 @@ void Game::dismiss(const Summon& summon)
 	created_characters.erase(name);
 }
 
-bool Game::transform_enemy(sim::CharacterId enemy, float seconds)
+bool Game::transform_enemy(sim::CharacterId enemy, float seconds, const std::string& form_name)
 {
-	const auto prototype = character_prototypes.find(small_form);
+	const auto prototype = character_prototypes.find(form_name);
 	if (prototype == character_prototypes.end()) return false;
 	sim::Characters& characters = *simulation->get_characters();
 	const std::size_t index = std::size_t(enemy - sim::first_character_id);
@@ -175,7 +176,7 @@ bool Game::cast_at_enemy(const std::string& name, const world::Skill::Level& lea
 			show_notice("You can't change more enemies at the same time.");
 			return false;
 		}
-		return transform_enemy(enemy, learned.get(1));
+		return transform_enemy(enemy, learned.get(1), small_form);
 	}
 	return true;
 }

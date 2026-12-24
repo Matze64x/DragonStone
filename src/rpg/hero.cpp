@@ -5,6 +5,7 @@
 #include <cmath>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace rpg
 {
@@ -67,6 +68,15 @@ std::optional<std::size_t> find_item(const Hero& hero, const world::ItemData& da
 }
 } // namespace
 
+void set_dragon(Hero& hero, std::optional<world::DragonStats> stats)
+{
+	const float health_part = hero.health / float(get_max_health(hero));
+	const float mana_part = hero.mana / float(get_max_mana(hero));
+	hero.dragon = std::move(stats);
+	hero.health = float(get_max_health(hero)) * health_part;
+	hero.mana = float(get_max_mana(hero)) * mana_part;
+}
+
 Stats get_stats(const Hero& hero)
 {
 	Stats stats = hero.stats;
@@ -128,12 +138,12 @@ std::optional<std::size_t> find_mana_item(const Hero& hero, const world::ItemDat
 
 int get_max_health(const Hero& hero)
 {
-	return base_health + health_per_level * hero.level + health_per_vitality * hero.stats.vitality;
+	return base_health + health_per_level * hero.level + health_per_vitality * (hero.dragon ? hero.dragon->vitality : hero.stats.vitality);
 }
 
 int get_max_mana(const Hero& hero)
 {
-	return base_mana + mana_per_level * hero.level + mana_per_spirit * hero.stats.spirit;
+	return base_mana + mana_per_level * hero.level + mana_per_spirit * (hero.dragon ? hero.dragon->spirit : hero.stats.spirit);
 }
 
 Range get_damage(const Hero& hero, const world::ItemData& data)

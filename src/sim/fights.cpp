@@ -842,10 +842,10 @@ void Characters::shoot(CharacterId attacker, glm::vec3 direction, const Impact& 
 	if (const std::optional<glm::vec3> position = find_position(attacker)) launch({.position = *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part), .owner = attacker, .impact = impact, .explosion_radius = explosion_radius, .target = target}, direction);
 }
 
-void Characters::shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius)
+void Characters::shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius, CharacterId target)
 {
 	const std::size_t count = projectiles.size();
-	launch({.position = start, .owner = attacker, .impact = impact, .explosion_radius = explosion_radius}, direction);
+	launch({.position = start, .owner = attacker, .impact = impact, .explosion_radius = explosion_radius, .target = target}, direction);
 	if (projectiles.size() > count) projectiles.back().velocity = glm::normalize(projectiles.back().velocity) * speed;
 }
 

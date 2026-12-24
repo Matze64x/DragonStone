@@ -97,6 +97,8 @@ private:
 	VideoPlayer video;
 	// of the skill that the mouse points at, by its name; it begins again and again
 	VideoPlayer skill_video;
+	// in the window for skills
+	bool shows_dragon_skills = false;
 	std::string hovered_skill;
 	std::string shown_skill;
 	bool has_skill_video = false;

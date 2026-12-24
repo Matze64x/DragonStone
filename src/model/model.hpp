@@ -114,7 +114,7 @@ struct Material
 	// if there is one, it replaces the textures
 	std::shared_ptr<const Ground> ground;
 	bool is_water = false;
-	// a red glow in the air, instead of the textures
+	// a glow in the air instead of the textures, whose color is the emission
 	bool is_force_field = false;
 	std::optional<Texture> color;
 	// its first two numbers are in alpha and green

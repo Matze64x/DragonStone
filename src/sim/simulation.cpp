@@ -86,6 +86,8 @@ struct Simulation::Player
 	std::optional<AnimationFacts> attack;
 	std::size_t next_hit = 0;
 	bool is_cast = false;
+	// of a dragon
+	uint64_t gesture_end_tick = 0;
 };
 
 Simulation::Simulation(Collision& collision) : collision(collision), memory(std::make_unique<Memory>()) {}
@@ -241,6 +243,15 @@ bool Simulation::set_dragon(std::size_t index, bool is_dragon)
 	return true;
 }
 
+void Simulation::show_gesture(std::size_t index, const std::string& animation, float seconds)
+{
+	Player& player = *players.at(index);
+	if (!player.state.is_dragon || player.state.is_dead) return;
+	player.state.animation = animation;
+	player.state.animation_tick = tick_count;
+	player.gesture_end_tick = tick_count + uint64_t(seconds * float(ticks_per_second));
+}
+
 void Simulation::soar(Player& player)
 {
 	constexpr float speed = 20.0f;
@@ -280,6 +291,7 @@ void Simulation::soar(Player& player)
 	state.is_on_ground = false;
 	state.air_seconds = 0.0f;
 	if (state.is_dead) return;
+	if (tick_count >= player.gesture_end_tick) state.animation.clear();
 	if (glm::length(input.direction) > 0.1f || input.attacks) state.yaw = turn_towards(state.yaw, std::atan2(view.x, view.y), yaw_speed * seconds_per_tick);
 	if (state.position.z < collision.get_lowest_height() - rescue_depth)
 	{

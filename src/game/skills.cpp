@@ -52,8 +52,9 @@ const char* get_animation(std::string_view name)
 bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 {
 	rpg::Hero& hero = heroes.front();
-	if (slot >= hero.slots.size() || hero.slots[slot].empty() || is_dead(0) || is_dragon()) return true;
-	const std::string name = hero.slots[slot];
+	const std::array<std::string, 8> slots = rpg::get_slots(hero);
+	if (slot >= slots.size() || slots[slot].empty() || is_dead(0)) return true;
+	const std::string name = slots[slot];
 	const auto tell = [&](const char* text)
 	{
 		show_notice(text);
@@ -67,6 +68,11 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 		case rpg::UseResult::NotReady: return true;
 	}
 	if (!rpg::is_supported(name)) return tell("This skill doesn't work yet.");
+	if (rpg::is_dragon_skill(name))
+	{
+		use_dragon_skill(name, aim);
+		return true;
+	}
 	const bool has_bow = get_weapon_name(0) == "bow";
 	if (needs_bow(name) && !has_bow) return tell("This needs a bow.");
 	if (needs_blade(name) && has_bow) return tell("This doesn't work with a bow.");

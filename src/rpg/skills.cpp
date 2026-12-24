@@ -12,7 +12,11 @@ namespace rpg
 namespace
 {
 constexpr const char* cheap_skills = "fatigue consumption";
-constexpr std::array<std::string_view, 52> supported_skills{"summon demon", "summon ghost", "summon undead", "summon mastery", "polymorph", "charm", "blind", "hide in shadows", "jump attack", "ranger stealth", "lockpick", "magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
+constexpr std::array<std::string_view, 59> supported_skills{"dragon fireball", "dragon super fireball", "dragon polymorph", "dragon burst", "dragon summon friend", "dragon shield", "dragon spirit", "summon demon", "summon ghost", "summon undead", "summon mastery", "polymorph", "charm", "blind", "hide in shadows", "jump attack", "ranger stealth", "lockpick", "magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
+
+constexpr std::string_view dragon_start = "dragon ";
+// in the order of the keys; the fire breath is what a dragon attacks with
+constexpr std::array<const char*, 6> dragon_slots{"dragon super fireball", "dragon burst", "dragon shield", "dragon spirit", "dragon polymorph", "dragon summon friend"};
 
 // others always work
 bool is_active(const world::Skill::Level& level)
@@ -61,13 +65,13 @@ LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std:
 	if (!skill || !skill->place || level >= std::min(int(skill->levels.size()), max_learned_level)) return LearnResult::NoMoreLevels;
 	if (!is_supported(name)) return LearnResult::NotThereYet;
 	if (hero.level < skill->levels[std::size_t(level)].required_level) return LearnResult::LevelTooLow;
-	return hero.skill_points > 0 ? LearnResult::Possible : LearnResult::NoPoints;
+	return (is_dragon_skill(name) ? get_dragon_points(hero, data) : hero.skill_points) > 0 ? LearnResult::Possible : LearnResult::NoPoints;
 }
 
 bool learn(Hero& hero, const world::SkillData& data, const std::string& name)
 {
 	if (can_learn(hero, data, name) != LearnResult::Possible) return false;
-	hero.skill_points--;
+	if (!is_dragon_skill(name)) hero.skill_points--;
 	set_skill_level(hero, data, name, get_skill_level(hero, name) + 1);
 	return true;
 }
@@ -81,7 +85,7 @@ void set_skill_level(Hero& hero, const world::SkillData& data, const std::string
 	if (level > 0)
 	{
 		hero.skills[key] = level;
-		if (is_active(skill->levels.front())) put_into_slot(hero, key);
+		if (is_active(skill->levels.front()) && !is_dragon_skill(key)) put_into_slot(hero, key);
 		return;
 	}
 	hero.skills.erase(key);
@@ -125,5 +129,33 @@ void tick_cooldowns(Hero& hero, float seconds)
 {
 	for (auto& [name, left] : hero.cooldowns) left -= seconds;
 	std::erase_if(hero.cooldowns, [](const auto& entry) { return entry.second <= 0.0f; });
+}
+
+bool is_dragon_skill(const std::string& name)
+{
+	return formats::to_lower(name).starts_with(dragon_start);
+}
+
+int get_dragon_points(const Hero& hero, const world::SkillData& data)
+{
+	// one for each level of the hero
+	int points = hero.level;
+	for (const auto& [name, level] : hero.skills)
+	{
+		const world::Skill* const skill = is_dragon_skill(name) ? data.find(name) : nullptr;
+		if (skill) points -= std::max(level - skill->first_level, 0);
+	}
+	return std::max(points, 0);
+}
+
+std::array<std::string, 8> get_slots(const Hero& hero)
+{
+	if (!hero.dragon) return hero.slots;
+	std::array<std::string, 8> slots;
+	for (std::size_t i = 0; i < dragon_slots.size(); i++)
+	{
+		if (get_skill_level(hero, dragon_slots[i]) > 0) slots[i] = dragon_slots[i];
+	}
+	return slots;
 }
 } // namespace rpg

@@ -326,7 +326,9 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->is_cutscene();
 	for (const auto& [key, wanted] : {std::pair(KeyAction::Inventory, Window::Inventory), std::pair(KeyAction::Skills, Window::Skills), std::pair(KeyAction::Map, Window::Map), std::pair(KeyAction::Quests, Window::Quests)})
 	{
-		if (keys.was_pressed(key) && is_free) open_window(window == wanted ? Window::None : wanted);
+		if (!keys.was_pressed(key) || !is_free) continue;
+		if (wanted == Window::Skills) shows_dragon_skills = game->is_dragon();
+		open_window(window == wanted ? Window::None : wanted);
 	}
 	if (!is_free) window = Window::None;
 	if (window != Window::Inventory) book.reset();

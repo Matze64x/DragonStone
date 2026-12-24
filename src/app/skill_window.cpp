@@ -73,12 +73,12 @@ void GameView::draw_skill_description(const world::Skill& skill, ImVec2 start, f
 	switch (result)
 	{
 		case rpg::LearnResult::Possible: write(ui.text, 27.0f, title_color, "Click to learn it for a point."); break;
-		case rpg::LearnResult::NoPoints: write(ui.text, 27.0f, dark_color, "You have no points for skills."); break;
+		case rpg::LearnResult::NoPoints: write(ui.text, 27.0f, dark_color, rpg::is_dragon_skill(skill.name) ? "You get a point for the dragon with every level." : "You have no points for skills."); break;
 		case rpg::LearnResult::LevelTooLow: write(ui.text, 27.0f, bad_color, std::format("You have to be of level {}.", skill.levels[std::size_t(level)].required_level)); break;
 		case rpg::LearnResult::NoMoreLevels: write(ui.text, 27.0f, dark_color, "You can't get any better without a trainer."); break;
 		case rpg::LearnResult::NotThereYet: write(ui.text, 27.0f, bad_color, "This skill isn't possible in this version yet."); break;
 	}
-	if (level > 0 && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, std::format("Press {} to {} to use it with that key.", context.keys.get_name(KeyAction::Skill1), context.keys.get_name(KeyAction::Skill8)));
+	if (level > 0 && !rpg::is_dragon_skill(skill.name) && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, std::format("Press {} to {} to use it with that key.", context.keys.get_name(KeyAction::Skill1), context.keys.get_name(KeyAction::Skill8)));
 	write(ui.text, 24.0f, dark_color, skill.flavor);
 }
 
@@ -116,16 +116,29 @@ void GameView::draw_skills()
 	GameUi::draw(list, ui.corners, ImVec2(screen.x - ui.corners.width * screen.y / stage_height, 0.0f), screen.y / stage_height);
 	GameUi::draw(list, ui.crest, ImVec2((screen.x - ui.crest.width * screen.y / stage_height) / 2.0f, 0.0f), screen.y / stage_height);
 	const rpg::Hero& hero = game->get_hero(own_player);
-	draw_centered(list, *ui.title, 44.0f * scale, place(stage_width / 2.0f, 96.0f), title_color, std::format("Skills - {} {} left", hero.skill_points, hero.skill_points == 1 ? "point" : "points"));
+	const int points = shows_dragon_skills ? rpg::get_dragon_points(hero, game->get_skill_data()) : hero.skill_points;
+	draw_centered(list, *ui.title, 44.0f * scale, place(stage_width / 2.0f, 96.0f), title_color, std::format("{} - {} {} left", shows_dragon_skills ? "Dragon skills" : "Skills", points, points == 1 ? "point" : "points"));
 
 	const world::Skill* hovered = nullptr;
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
-	for (int column = 0; column < column_count; column++) draw_centered(list, *ui.text, 23.0f * scale, place(first.x + distance.x * float(column), first.y - 66.0f), dark_color, schools[std::size_t(column)]);
+	if (game->knows_dragon())
+	{
+		const ImVec2 middle = place(1290.0f, 96.0f);
+		const std::string text = shows_dragon_skills ? "Skills of the human" : "Skills of the dragon";
+		const ImVec2 extent = ui.title->CalcTextSizeA(32.0f * scale, 10000.0f, 0.0f, text.c_str());
+		const bool is_over = std::abs(mouse.x - middle.x) < extent.x * 0.55f && std::abs(mouse.y - middle.y) < extent.y * 0.7f;
+		draw_centered(list, *ui.title, 32.0f * scale, middle, is_over ? bright_color : title_color, text);
+		if (is_over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) shows_dragon_skills = !shows_dragon_skills;
+	}
+	else shows_dragon_skills = false;
+	for (int column = 0; column < column_count && !shows_dragon_skills; column++) draw_centered(list, *ui.text, 23.0f * scale, place(first.x + distance.x * float(column), first.y - 66.0f), dark_color, schools[std::size_t(column)]);
 	for (const auto& [key, skill] : game->get_skill_data().skills)
 	{
-		// those of the dragon come with it
-		if (!skill.place || skill.place->row >= column_count || skill.place->column >= row_count) continue;
-		const ImVec2 middle = place(first.x + distance.x * float(skill.place->row), first.y + distance.y * float(skill.place->column));
+		if (!skill.place || skill.place->column >= row_count || rpg::is_dragon_skill(key) != shows_dragon_skills) continue;
+		// those of the dragon come after the others
+		constexpr int dragon_row = 10;
+		if (!shows_dragon_skills && skill.place->row >= column_count) continue;
+		const ImVec2 middle = shows_dragon_skills ? place(400.0f + 200.0f * float(skill.place->column), 330.0f + 200.0f * float(skill.place->row - dragon_row)) : place(first.x + distance.x * float(skill.place->row), first.y + distance.y * float(skill.place->column));
 		const int level = rpg::get_skill_level(hero, key);
 		const bool can_learn = rpg::can_learn(hero, game->get_skill_data(), key) == rpg::LearnResult::Possible;
 		const float radius = icon_radius * scale;
@@ -173,6 +186,7 @@ void GameView::draw_skill_bar()
 	constexpr float slot_y = 42.0f;
 	constexpr float slot_radius = 32.0f;
 	const rpg::Hero& hero = game->get_hero(own_player);
+	const std::array<std::string, 8> slots = rpg::get_slots(hero);
 	const GameUi& ui = context.ui;
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
@@ -183,7 +197,7 @@ void GameView::draw_skill_bar()
 	{
 		const ImVec2 middle(start.x + (slot_x[i] + slot_radius) * scale, start.y + (slot_y + slot_radius) * scale);
 		const float radius = 28.0f * scale;
-		if (const std::string& name = hero.slots[i]; !name.empty())
+		if (const std::string& name = slots[i]; !name.empty())
 		{
 			const bool has_mana = hero.mana >= float(rpg::get_cost(hero, game->get_skill_data(), name));
 			draw_skill_icon(list, name, middle, radius, has_mana);

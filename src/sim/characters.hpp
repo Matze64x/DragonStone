@@ -279,7 +279,7 @@ public:
 	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	void shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f, CharacterId target = no_character);
 	// from any place, as fast as that in meters per second
-	void shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius);
+	void shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius, CharacterId target = no_character);
 	const rpg::Fighter* find_fighter(CharacterId id) const;
 	void kill(std::size_t character, CharacterId attacker);
 	CharacterMemory remember(std::size_t character) const;

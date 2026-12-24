@@ -347,6 +347,7 @@ private:
 				for (model::Mesh& mesh : level.models[*model].meshes)
 				{
 					mesh.material.is_force_field = is_against_dragons;
+					if (is_against_dragons) mesh.material.emission = {1.0f, 0.09f, 0.04f};
 					mesh.material.is_two_sided = true;
 				}
 			}

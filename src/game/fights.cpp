@@ -80,7 +80,8 @@ void Game::tick_heroes()
 	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);
 	const float max_mana = float(rpg::get_max_mana(hero));
-	hero.mana = std::min(hero.mana + max_mana * healing * sim::seconds_per_tick, max_mana);
+	const float mana_regeneration = max_mana * healing + (hero.dragon ? hero.dragon->mana_regeneration : 0.0f);
+	hero.mana = std::min(hero.mana + mana_regeneration * sim::seconds_per_tick, max_mana);
 	simulation->get_characters()->set_player_fighter(0, fighter);
 	if (armed_version == outfit_version) return;
 	armed_version = outfit_version;
@@ -140,7 +141,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		rpg::Hero& hero = heroes.front();
 		simulation->alert_player(0);
 		last_hit_tick = tick_count;
-		if (!cheats.is_invulnerable) hero.health = std::max(hero.health - report.blow.damage, 0.0f);
+		if (!cheats.is_invulnerable) hero.health = std::max(hero.health - absorb_damage(report.blow.damage), 0.0f);
 		if (is_dead(0))
 		{
 			simulation->kill_player(0);
@@ -152,7 +153,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		const world::Skill::Level* const level = rpg::find_skill_level(heroes.front(), skill_data, name);
 		return level && (chance == 0 || random.next_float() * 100.0f < level->get(chance)) ? level : nullptr;
 	};
-	if (is_player(report.attacker) && report.blow.damage > 0.0f && !is_player(report.victim) && get_weapon_name(0) != "bow")
+	if (is_player(report.attacker) && report.blow.damage > 0.0f && !is_player(report.victim) && get_weapon_name(0) != "bow" && !is_dragon())
 	{
 		rpg::Hero& hero = heroes.front();
 		if (const world::Skill::Level* const leech = roll("life leech", 2)) hero.health = std::min(hero.health + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_health(hero)));

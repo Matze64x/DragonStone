@@ -1,13 +1,58 @@
 #include "app/effect_scene.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
+#include <numbers>
+#include <string_view>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
+#include "formats/text.hpp"
+
 namespace app
 {
+namespace
+{
+// The pictures of the original's shield aren't among its files, so this one is a bubble like the barriers.
+model::Model make_shield()
+{
+	constexpr std::string_view name = "shield";
+	constexpr float radius = 6.0f;
+	constexpr float middle_height = 2.2f;
+	constexpr uint32_t row_count = 24;
+	constexpr uint32_t column_count = 48;
+	model::Mesh mesh{.name = std::string(name)};
+	for (uint32_t row = 0; row <= row_count; row++)
+	{
+		for (uint32_t column = 0; column <= column_count; column++)
+		{
+			const float height = std::numbers::pi_v<float> * float(row) / float(row_count);
+			const float turn = 2.0f * std::numbers::pi_v<float> * float(column) / float(column_count);
+			const glm::vec3 normal(std::sin(height) * std::cos(turn), std::sin(height) * std::sin(turn), std::cos(height));
+			mesh.vertices.push_back({.position = normal * radius + glm::vec3(0.0f, 0.0f, middle_height), .normal = normal});
+		}
+	}
+	for (uint32_t row = 0; row < row_count; row++)
+	{
+		for (uint32_t column = 0; column < column_count; column++)
+		{
+			const uint32_t first = row * (column_count + 1) + column;
+			const uint32_t below = first + column_count + 1;
+			for (const uint32_t index : {first, below, first + 1, first + 1, below, below + 1}) mesh.indices.push_back(index);
+		}
+	}
+	mesh.material.is_force_field = true;
+	mesh.material.is_two_sided = true;
+	mesh.material.emission = {0.25f, 0.6f, 1.0f};
+	model::Model shield;
+	shield.nodes.push_back({.name = std::string(name)});
+	shield.meshes.push_back(std::move(mesh));
+	return shield;
+}
+} // namespace
+
 void EffectScene::clear()
 {
 	stop_all();
@@ -29,7 +74,8 @@ const EffectScene::Kind* EffectScene::find_kind(const std::string& name)
 	try
 	{
 		auto kind = std::make_unique<Kind>();
-		kind->source = model::load_model_alone(files, catalog, known->model_file, textures);
+		if (formats::normalize_path(known->model_file).contains("/dragonshield/")) kind->source.model = make_shield();
+		else kind->source = model::load_model_alone(files, catalog, known->model_file, textures);
 		kind->renderer_model = renderer.add_model(kind->source.model);
 		kind->looks = find_particle_looks(renderer, kind->source.model);
 		if (!kind->source.animations.empty()) kind->nodes = kind->source.animations.front().find_nodes(kind->source.model);

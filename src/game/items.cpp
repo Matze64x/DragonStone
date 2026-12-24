@@ -239,7 +239,7 @@ void Game::run_command(const PlayerInput::Command& command)
 		case Kind::SetSlot:
 		{
 			const std::string name = formats::to_lower(command.slot);
-			if (command.number >= hero.slots.size() || (!name.empty() && rpg::get_skill_level(hero, name) == 0)) return;
+			if (command.number >= hero.slots.size() || rpg::is_dragon_skill(name) || (!name.empty() && rpg::get_skill_level(hero, name) == 0)) return;
 			// it changes places with the one that was there
 			std::ranges::replace(hero.slots, name, name.empty() ? std::string() : hero.slots[command.number]);
 			hero.slots[command.number] = name;

@@ -24,11 +24,11 @@ float4 main(model.Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 	float3 light = environment.get_light(surface);
 	light += material.emission * color.rgb;
 	if (material.glow.valid()) light += vkte.get_texture(material.glow).Sample(input.uv).rgb;
-	if (input.highlight > 0.0)
+	if (input.second_uv.z > 0.0)
 	{
 		// mostly at the edges, and a bit everywhere, slowly coming and going
 		const float edge = 1.0 - saturate(dot(normal, normalize(environment.camera_position - input.world_position)));
-		light += float3(1.0, 0.72, 0.3) * input.highlight * (0.08 + 0.7 * edge * edge) * (0.8 + 0.2 * sin(environment.seconds * 5.0));
+		light += float3(1.0, 0.72, 0.3) * input.second_uv.z * (0.08 + 0.7 * edge * edge) * (0.8 + 0.2 * sin(environment.seconds * 5.0));
 	}
 	return float4(environment.add_fog(light, input.world_position), color.a * material.opacity);
 }

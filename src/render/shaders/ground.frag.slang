@@ -24,7 +24,7 @@ float4 main(model.Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 		// the lowest one is everywhere
 		const float strength = i == 0 ? 1.0 : masks[layer.mask_channel];
 		// textures have to be read everywhere, for the size of their pixels
-		const float2 uv = input.second_uv * layer.tiling;
+		const float2 uv = input.second_uv.xy * layer.tiling;
 		color = lerp(color, vkte.get_texture(layer.color).Sample(uv).rgb, strength);
 		slope = lerp(slope, layer.normal.valid() ? model.read_normal(layer.normal, uv).xy : float2(0.0), strength);
 	}

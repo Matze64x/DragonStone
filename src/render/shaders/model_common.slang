@@ -79,8 +79,8 @@ namespace model
 		public float3 normal : NORMAL0;
 		public float4 tangent : TANGENT0;
 		public float4 color : COLOR0;
-		public float2 second_uv : TEXCOORD2;
-		public nointerpolation float highlight : TEXCOORD3;
+		// The third number is how much the edges glow. As a value of its own, those that don't use it would lack an input.
+		public float3 second_uv : TEXCOORD2;
 	};
 
 	public struct GroundLayer
@@ -158,10 +158,9 @@ namespace model
 		output.position = float4(0.0);
 		output.world_position = instance.transform.apply(position);
 		output.uv = vertex.uv;
-		output.second_uv = vertex.second_uv;
+		output.second_uv = float3(vertex.second_uv, instance.highlight);
 		output.normal = instance.transform.rotate(normal);
 		output.tangent = float4(instance.transform.rotate(tangent), vertex.tangent.w);
-		output.highlight = instance.highlight;
 		output.color = float4((uint4(vertex.color) >> uint4(0, 8, 16, 24)) & 0xff) / 255.0;
 		return output;
 	}

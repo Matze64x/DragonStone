@@ -120,7 +120,6 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 	if (start.direction) first_pitch = glm::radians((*start.direction)[1]);
 	begin_game();
 	if (!start.save.empty()) load_game(start.save);
-	else if (start.creates_hero) begin_creation();
 }
 
 void GameView::begin_game()
@@ -128,7 +127,7 @@ void GameView::begin_game()
 	// the new hero may wear something else in the same level
 	outfit_version = ~uint64_t(0);
 	sounds.clear();
-	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .shows_videos = true});
+	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .has_interface = true});
 	game->start(first_level);
 }
 
@@ -423,6 +422,9 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		// the time that it took doesn't count
 		seconds = 0.0f;
 	}
+	if (game->get_creation() && !creation) begin_creation();
+	// a game has been loaded instead
+	if (!game->get_creation()) creation.reset();
 	if (shows_menu) menu.update();
 	else if (!creation) read_input(event_handler);
 	play_skill_video(seconds);
@@ -430,7 +432,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	dead_seconds = game->is_dead(own_player) ? dead_seconds + seconds : 0.0f;
 	if (dead_seconds > end_delay && !shows_menu) open_menu(MenuScreen::Page::End);
 	if (!shows_menu && !creation) remaining_seconds += seconds;
-	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video())
+	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video() && !game->get_creation())
 	{
 		last_state = game->get_simulation()->get_player(own_player);
 		characters.remember(*game->get_simulation()->get_characters());

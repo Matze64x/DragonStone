@@ -48,8 +48,6 @@ public:
 		std::optional<game::LevelRequest> place;
 		// goes on with this game instead of a new one; may be empty
 		std::filesystem::path save;
-		// whether the player chooses how the hero looks first
-		bool creates_hero = false;
 		std::filesystem::path video_directory;
 		bool has_sound = true;
 	};
@@ -105,6 +103,7 @@ private:
 		// for men and women: names of meshes; the empty one is the usual one
 		std::array<std::vector<std::string>, 2> heads;
 		std::array<std::vector<std::string>, 2> hairs;
+		// only in Flames of Vengeance; after the last one comes a class of one's own
 		std::vector<world::HeroPreset> presets;
 		bool is_female = false;
 		std::size_t head = 0;

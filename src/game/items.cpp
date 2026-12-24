@@ -43,19 +43,24 @@ void Game::set_hero_look(bool is_female, std::string head, std::string hair)
 	outfit_version++;
 }
 
-void Game::begin_as(const world::HeroPreset& preset)
+void Game::begin_experienced()
 {
-	// the points of the presets are those of this level
-	constexpr int first_level = 35;
 	constexpr int first_gold = 5000;
 	rpg::Hero& hero = heroes.front();
-	set_hero_level(first_level);
+	if (hero.level < experienced_level) set_hero_level(experienced_level);
+	hero.gold = std::max(hero.gold, first_gold);
+	equip_hero();
+}
+
+void Game::begin_as(const world::HeroPreset& preset)
+{
+	begin_experienced();
+	rpg::Hero& hero = heroes.front();
+	// they have all points spent
 	hero.stats = {.vitality = preset.vitality, .strength = preset.strength, .dexterity = preset.dexterity, .intelligence = preset.intelligence, .spirit = preset.spirit};
 	hero.stat_points = 0;
 	hero.skill_points = 0;
-	hero.gold = first_gold;
-	for (const auto& [name, skill_level] : preset.skills) rpg::set_skill_level(hero, skill_data, name, skill_level);
-	equip_hero();
+	for (const auto& [name, level_of_skill] : preset.skills) rpg::set_skill_level(hero, skill_data, name, level_of_skill);
 	const char* const weapon = preset.name == "ranger" ? "WeaponBow" : preset.name == "warrior" ? "WeaponSword2H" : "";
 	const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 	const auto found = std::ranges::find_if(bag, [&](const rpg::ItemStack& stack) { const world::ItemPrototype* const item = item_data.find(stack.prototype); return item && item->sub_type == weapon; });

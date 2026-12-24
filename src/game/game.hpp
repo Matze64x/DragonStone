@@ -155,8 +155,8 @@ public:
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_animation_times;
 		// those of a player with this weapon, see sim::PlayerWeapon; may be null
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_player_animation_times;
-		// otherwise, they are over at once
-		bool shows_videos = false;
+		// Whether somebody shows videos and the creation of heroes. Otherwise, they are over at once.
+		bool has_interface = false;
 	};
 
 	// The files have to outlive it. Throws a std::runtime_error if the game has no story, a FormatError if it isn't valid.
@@ -177,6 +177,16 @@ public:
 	// The video that the story wants to show, as a file in the game's directory for them. Nothing else happens until end_video(). Null if there is none.
 	const std::string* get_video() const { return videos.empty() ? nullptr : &videos.front(); }
 	void end_video();
+	// What the players should choose about their hero. Nothing should happen until end_creation().
+	enum class Creation
+	{
+		// everything, for a new game
+		New,
+		// only how the hero looks
+		Look
+	};
+	std::optional<Creation> get_creation() const { return creation; }
+	void end_creation();
 
 	// not while something goes on that isn't saved, such as a fight or a dialog
 	bool can_save() const;
@@ -197,6 +207,8 @@ public:
 	void set_hero_look(bool is_female, std::string head, std::string hair);
 	// lets the hero begin with everything that belongs to the preset
 	void begin_as(const world::HeroPreset& preset);
+	// what everybody has in Flames of Vengeance, whose points the player spends
+	void begin_experienced();
 	void set_hero_level(int new_level);
 	void add_to_hero(int stat_points, int skill_points, int gold);
 	void heal_hero();
@@ -436,6 +448,7 @@ private:
 	std::optional<LevelRequest> level_request;
 	// in the next level, where one is human otherwise
 	bool arrives_as_dragon = false;
+	std::optional<Creation> creation;
 	// of its shield, in mana per second
 	float shield_cost = 0.0f;
 	// it spits fire
@@ -654,6 +667,10 @@ private:
 	void call_set_subtitle(Values parameters);
 	void call_play_video(Values parameters);
 	void call_open_illusionist(Values parameters);
+	void call_create_hero(Values parameters);
+	void call_add_first_experience(Values parameters);
+	void call_add_first_skill_points(Values parameters);
+	void request_creation(Creation kind);
 	void call_camera_shot(Values parameters);
 	void call_camera_shot_stop(Values parameters);
 	void call_platform_move(Values parameters);

@@ -64,7 +64,9 @@ Game::~Game() = default;
 void Game::start(std::optional<LevelRequest> first_level)
 {
 	constexpr std::string_view first_level_name = "World/004_Tutorial/Main";
-	constexpr std::string_view first_expansion_level_name = "World/Exp_AlerothCity/Main";
+	// the story lets the players create their hero there
+	constexpr std::string_view first_expansion_level_name = "World/Exp_AstralPlane/Main";
+	constexpr std::string_view first_expansion_point = "exp_astralplane_player_point";
 	begin_hero();
 	story_machine->start();
 	raise("EngineStoryStarts", {std::string(engine_object)});
@@ -76,7 +78,7 @@ void Game::start(std::optional<LevelRequest> first_level)
 	const std::string wanted = formats::to_lower(setup.episode == world::Episode::EgoDraconis ? first_level_name : first_expansion_level_name);
 	for (const auto& [name, point] : triggers.points)
 	{
-		if (point.is_beginning && formats::to_lower(point.level_directory) == wanted) level_request = LevelRequest{.level_directory = point.level_directory, .position = point.position, .yaw = to_yaw(point.direction)};
+		if ((point.is_beginning || name == first_expansion_point) && formats::to_lower(point.level_directory) == wanted) level_request = LevelRequest{.level_directory = point.level_directory, .position = point.position, .yaw = to_yaw(point.direction)};
 	}
 	if (!level_request) throw std::runtime_error("The game has no place to begin");
 }
@@ -147,7 +149,7 @@ void Game::enter(const world::Level& new_level)
 
 void Game::tick(std::span<const PlayerInput> inputs)
 {
-	if (!simulation || level_request || !videos.empty()) return;
+	if (!simulation || level_request || !videos.empty() || creation) return;
 	tick_count++;
 	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
 	if (input.command) run_command(*input.command);

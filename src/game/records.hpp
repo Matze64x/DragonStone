@@ -29,6 +29,9 @@ struct LevelRequest
 	float yaw = 0.0f;
 };
 
+// of heroes at the beginning of Flames of Vengeance
+constexpr int experienced_level = 35;
+
 // what the story changed about a character, wherever it is
 struct CharacterRecord
 {

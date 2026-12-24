@@ -125,6 +125,9 @@ void Game::add_story_calls()
 		{"SetSubtitle", &Game::call_set_subtitle},
 		{"EnginePlayVideo", &Game::call_play_video},
 		{"EngineOpenInterfaceIllusionist", &Game::call_open_illusionist},
+		{"EngineOpenInterfaceCharacterCreation", &Game::call_create_hero},
+		{"CharacterAddInitialExperience", &Game::call_add_first_experience},
+		{"CharacterAddInitialSkillpoints", &Game::call_add_first_skill_points},
 		{"EngineCameraSnapToTrigger", &Game::call_camera_shot},
 		{"EngineCameraSnapToTriggerNoLoading", &Game::call_camera_shot},
 		{"EngineCameraSnapStop", &Game::call_camera_shot_stop},
@@ -846,7 +849,7 @@ void Game::call_stop_sound_point(Values parameters)
 void Game::call_play_video(Values parameters)
 {
 	videos.push_back(get_text(parameters, 1));
-	if (!setup.shows_videos) end_video();
+	if (!setup.has_interface) end_video();
 }
 
 void Game::end_video()
@@ -857,9 +860,40 @@ void Game::end_video()
 	raise("EngineVideoEnds", {std::string(engine_object), name});
 }
 
-void Game::call_open_illusionist(Values)
+void Game::call_open_illusionist(Values parameters)
 {
+	// the first story uses it at its beginning as well
+	request_creation(get_integer(parameters, 1) != 0 ? Creation::New : Creation::Look);
+}
+
+void Game::call_create_hero(Values)
+{
+	request_creation(Creation::New);
+}
+
+void Game::request_creation(Creation kind)
+{
+	creation = kind;
+	if (!setup.has_interface) end_creation();
+}
+
+void Game::end_creation()
+{
+	const std::optional<Creation> kind = std::exchange(creation, std::nullopt);
+	if (!kind) return;
 	raise("EngineInterfaceCustomizationClosed", {std::string(engine_object)});
+	if (*kind == Creation::New) raise("EngineInterfaceInitialCustomizationClosed", {std::string(engine_object)});
+}
+
+void Game::call_add_first_experience(Values)
+{
+	// The number is one of the original's own scale; the points of its classes tell which level it is.
+	if (heroes.front().level < experienced_level) set_hero_level(experienced_level);
+}
+
+void Game::call_add_first_skill_points(Values parameters)
+{
+	add_to_hero(0, get_integer(parameters, 1), 0);
 }
 
 void Game::call_camera_shot(Values parameters)

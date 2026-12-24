@@ -51,7 +51,14 @@ void GameView::begin_creation()
 	creation.emplace();
 	creation->heads = {find_meshes(files, male, "Hero_M_Head_"), find_meshes(files, female, "Hero_F_Head_")};
 	creation->hairs = {find_meshes(files, male, "Hero_M_Hair_"), find_meshes(files, female, "Hero_F_Hair_")};
-	if (episode == world::Episode::FlamesOfVengeance) creation->presets = world::load_hero_presets(files);
+	// beginning with how the hero looks now
+	const rpg::Hero& hero = game->get_hero(own_player);
+	creation->is_female = hero.is_female;
+	const std::size_t kind = hero.is_female ? 1 : 0;
+	const auto find = [](const std::vector<std::string>& all, const std::string& name) { const auto found = std::ranges::find(all, name); return found == all.end() ? 0 : std::size_t(found - all.begin()); };
+	creation->head = find(creation->heads[kind], hero.head);
+	creation->hair = find(creation->hairs[kind], hero.hair);
+	if (episode == world::Episode::FlamesOfVengeance && game->get_creation() == game::Game::Creation::New) creation->presets = world::load_hero_presets(files);
 }
 
 void GameView::draw_creation()
@@ -108,13 +115,15 @@ void GameView::draw_creation()
 	draw_choice("Hair", std::format("{} of {}", creation->hair + 1, hairs.size()), creation->hair, hairs.size());
 	if (!creation->presets.empty())
 	{
-		std::string name = creation->presets[creation->preset].name;
+		std::string name = creation->preset < creation->presets.size() ? creation->presets[creation->preset].name : "Your own";
 		if (!name.empty()) name.front() = char(std::toupper(static_cast<unsigned char>(name.front())));
-		draw_choice("Class", name, creation->preset, creation->presets.size());
+		draw_choice("Class", name, creation->preset, creation->presets.size() + 1);
 	}
 	if (has_changed) game->set_hero_look(creation->is_female, heads[creation->head], hairs[creation->hair]);
-	if (!draw_button(middle, y + 20.0f, 150.0f, "Begin", 48.0f)) return;
-	if (!creation->presets.empty()) game->begin_as(creation->presets[creation->preset]);
+	if (!draw_button(middle, y + 20.0f, 150.0f, game->get_creation() == game::Game::Creation::New ? "Begin" : "Done", 48.0f)) return;
+	if (creation->preset < creation->presets.size()) game->begin_as(creation->presets[creation->preset]);
+	else if (!creation->presets.empty()) game->begin_experienced();
 	creation.reset();
+	game->end_creation();
 }
 } // namespace app

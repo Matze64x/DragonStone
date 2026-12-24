@@ -567,6 +567,10 @@ private:
 	ScriptHost::Result begin_flight(const std::function<glm::vec3()>& choose_place, double seconds, bool runs);
 	// what is dead doesn't stay in the air
 	void fall(Character& character) const;
+	// what towers do instead of running a script
+	void tick_building(Character& character);
+	// where somebody looks from, and what others have to see of it; buildings are in their own way
+	glm::vec3 find_eyes(CharacterId id) const;
 	// whether it can do something against this enemy at all
 	bool can_reach(const Character& character, CharacterId enemy) const;
 	void shoot_flight_weapon(const Character& character, glm::vec3 start, glm::vec3 aim, const Impact& impact);

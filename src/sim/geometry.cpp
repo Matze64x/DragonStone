@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include "formats/text.hpp"
+#include "world/buildings.hpp"
 
 namespace sim
 {
@@ -64,7 +65,7 @@ Geometry build_geometry(const world::Level& level)
 	{
 		// the small ones lie around, and nobody should stumble over them
 		const bool is_door = level.items[i].type == "Door";
-		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + level.items[i].id);
+		if (level.item_models[i] && (is_door || level.items[i].type == "Container" || level.items[i].type == world::building_type)) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + level.items[i].id);
 	}
 	const auto add_invisible = [&](const world::Barrier& barrier, bool is_water)
 	{

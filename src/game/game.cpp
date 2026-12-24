@@ -1,4 +1,5 @@
 #include "game/game.hpp"
+#include "world/buildings.hpp"
 #include "world/sounds.hpp"
 
 #include <algorithm>
@@ -188,6 +189,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = "HumanMale_FallInWater", .object = "player"});
 	}
 	tick_magic();
+	tick_buildings();
 	tick_dialogs();
 	tick_timers();
 	tick_areas();
@@ -624,6 +626,7 @@ void Game::interact(std::size_t player)
 
 bool Game::is_item_visible(const world::Item& item) const
 {
+	if (item.type == world::building_type) return is_building_visible(item.id);
 	const auto record = item_records.find(item.id);
 	// how doors open isn't shown yet, so an open one is gone
 	return record == item_records.end() || (record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !record->second.is_open);

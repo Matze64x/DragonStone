@@ -664,13 +664,15 @@ void GameView::draw_fight()
 	{
 		const sim::CharacterState& state = all.get_state(i);
 		const world::Character& source = all.get_source(i);
-		constexpr float max_distance = 35.0f;
+		const float max_distance = game->is_dragon() ? 150.0f : 35.0f;
 		if (state.is_dead || !state.is_on_stage || !state.is_awake || !all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(i)) || (!state.is_fighting && state.health >= state.max_health) || glm::distance(state.position, shown_position) > max_distance) continue;
 		const std::optional<ImVec2> place = project(state.position + glm::vec3(0.0f, 0.0f, source.height + 0.2f));
 		if (!place) continue;
 		const ImVec2 size(unit * 4.0f, unit * 0.3f);
 		draw_bar(ImVec2(place->x - size.x / 2.0f, place->y), size, state.health / state.max_health, health_color);
 		const std::string name = std::format("{}{}{}", source.title, source.title.empty() ? "Level " : ", level ", source.combat.level);
+		// buildings have no level
+		if (source.building) continue;
 		const float font_size = unit * 0.6f;
 		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
 		list->AddText(ImGui::GetFont(), font_size, ImVec2(place->x - extent.x / 2.0f, place->y - extent.y - 3.0f), text_color, name.c_str());

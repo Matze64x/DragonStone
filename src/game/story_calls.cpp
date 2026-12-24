@@ -64,6 +64,8 @@ void Game::add_story_calls()
 		{"CharacterSetScript", &Game::call_character_set_script},
 		{"CharacterSetOnStage", &Game::call_character_set_on_stage},
 		{"CharacterTeleport", &Game::call_character_teleport},
+		{"BuildingSetOnStage", &Game::call_show_building},
+		{"BuildingSetOffStage", &Game::call_hide_building},
 		{"EngineChangeRegionAndMorph", &Game::call_teleport_and_change_form},
 		{"CharacterMoveToTrigger", &Game::call_character_walk_to_trigger},
 		{"CharacterRunToTrigger", &Game::call_character_run_to_trigger},
@@ -281,6 +283,16 @@ void Game::call_character_set_on_stage(Values parameters)
 void Game::call_character_teleport(Values parameters)
 {
 	move_character(get_name(parameters, 0), get_name(parameters, 1));
+}
+
+void Game::call_show_building(Values parameters)
+{
+	set_building_on_stage(get_name(parameters, 0), true);
+}
+
+void Game::call_hide_building(Values parameters)
+{
+	set_building_on_stage(get_name(parameters, 0), false);
 }
 
 void Game::call_teleport_and_change_form(Values parameters)

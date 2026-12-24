@@ -24,6 +24,7 @@ public:
 	sim::Characters::Setup setup;
 	std::unique_ptr<sim::Characters> characters;
 	bool player_can_be_attacked = true;
+	bool player_is_dragon = false;
 
 	explicit TestWorld(const TestLevel& level = {}) : collision(level), navigation(level)
 	{
@@ -58,7 +59,7 @@ public:
 		for (int i = 0; i < int(std::lround(seconds * float(sim::ticks_per_second))); i++)
 		{
 			std::vector<sim::PlayerBody> bodies;
-			for (const glm::vec3& player : players) bodies.push_back({.position = player, .can_be_attacked = player_can_be_attacked});
+			for (const glm::vec3& player : players) bodies.push_back({.position = player, .can_be_attacked = player_can_be_attacked, .is_dragon = player_is_dragon});
 			characters->tick(++tick_count, bodies);
 		}
 	}
@@ -644,4 +645,29 @@ TEST_CASE("what flew falls down when it is dead")
 	world.characters->kill(0, 0);
 	world.run(3.0f);
 	CHECK(world.get(0).position.z < 0.2f);
+}
+
+TEST_CASE("towers fight dragons until they are destroyed")
+{
+	for (const bool is_dragon : {true, false})
+	{
+		// the tower is in its own way
+		TestLevel level;
+		level.add_box({4.0f, 4.0f, 10.0f}, {0.0f, 30.0f, 0.0f});
+		TestWorld world(level);
+		world.player_is_dragon = is_dragon;
+		world.setup.factions.set_attitude("Evil", "Player", world::Factions::hostile);
+		world.setup.characters.push_back({.name = "building/Tower", .faction = "Evil", .position = {0.0f, 30.0f, 0.0f}, .sight = 100.0f, .radius = 2.0f, .height = 10.0f, .flies = true, .flight_weapon = {.count = 1, .interval = 1.0f, .range = 100.0f, .damage = 7.0f, .can_target_ground = false}, .building = world::Building{.health = 30.0f}, .is_fixed = true});
+		world.run(3.0f);
+		CHECK((sum_damage(world.characters->take_reports(), 0) >= 7.0f) == is_dragon);
+		for (int i = 0; i < 4; i++)
+		{
+			const glm::vec3 start(0.0f, -10.0f, 4.0f);
+			world.characters->shoot_from(0, start, glm::vec3(0.0f, 30.0f, 6.0f) - start, 60.0f, {.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = 10.0f}, 5.0f);
+			world.run(1.0f);
+		}
+		CHECK(world.get(0).is_dead == is_dragon);
+		CHECK(count_deaths(world.characters->take_reports()) == (is_dragon ? 1 : 0));
+		CHECK(world.get(0).position.y == Approx(30.0f));
+	}
 }

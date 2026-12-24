@@ -12,6 +12,7 @@
 #include "formats/text.hpp"
 #include "model/loader.hpp"
 #include "world/lighting.hpp"
+#include "world/buildings.hpp"
 
 namespace app
 {
@@ -110,10 +111,11 @@ void LevelScene::filter(const std::function<bool(const std::string&)>& is_scener
 		// doors have to be seen from afar, but not every spoon
 		constexpr float item_distance = 60.0f;
 		constexpr float door_distance = 250.0f;
+		constexpr float building_distance = 1500.0f;
 		const std::optional<glm::mat4> transform = level.item_models[i] ? place_item(level.items[i]) : std::nullopt;
 		if (!transform) continue;
 		item_instances[i] = instances.size();
-		add_instance(*level.item_models[i], *transform, level.items[i].type == "Door" ? door_distance : item_distance);
+		add_instance(*level.item_models[i], *transform, level.items[i].type == "Door" ? door_distance : level.items[i].type == world::building_type ? building_distance : item_distance);
 	}
 	lasting_count = instances.size();
 }

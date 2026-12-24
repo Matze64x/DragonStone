@@ -177,7 +177,8 @@ glm::vec2 Simulation::avoid_characters(glm::vec3 position, glm::vec2 velocity) c
 	{
 		const CharacterState& other = characters->get_state(i);
 		const world::Character& source = characters->get_source(i);
-		if (!other.is_awake || other.is_dead) continue;
+		// the shapes of buildings are solid anyway
+		if (!other.is_awake || other.is_dead || source.building) continue;
 		const float height = position.z - other.position.z;
 		if (height > source.height || height < -character_height) continue;
 		const glm::vec2 way = glm::vec2(other.position - position);

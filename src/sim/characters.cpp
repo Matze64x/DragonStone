@@ -53,6 +53,7 @@ std::size_t Characters::add(world::Character source)
 	character.state.yaw = get_yaw(character.source.direction);
 	character.running_speed = character.source.running_speed;
 	character.fighter = rpg::make_fighter(character.source.combat);
+	if (character.source.building) character.fighter.max_health = character.source.building->health;
 	character.state.health = character.state.max_health = character.fighter.max_health;
 	character.faction = get_faction_index(character.source.faction);
 	character.is_summoned = formats::to_lower(character.source.faction) == "playersummoned";
@@ -241,6 +242,11 @@ void Characters::tick(uint64_t new_tick_count, std::span<const PlayerBody> new_p
 		character.state.is_awake = character.state.is_on_stage && !character.state.is_dead && (character.order || character.is_held || should_be_awake(character));
 		if (!character.state.is_awake) continue;
 		current = to_id(i);
+		if (character.source.building)
+		{
+			tick_building(character);
+			continue;
+		}
 		if (character.order)
 		{
 			if (tick_count < character.order->action.end_tick && !act(character, character.order->action)) continue;

@@ -526,6 +526,15 @@ private:
 	// why the player can't become a dragon now; nullopt if it is possible
 	std::optional<std::string> find_dragon_obstacle() const;
 	void change_form();
+	// Lets buildings with that create flyers, while a dragon is near.
+	void tick_buildings();
+	// the item is a building or its ruin
+	bool is_building_visible(const std::string& item_id) const;
+	// after something has changed about them
+	void update_buildings();
+	void destroy_building(const world::Character& building);
+	// the name is that of the story, in lower case
+	void set_building_on_stage(const std::string& name, bool is_on_stage);
 	void tick_dragon(const PlayerInput& input);
 	// returns false if nothing has happened
 	bool cast_at_enemy(const std::string& name, const world::Skill::Level& learned);
@@ -564,6 +573,8 @@ private:
 	void call_character_set_on_stage(Values parameters);
 	void call_character_teleport(Values parameters);
 	void call_teleport_and_change_form(Values parameters);
+	void call_show_building(Values parameters);
+	void call_hide_building(Values parameters);
 	void call_character_walk_to_trigger(Values parameters);
 	void call_character_run_to_trigger(Values parameters);
 	void call_character_move_to_and_talk(Values parameters);

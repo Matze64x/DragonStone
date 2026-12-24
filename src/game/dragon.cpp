@@ -63,7 +63,8 @@ void Game::tick_dragon(const PlayerInput& input)
 	const sim::PlayerState& player = simulation->get_player(0);
 	const glm::vec3 view(std::sin(player.yaw), std::cos(player.yaw), 0.0f);
 	const glm::vec3 aim = glm::length(input.movement.aim) > 0.01f ? glm::normalize(input.movement.aim) : view;
-	const float damage = fire.get(12) + (fire.get(13) - fire.get(12)) * random.next_float();
+	constexpr float deadly_damage = 1.0e6f;
+	const float damage = cheats.kills_at_once ? deadly_damage : fire.get(12) + (fire.get(13) - fire.get(12)) * random.next_float();
 	sim::Impact impact{.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = damage, .flight_look = "FireBall_Travel_Heavy", .end_look = "FireBall_Impact"};
 	if (fire.get(10) > 0.0f && fire.get(11) > 0.0f) impact.condition = sim::Condition{.kind = sim::Condition::Kind::Burning, .seconds = fire.get(11), .value = damage * 0.1f, .chance = fire.get(10), .look = "Burning"};
 	constexpr float usual_speed = 60.0f;

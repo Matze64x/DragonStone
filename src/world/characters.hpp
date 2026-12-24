@@ -2,6 +2,7 @@
 
 #include <array>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -71,6 +72,22 @@ struct FlightWeapon
 	float max_distance = 400.0f;
 };
 
+// what is only true for towers, huts and the like, which count as characters that don't move
+struct Building
+{
+	float health = 1.0f;
+	// the kind of character that comes out of it, in lower case; may be empty
+	std::string spawned;
+	// in seconds
+	float spawn_interval = 3.0f;
+	// how many of them there are at once
+	int max_spawned = 0;
+	// that it cares about, in meters
+	float influence_range = 0.0f;
+	// the name of the effect when it falls apart
+	std::string end_look;
+};
+
 // Somebody in a level: people, animals and monsters.
 struct Character
 {
@@ -128,6 +145,7 @@ struct Character
 	float height = 1.8f;
 	bool flies = false;
 	FlightWeapon flight_weapon;
+	std::optional<Building> building;
 	// it stays where it is, even in the air
 	bool is_fixed = false;
 	// it can't be seen from further away

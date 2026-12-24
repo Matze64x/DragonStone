@@ -140,10 +140,16 @@ int Characters::get_attitude(CharacterId first, CharacterId second) const
 
 bool Characters::are_enemies(CharacterId first, CharacterId second) const
 {
-	const auto is_out_of_reach = [&](CharacterId player, CharacterId other)
+	// a dragon and buildings on the one side, those on the ground on the other
+	const auto is_on_ground = [&](CharacterId id)
 	{
-		const Character* const character = find(other);
-		return player >= 0 && std::size_t(player) < players.size() && players[std::size_t(player)].is_dragon && character && !character->source.flies;
+		const Character* const character = find(id);
+		return character ? !character->source.flies : !is_dragon(id);
+	};
+	const auto is_out_of_reach = [&](CharacterId high, CharacterId other)
+	{
+		const Character* const character = find(high);
+		return (is_dragon(high) || (character && character->source.building)) && is_on_ground(other);
 	};
 	if (is_out_of_reach(first, second) || is_out_of_reach(second, first)) return false;
 	// whoever serves the players has the same enemies
@@ -219,15 +225,37 @@ float Characters::find_yaw(CharacterId id) const
 	return character ? character->state.yaw : 0.0f;
 }
 
-bool Characters::can_see(const Character& character, CharacterId other) const
+glm::vec3 Characters::find_eyes(CharacterId id) const
 {
 	constexpr float eye_part = 0.85f;
-	const std::optional<glm::vec3> position = find_position(other);
-	if (!position) return false;
-	const glm::vec3 eyes = character.state.position + glm::vec3(0.0f, 0.0f, character.source.height * eye_part);
-	const glm::vec3 way = *position + glm::vec3(0.0f, 0.0f, get_height(other) * eye_part) - eyes;
+	// above everything of its own
+	constexpr float margin = 0.5f;
+	const Character* const character = find(id);
+	return find_position(id).value_or(glm::vec3(0.0f)) + glm::vec3(0.0f, 0.0f, character && character->source.building ? get_height(id) + margin : get_height(id) * eye_part);
+}
+
+bool Characters::can_see(const Character& character, CharacterId other) const
+{
+	if (!find_position(other)) return false;
+	const glm::vec3 eyes = find_eyes(to_id(std::size_t(&character - characters.data())));
+	const glm::vec3 way = find_eyes(other) - eyes;
 	const float distance = glm::length(way);
 	return distance < 0.1f || !collision.cast_ray(eyes, way / distance, distance);
+}
+
+void Characters::tick_building(Character& character)
+{
+	tick_conditions(character);
+	const world::FlightWeapon& weapon = character.source.flight_weapon;
+	if (character.state.is_dead || weapon.count == 0 || tick_count < character.rest_tick) return;
+	character.enemy = find_enemy(character);
+	character.state.is_fighting = character.enemy != no_character;
+	// without an enemy, it looks around now and then
+	constexpr double search_seconds = 0.25;
+	character.rest_tick = get_tick_in(character.state.is_fighting ? double(weapon.interval) : search_seconds);
+	if (!character.state.is_fighting) return;
+	const glm::vec3 start = find_eyes(current);
+	shoot_flight_weapon(character, start, *find_middle(character.enemy) - start, make_shot(character, {.kind = Attack::Kind::Shot}));
 }
 
 CharacterId Characters::find_enemy(const Character& character) const
@@ -497,7 +525,7 @@ void Characters::keep_apart(Character& character)
 	if (character.source.is_fixed) return;
 	for (const Character& other : characters)
 	{
-		if (&other == &character || other.state.is_dead || !other.state.is_on_stage || std::abs(other.state.position.z - character.state.position.z) > character.source.height) continue;
+		if (&other == &character || other.state.is_dead || !other.state.is_on_stage || other.source.building || std::abs(other.state.position.z - character.state.position.z) > character.source.height) continue;
 		const glm::vec2 way = glm::vec2(character.state.position - other.state.position);
 		const float distance = glm::length(way);
 		if (distance >= character.source.radius + other.source.radius) continue;
@@ -867,7 +895,7 @@ void Characters::tick_projectiles()
 			for (std::size_t i = 0; i < characters.size(); i++)
 			{
 				const CharacterId id = to_id(i);
-				if (id != victim && glm::distance(*find_middle(id), end) < projectile.explosion_radius && can_be_target(id) && are_enemies(projectile.owner, id)) hit(projectile.owner, id, projectile.impact);
+				if (id != victim && glm::distance(*find_middle(id), end) - get_radius(id) < projectile.explosion_radius && can_be_target(id) && are_enemies(projectile.owner, id)) hit(projectile.owner, id, projectile.impact);
 			}
 		}
 		const bool is_over = victim != no_character || wall.has_value();

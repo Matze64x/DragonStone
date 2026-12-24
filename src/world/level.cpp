@@ -1,5 +1,6 @@
 #include "world/level.hpp"
 
+#include <iterator>
 #include <cstdint>
 #include <array>
 #include <algorithm>
@@ -24,6 +25,7 @@
 #include "formats/text.hpp"
 #include "model/loader.hpp"
 #include "world/vegetation.hpp"
+#include "world/buildings.hpp"
 #include "world/xml_values.hpp"
 
 namespace world
@@ -59,6 +61,7 @@ public:
 		add_barriers();
 		add_items();
 		level.characters = load_characters(files, episode, directory, level.problems);
+		add_buildings();
 		add_trees(files, textures, level);
 		add_grass(files, textures, level);
 		return std::move(level);
@@ -267,6 +270,27 @@ private:
 	{
 		level.items = load_items(files, episode, directory, level.problems);
 		for (const Item& item : level.items) level.item_models.push_back(item.model_file.empty() ? std::nullopt : load_model(item.model_file));
+	}
+
+	void add_buildings()
+	{
+		Buildings buildings = load_buildings(files, episode, directory, level.problems);
+		for (std::size_t i = 0; i < buildings.items.size(); i++)
+		{
+			const Item& item = buildings.items[i];
+			level.item_models.push_back(item.model_file.empty() ? std::nullopt : load_model(item.model_file));
+			// what is hit is as large as what is seen; the ruins come second
+			if (i % 2 == 0 && level.item_models.back())
+			{
+				const model::Model& model = level.models[*level.item_models.back()];
+				const model::Bounds bounds = model::find_bounds(model, model.place_nodes(model.get_poses()));
+				Character& character = buildings.characters[i / 2];
+				character.radius = std::max((bounds.max.x - bounds.min.x + bounds.max.y - bounds.min.y) * 0.25f, 0.5f);
+				character.height = std::max(bounds.max.z, 1.0f);
+			}
+			level.items.push_back(item);
+		}
+		std::ranges::move(buildings.characters, std::back_inserter(level.characters));
 	}
 
 	void add_scenery()

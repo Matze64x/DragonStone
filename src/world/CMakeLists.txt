@@ -11,6 +11,7 @@ add_library(world STATIC
 	factions.hpp
 	item_data.cpp
 	item_data.hpp
+	buildings.cpp
 	items.cpp
 	items.hpp
 	level.cpp

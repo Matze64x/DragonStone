@@ -174,17 +174,18 @@ void Game::handle_death(const sim::Characters::Report& report)
 	const world::Character source = simulation->get_characters()->get_source(report.character);
 	const std::string name = formats::to_lower(source.name);
 	character_records[name].is_dead = true;
-	ItemRecord& body = item_records[get_body_id(name)];
-	body.has_treasure = true;
-	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
-	const std::string victim = "CHARACTER_" + source.name;
-	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
 	const bool is_own_deed = is_player(report.attacker) || simulation->get_characters()->serves_players(report.attacker);
 	if (is_own_deed && source.combat.experience > 0)
 	{
 		show_notice(std::format("+ {} experience", source.combat.experience));
 		give_experience(source.combat.experience);
 	}
+	if (source.building) return destroy_building(source);
+	ItemRecord& body = item_records[get_body_id(name)];
+	body.has_treasure = true;
+	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
+	const std::string victim = "CHARACTER_" + source.name;
+	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
 	if (const std::string attacker = get_object(report.attacker); !attacker.empty())
 	{
 		raise("CharacterKilledCharacter", {attacker, victim});

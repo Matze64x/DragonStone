@@ -1,5 +1,7 @@
 #include "world/level.hpp"
 
+#include <cstdint>
+#include <array>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -18,6 +20,7 @@
 
 #include "formats/error.hpp"
 #include "formats/nif.hpp"
+#include "formats/physics_scene.hpp"
 #include "formats/text.hpp"
 #include "model/loader.hpp"
 #include "world/vegetation.hpp"
@@ -53,6 +56,7 @@ public:
 		const formats::NifFile scene = formats::read_nif(files.read(*entry));
 		for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0);
 		add_scenery();
+		add_barriers();
 		add_items();
 		level.characters = load_characters(files, episode, directory, level.problems);
 		add_trees(files, textures, level);
@@ -300,6 +304,64 @@ private:
 			const float distance = own_distance > 0.0f ? own_distance : prototype->second.max_distance;
 			if (distance > 0.0f) placement.max_distance = distance;
 			level.placements.push_back(placement);
+		}
+	}
+
+	// The original's own file for collisions has everything that is solid. What can be seen is solid anyway, and the rest are barriers.
+	void add_barriers()
+	{
+		const formats::GameFiles::Entry* const entry = files.find(directory + "/Physics.nxb");
+		if (!entry) return;
+		formats::PhysicsScene scene;
+		try
+		{
+			scene = formats::read_physics_scene(files.read(*entry));
+		}
+		catch (const formats::FormatError& e)
+		{
+			level.problems.push_back(std::format("The barriers: {}", e.what()));
+			return;
+		}
+		// the scenery, by rounded places
+		constexpr float tolerance = 0.05f;
+		std::unordered_multimap<int64_t, const Placement*> scenery;
+		const auto get_cell = [](float x) { return int64_t(std::floor(x)); };
+		for (const Placement& placement : level.placements)
+		{
+			if (!placement.name.empty()) scenery.emplace(get_cell(placement.transform[3].x), &placement);
+		}
+		const auto is_visible_scenery = [&](glm::vec3 position)
+		{
+			for (const int64_t cell : {get_cell(position.x - tolerance), get_cell(position.x + tolerance)})
+			{
+				const auto [first, last] = scenery.equal_range(cell);
+				for (auto candidate = first; candidate != last; ++candidate)
+				{
+					if (glm::distance(glm::vec3(candidate->second->transform[3]), position) < tolerance && !level.models[candidate->second->model].meshes.empty()) return true;
+				}
+			}
+			return false;
+		};
+		for (const formats::PhysicsScene::Body& body : scene.bodies)
+		{
+			const std::array<float, 12>& rows = body.transform;
+			// some only tell the game that somebody is there
+			const std::string name = formats::to_lower(body.name);
+			if (name.contains("trigger") || is_visible_scenery({rows[3], rows[7], rows[11]})) continue;
+			Barrier barrier{.name = body.name, .vertices = {}, .indices = {}};
+			for (const std::size_t number : body.meshes)
+			{
+				const formats::PhysicsScene::Mesh& mesh = scene.meshes[number];
+				const uint32_t first = uint32_t(barrier.vertices.size());
+				for (const std::array<float, 3>& vertex : mesh.vertices)
+				{
+					glm::vec3 place;
+					for (int i = 0; i < 3; i++) place[i] = rows[std::size_t(i * 4)] * vertex[0] + rows[std::size_t(i * 4 + 1)] * vertex[1] + rows[std::size_t(i * 4 + 2)] * vertex[2] + rows[std::size_t(i * 4 + 3)];
+					barrier.vertices.push_back(place);
+				}
+				for (const uint32_t index : mesh.indices) barrier.indices.push_back(first + index);
+			}
+			if (!barrier.indices.empty()) level.barriers.push_back(std::move(barrier));
 		}
 	}
 };

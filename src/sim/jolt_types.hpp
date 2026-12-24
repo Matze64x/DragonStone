@@ -10,6 +10,9 @@
 namespace sim
 {
 constexpr JPH::ObjectLayer solid_layer = 0;
+// what only characters collide with
+constexpr JPH::ObjectLayer barrier_layer = 1;
+constexpr JPH::uint layer_count = 2;
 
 inline JPH::Vec3 to_jolt(glm::vec3 vector)
 {

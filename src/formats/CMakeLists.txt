@@ -28,6 +28,8 @@ add_library(formats STATIC
 	nif.hpp
 	osiris.cpp
 	osiris.hpp
+	physics_scene.cpp
+	physics_scene.hpp
 	sound_bank.cpp
 	sound_bank.hpp
 	sound_objects.cpp

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
@@ -34,6 +35,15 @@ struct Placement
 	bool is_solid = true;
 };
 
+// Something that nobody can see, but that keeps characters from going there.
+struct Barrier
+{
+	std::string name;
+	std::vector<glm::vec3> vertices;
+	// three for each triangle
+	std::vector<uint32_t> indices;
+};
+
 // Small plants on a square of the ground. There are so many that they are only worth drawing close to the camera.
 struct GrassCell
 {
@@ -49,6 +59,7 @@ struct Level
 	std::string name;
 	std::vector<model::Model> models;
 	std::vector<Placement> placements;
+	std::vector<Barrier> barriers;
 	std::vector<GrassCell> grass;
 	std::vector<Character> characters;
 	std::vector<Item> items;

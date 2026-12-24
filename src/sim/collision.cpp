@@ -72,20 +72,23 @@ JPH::Ref<JPH::Shape> build_shape(const SolidMesh& mesh, float scale)
 
 struct Collision::Layers
 {
-	JPH::BroadPhaseLayerInterfaceTable broad_phase{1, 1};
-	JPH::ObjectLayerPairFilterTable pairs{1};
+	JPH::BroadPhaseLayerInterfaceTable broad_phase{layer_count, 1};
+	JPH::ObjectLayerPairFilterTable pairs{layer_count};
 	JPH::ObjectVsBroadPhaseLayerFilterTable broad_phase_pairs;
 
-	Layers() : broad_phase_pairs(make_broad_phase(broad_phase), 1, make_pairs(pairs), 1) {}
+	Layers() : broad_phase_pairs(make_broad_phase(broad_phase), 1, make_pairs(pairs), layer_count) {}
 
 	static const JPH::BroadPhaseLayerInterfaceTable& make_broad_phase(JPH::BroadPhaseLayerInterfaceTable& table)
 	{
 		table.MapObjectToBroadPhaseLayer(solid_layer, JPH::BroadPhaseLayer(0));
+		table.MapObjectToBroadPhaseLayer(barrier_layer, JPH::BroadPhaseLayer(0));
 		return table;
 	}
 	static const JPH::ObjectLayerPairFilterTable& make_pairs(JPH::ObjectLayerPairFilterTable& table)
 	{
 		table.EnableCollision(solid_layer, solid_layer);
+		// characters move as if they were in the first one
+		table.EnableCollision(solid_layer, barrier_layer);
 		return table;
 	}
 };
@@ -124,7 +127,7 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 		const JPH::Ref<JPH::Shape>& shape = shapes[indices.at({placement.mesh, scale})];
 		if (!shape || scale <= 0.0f) continue;
 		const glm::quat rotation = glm::normalize(glm::quat_cast(glm::mat3(placement.transform) / scale));
-		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, solid_layer);
+		const JPH::BodyCreationSettings settings(shape, to_jolt(glm::vec3(placement.transform[3])), JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::EMotionType::Static, placement.is_barrier ? barrier_layer : solid_layer);
 		const JPH::Body* const body = bodies.CreateBody(settings);
 		if (!body) continue;
 		added.push_back(body->GetID());
@@ -169,7 +172,7 @@ std::optional<float> Collision::cast_ray(glm::vec3 start, glm::vec3 direction, f
 {
 	const JPH::RRayCast ray(to_jolt(start), to_jolt(direction * max_distance));
 	JPH::RayCastResult hit;
-	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit)) return std::nullopt;
+	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, JPH::SpecifiedObjectLayerFilter(solid_layer))) return std::nullopt;
 	return hit.mFraction * max_distance;
 }
 
@@ -180,7 +183,7 @@ const std::string& Collision::find_ground_texture(glm::vec3 position) const
 	static const std::string none;
 	const JPH::RRayCast ray(to_jolt(position + glm::vec3(0.0f, 0.0f, height)), to_jolt(glm::vec3(0.0f, 0.0f, -height - depth)));
 	JPH::RayCastResult hit;
-	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit)) return none;
+	if (!system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, JPH::SpecifiedObjectLayerFilter(solid_layer))) return none;
 	const JPH::RefConst<JPH::Shape> shape = system->GetBodyInterface().GetShape(hit.mBodyID);
 	if (!shape || shape->GetSubType() != JPH::EShapeSubType::Mesh) return none;
 	const std::size_t texture = static_cast<const JPH::MeshShape*>(shape.GetPtr())->GetTriangleUserData(hit.mSubShapeID2);
@@ -195,7 +198,7 @@ std::optional<float> Collision::cast_sphere(glm::vec3 start, float radius, glm::
 	JPH::ShapeCastSettings settings;
 	settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
 	JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
-	system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector);
+	system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector, {}, JPH::SpecifiedObjectLayerFilter(solid_layer));
 	if (!collector.HadHit()) return std::nullopt;
 	return collector.mHit.mFraction * max_distance;
 }

@@ -37,6 +37,7 @@
 #include "formats/kfm.hpp"
 #include "formats/nif.hpp"
 #include "formats/osiris.hpp"
+#include "formats/physics_scene.hpp"
 #include "formats/sound_bank.hpp"
 #include "formats/sound_objects.hpp"
 #include "formats/spt.hpp"
@@ -177,6 +178,7 @@ void parse(std::string_view name, std::span<const std::byte> data)
 	else if (name.ends_with(".kfm")) formats::read_kfm(data);
 	else if (name.ends_with(".osi")) formats::read_osiris(data);
 	else if (name.ends_with(".spt")) formats::read_spt(data);
+	else if (name.ends_with("/physics.nxb")) formats::read_physics_scene(data);
 	else if (formats::is_gamebryo_file(data)) formats::read_nif(data);
 }
 

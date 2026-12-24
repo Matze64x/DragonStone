@@ -25,6 +25,7 @@ add_executable(formats_tests
 	formats/nif_writer.cpp
 	formats/nif_writer.hpp
 	formats/osiris_tests.cpp
+	formats/physics_scene_tests.cpp
 	formats/spt_tests.cpp
 	formats/spt_writer.cpp
 	formats/spt_writer.hpp

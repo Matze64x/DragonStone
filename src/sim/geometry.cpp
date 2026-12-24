@@ -63,6 +63,11 @@ Geometry build_geometry(const world::Level& level)
 		const bool is_door = level.items[i].type == "Door";
 		if (level.item_models[i] && (is_door || level.items[i].type == "Container")) add_placement(*level.item_models[i], level.items[i].transform, is_door, "item/" + level.items[i].id);
 	}
+	for (const world::Barrier& barrier : level.barriers)
+	{
+		geometry.placements.push_back({.mesh = geometry.meshes.size(), .is_barrier = true, .name = {}});
+		geometry.meshes.push_back({.vertices = barrier.vertices, .indices = barrier.indices, .textures = {}});
+	}
 	for (const world::Character& character : level.characters) geometry.places.push_back(character.position);
 	for (const world::Item& item : level.items) geometry.places.push_back(glm::vec3(item.transform[3]));
 	return geometry;

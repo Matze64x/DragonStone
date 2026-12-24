@@ -256,3 +256,19 @@ TEST_CASE("dead players do nothing")
 	CHECK(glm::length(glm::vec2(duel.simulation.get_player(0).position)) < 0.05f);
 	CHECK(duel.get_health() == health);
 }
+
+TEST_CASE("barriers stop a player, but not a look")
+{
+	TestLevel level;
+	level.add_box({0.2f, 10.0f, 5.0f}, {3.0f, 0.0f, 0.0f});
+	level.placements.back().is_barrier = true;
+	sim::Collision collision(level);
+	CHECK_FALSE(collision.cast_ray({0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, 10.0f));
+	CHECK_FALSE(collision.cast_sphere({0.0f, 0.0f, 1.0f}, 0.2f, {1.0f, 0.0f, 0.0f}, 10.0f));
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.1f}, 0.0f);
+	simulation.set_input(0, {.direction = {1.0f, 0.0f}});
+	for (int i = 0; i < 3 * int(sim::ticks_per_second); i++) simulation.tick();
+	CHECK(simulation.get_player(0).position.x > 2.0f);
+	CHECK(simulation.get_player(0).position.x < 3.0f);
+}

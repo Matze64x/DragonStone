@@ -136,6 +136,12 @@ void Game::add_story_calls()
 		{"ItemSoundEvent", &Game::call_item_sound},
 		{"EngineLoadSoundBank", &Game::call_load_sound_bank},
 		{"ShowMarker", &Game::call_show_marker},
+		{"CharacterPlayEffect", &Game::call_character_effect},
+		{"CharacterStopEffect", &Game::call_character_stop_effect},
+		{"TriggerPlayEffect", &Game::call_trigger_effect},
+		{"TriggerStopEffect", &Game::call_trigger_stop_effect},
+		{"ItemPlayEffect", &Game::call_item_effect},
+		{"ItemStopEffect", &Game::call_item_stop_effect},
 		{"HideMarker", &Game::call_hide_marker},
 		{"RemoveDiscoveredMarkers", &Game::call_forget_markers},
 		{"RemoveMainRegionDiscoveredMarkers", &Game::call_forget_markers},
@@ -698,6 +704,46 @@ void Game::call_character_sound(Values parameters)
 void Game::call_item_sound(Values parameters)
 {
 	add_sound({.kind = Sound::Kind::Event, .name = get_text(parameters, 1), .other_name = {}, .object = get_name(parameters, 0), .is_item = true});
+}
+
+void Game::call_character_effect(Values parameters)
+{
+	// what is shown at the beginning, until it is stopped, and at the end
+	Effect effect{.name = get_text(parameters, 1), .carrier = Effect::Carrier::Character, .object = get_name(parameters, 0), .height = get_number(parameters, 4)};
+	add_effect(effect);
+	effect.name = get_text(parameters, 2);
+	const world::EffectData::Kind* const kind = effect_data.find(effect.name);
+	if (kind && kind->is_lasting) return add_lasting_effect(std::move(effect), get_text(parameters, 3));
+	add_effect(std::move(effect));
+}
+
+void Game::call_character_stop_effect(Values parameters)
+{
+	stop_effects(Effect::Carrier::Character, get_name(parameters, 0));
+}
+
+void Game::call_trigger_effect(Values parameters)
+{
+	Effect effect{.name = get_text(parameters, 1), .carrier = Effect::Carrier::Trigger, .object = get_name(parameters, 0), .height = get_number(parameters, 2)};
+	if (get_integer(parameters, 3) != 0) add_lasting_effect(std::move(effect), {});
+	else add_effect(std::move(effect));
+}
+
+void Game::call_trigger_stop_effect(Values parameters)
+{
+	stop_effects(Effect::Carrier::Trigger, get_name(parameters, 0));
+}
+
+void Game::call_item_effect(Values parameters)
+{
+	Effect effect{.name = get_text(parameters, 1), .carrier = Effect::Carrier::Item, .object = get_name(parameters, 0), .height = get_number(parameters, 2)};
+	if (get_integer(parameters, 3) != 0) add_lasting_effect(std::move(effect), {});
+	else add_effect(std::move(effect));
+}
+
+void Game::call_item_stop_effect(Values parameters)
+{
+	stop_effects(Effect::Carrier::Item, get_name(parameters, 0));
 }
 
 void Game::call_show_marker(Values parameters)

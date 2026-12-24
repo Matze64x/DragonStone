@@ -3,6 +3,8 @@ add_library(world STATIC
 	characters.hpp
 	dialogs.cpp
 	dialogs.hpp
+	effects.cpp
+	effects.hpp
 	episode.cpp
 	episode.hpp
 	factions.cpp

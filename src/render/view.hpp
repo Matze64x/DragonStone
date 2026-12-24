@@ -33,8 +33,7 @@ struct ParticleBatch
 {
 	// what Renderer::add_particle_texture() returned
 	uint32_t texture = 0;
-	// they only add light
-	bool is_additive = false;
+	model::Material::Blend blend = model::Material::Blend::Alpha;
 	bool ignores_alpha = false;
 	// have to exist until the frame is recorded
 	std::span<const model::ParticleSprite> sprites;

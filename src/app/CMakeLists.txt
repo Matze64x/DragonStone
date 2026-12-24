@@ -7,6 +7,8 @@ add_executable(engine
 	console.hpp
 	fly_camera.cpp
 	fly_camera.hpp
+	effect_scene.cpp
+	effect_scene.hpp
 	game_sounds.cpp
 	game_sounds.hpp
 	game_ui.cpp

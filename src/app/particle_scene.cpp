@@ -4,6 +4,17 @@
 
 namespace app
 {
+std::vector<ParticleLook> find_particle_looks(render::Renderer& renderer, const model::Model& model)
+{
+	std::vector<ParticleLook> looks;
+	for (const model::ParticleSystem& system : model.particles)
+	{
+		if (!system.material.color) continue;
+		looks.push_back({.source = &system.source, .texture = renderer.add_particle_texture(*system.material.color), .blend = system.material.blend, .ignores_alpha = system.material.ignores_alpha});
+	}
+	return looks;
+}
+
 void ParticleScene::clear()
 {
 	sources.clear();
@@ -13,13 +24,8 @@ void ParticleScene::clear()
 
 void ParticleScene::add_model(uint32_t number, const model::Model& model)
 {
-	std::vector<Source> all;
-	for (const model::ParticleSystem& system : model.particles)
-	{
-		if (!system.material.color) continue;
-		all.push_back({.source = &system.source, .texture = renderer.add_particle_texture(*system.material.color), .is_additive = system.material.blend == model::Material::Blend::Additive, .ignores_alpha = system.material.ignores_alpha});
-	}
-	if (!all.empty()) sources.emplace(number, std::move(all));
+	std::vector<ParticleLook> looks = find_particle_looks(renderer, model);
+	if (!looks.empty()) sources.emplace(number, std::move(looks));
 }
 
 void ParticleScene::update(std::span<const render::ModelInstance> instances, glm::vec3 camera_position, float seconds)
@@ -47,7 +53,7 @@ void ParticleScene::update(std::span<const render::ModelInstance> instances, glm
 		place.is_present = true;
 		if (is_new)
 		{
-			for (const Source& source : found->second) place.clouds.emplace_back(*source.source, next_seed++);
+			for (const ParticleLook& look : found->second) place.clouds.emplace_back(*look.source, next_seed++);
 			for (int i = 0; i < past_steps; i++)
 			{
 				for (model::ParticleCloud& cloud : place.clouds) cloud.update(instance.transform, instance.nodes, past_seconds / float(past_steps));
@@ -60,7 +66,7 @@ void ParticleScene::update(std::span<const render::ModelInstance> instances, glm
 			sprites[used].clear();
 			place.clouds[i].collect(sprites[used]);
 			if (sprites[used].empty()) continue;
-			batches.push_back({.texture = found->second[i].texture, .is_additive = found->second[i].is_additive, .ignores_alpha = found->second[i].ignores_alpha, .sprites = {}});
+			batches.push_back({.texture = found->second[i].texture, .blend = found->second[i].blend, .ignores_alpha = found->second[i].ignores_alpha, .sprites = {}});
 			used++;
 		}
 	}

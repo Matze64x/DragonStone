@@ -34,6 +34,7 @@ struct Prototype
 	CombatValues combat;
 	std::string sound_tag;
 	std::vector<std::string> sound_banks;
+	Character::Effects effects;
 };
 
 struct Size
@@ -80,6 +81,8 @@ std::unordered_map<std::string, Prototype> read_prototypes(const formats::GameFi
 		prototype.flies = get_text(source, "IsFlying") == "1";
 		prototype.combat = read_combat_values(source);
 		prototype.sound_tag = get_text(source, "SoundTag");
+		const auto get_name = [&](std::string_view name) { return std::string(get_text(source, name)); };
+		prototype.effects = {.blood = {get_name("BloodEffectSmall"), get_name("BloodEffectMedium"), get_name("BloodEffectLarge")}, .spark = get_name("HitEffectLarge"), .shot = get_name("RangedTravel"), .shot_impact = get_name("RangedImpact"), .spell = get_name("MagMisTravel"), .spell_impact = get_name("MagMisImpact")};
 		if (const std::optional<formats::XmlElement> banks = source.find_child("Soundbanks"))
 		{
 			for (const formats::XmlElement bank : banks->get_children())
@@ -196,6 +199,7 @@ private:
 		character.combat = prototype.combat;
 		character.sound_tag = prototype.sound_tag;
 		character.sound_banks = prototype.sound_banks;
+		character.effects = prototype.effects;
 		character.walking_speed = prototype.walking_speed;
 		character.running_speed = prototype.running_speed;
 		character.sight = prototype.sight;

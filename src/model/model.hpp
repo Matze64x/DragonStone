@@ -106,7 +106,9 @@ struct Material
 	{
 		None,
 		Alpha,
-		Additive
+		Additive,
+		// takes its color away from what is behind, such as blood, whose pictures are cyan
+		Filter
 	};
 
 	// if there is one, it replaces the textures

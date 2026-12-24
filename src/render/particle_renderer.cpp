@@ -4,6 +4,7 @@
 #include <span>
 #include <utility>
 
+#include "render/blending.hpp"
 #include "render/screen_renderer.hpp"
 #include "render/textures.hpp"
 
@@ -11,6 +12,8 @@ namespace render
 {
 namespace
 {
+using Blend = model::Material::Blend;
+
 constexpr vk::ShaderStageFlags push_constant_stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 
 // both are laid out like in particle_common.slang
@@ -29,7 +32,8 @@ struct PushConstants
 	vkte::BufferHandle particles;
 	vkte::ImageHandle texture;
 	float exposure;
-	uint32_t is_additive;
+	// 0: transparent, 1: additive, 2: a filter
+	uint32_t blend;
 	uint32_t ignores_alpha;
 };
 static_assert(sizeof(PushConstants) == 36);
@@ -99,8 +103,8 @@ void ParticleRenderer::prepare(vkte::Engine& engine, const View& view)
 			const glm::vec3 way = particle.position - view.camera.position;
 			return glm::dot(way, way);
 		};
-		if (!batch->is_additive) std::sort(particles.begin() + first, particles.end(), [&](const GpuParticle& a, const GpuParticle& b) { return get_distance(a) > get_distance(b); });
-		draws.push_back({.texture = batch->texture, .first = first, .count = uint32_t(batch->sprites.size()), .is_additive = batch->is_additive, .ignores_alpha = batch->ignores_alpha});
+		if (batch->blend == Blend::Alpha || batch->blend == Blend::None) std::sort(particles.begin() + first, particles.end(), [&](const GpuParticle& a, const GpuParticle& b) { return get_distance(a) > get_distance(b); });
+		draws.push_back({.texture = batch->texture, .first = first, .count = uint32_t(batch->sprites.size()), .blend = batch->blend, .ignores_alpha = batch->ignores_alpha});
 	}
 	const std::span<const std::byte> bytes = std::as_bytes(std::span(particles));
 	data.assign(bytes.begin(), bytes.end());
@@ -126,11 +130,13 @@ void ParticleRenderer::draw(vkte::Engine& engine, vk::CommandBuffer cb, vkte::Bu
 {
 	for (const Draw& draw : draws)
 	{
-		const vkte::PipelineHandle pipeline = draw.is_additive ? additive_pipeline : alpha_pipeline;
+		const bool is_additive = draw.blend == Blend::Additive;
+		const vkte::PipelineHandle pipeline = is_additive ? additive_pipeline : alpha_pipeline;
 		engine.bind(cb, pipeline);
+		if (draw.blend == Blend::Filter) cb.setColorBlendEquationEXT(0, filter_equation);
 		cb.setCullMode(vk::CullModeFlagBits::eNone);
 		cb.setDepthWriteEnable(VK_FALSE);
-		const PushConstants constants{.scene = scene, .particles = frames[engine.get_current_frame()].buffer, .texture = textures[draw.texture], .exposure = exposure, .is_additive = draw.is_additive ? 1u : 0u, .ignores_alpha = draw.is_additive && draw.ignores_alpha ? 1u : 0u};
+		const PushConstants constants{.scene = scene, .particles = frames[engine.get_current_frame()].buffer, .texture = textures[draw.texture], .exposure = exposure, .blend = is_additive ? 1u : draw.blend == Blend::Filter ? 2u : 0u, .ignores_alpha = is_additive && draw.ignores_alpha ? 1u : 0u};
 		cb.pushConstants(engine.get_pipeline_layout(pipeline), push_constant_stages, 0, sizeof(constants), &constants);
 		cb.draw(6, draw.count, 0, draw.first);
 	}

@@ -25,7 +25,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
   looks like is documented in `docs/formats/`. `GameFiles` is everything in the archives as one directory tree.
 - `src/model`: what models, skeletons and animations are for the engine, and how they are built from the game's files (`load_model`). Without vkte.
   The third axis points up. Characters are in centimeters, everything else (by the scale of its root) is in meters, like the world.
-  `ParticleCloud` moves flames, smoke and the like; the sources are parts of the models, `src/app/particle_scene` lets those near the camera burn.
+  `ParticleCloud` moves flames, smoke and the like; the sources are parts of the models, `src/app/particle_scene` lets those near the camera burn. Spells, blood and other effects (`world/effects`) are models as well, which `src/app/effect_scene` plays; what happens tells their names (`Game::take_effects`).
 - `src/world`: the game's levels as they are at the beginning (`load_level`), with their items and doors (`items`), and their light (`load_lighting`). `maps` has their drawn maps and what is marked on them (docs/formats/maps.md). `tree_builder` grows trees. Without vkte.
 - `src/rpg`: rules without a world: inventories, treasures, levels and values of heroes, damage, what weapons look like, what potions do, learning skills. What skills do in the world is in `src/game/skills.cpp`;
   `is_supported` in `rpg/skills.cpp` lists those that work.

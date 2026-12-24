@@ -16,6 +16,18 @@
 
 namespace app
 {
+// one source of a model's particles, and how they are drawn
+struct ParticleLook
+{
+	const model::ParticleSource* source = nullptr;
+	uint32_t texture = 0;
+	model::Material::Blend blend = model::Material::Blend::Alpha;
+	bool ignores_alpha = false;
+};
+
+// The model has to outlive them.
+std::vector<ParticleLook> find_particle_looks(render::Renderer& renderer, const model::Model& model);
+
 // The particles of what is in a level, as far as they are close enough to be seen.
 class ParticleScene
 {
@@ -32,13 +44,6 @@ public:
 	std::span<const render::ParticleBatch> get_batches() const { return batches; }
 
 private:
-	struct Source
-	{
-		const model::ParticleSource* source = nullptr;
-		uint32_t texture = 0;
-		bool is_additive = false;
-		bool ignores_alpha = false;
-	};
 	// the model and where it is, as the instances have no names
 	using Key = std::tuple<uint32_t, float, float, float>;
 	struct Place
@@ -48,7 +53,7 @@ private:
 	};
 
 	render::Renderer& renderer;
-	std::map<uint32_t, std::vector<Source>> sources;
+	std::map<uint32_t, std::vector<ParticleLook>> sources;
 	std::map<Key, Place> places;
 	std::vector<std::vector<model::ParticleSprite>> sprites;
 	std::vector<render::ParticleBatch> batches;

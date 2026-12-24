@@ -19,7 +19,8 @@ namespace particle
 		public vkte.BufferHandle particles;
 		public vkte.ImageHandle texture;
 		public float exposure;
-		public uint is_additive;
+		// 0: transparent, 1: additive, 2: a filter
+		public uint blend;
 		public uint ignores_alpha;
 	};
 

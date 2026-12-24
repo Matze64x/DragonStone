@@ -4,6 +4,12 @@ import vkte;
 
 namespace scene
 {
+	// Of the light behind a filter of this color. The original takes the color away from what is on the screen, where numbers aren't light yet.
+	public float3 get_lost_part(float3 color)
+	{
+		return 1.0 - pow(1.0 - pow(saturate(color), 1.0 / 2.2), 2.2);
+	}
+
 	public struct Cascade
 	{
 		// of the matrix that leads into it; the fourth one is always the same
@@ -67,6 +73,9 @@ namespace scene
 			// it starts in the fog at the horizon
 			return lerp(horizon_color, picture * 1.6, smoothstep(-0.02, 0.10, direction.z));
 		}
+
+		// how much of what is there can be seen in spite of the fog
+		public float get_clearness(float3 position) { return exp(-fog_density * length(position - camera_position)); }
 
 		// what reaches the camera from there
 		public float3 add_fog(float3 color, float3 position)

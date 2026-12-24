@@ -5,6 +5,7 @@
 #include <iterator>
 #include <optional>
 
+#include "render/blending.hpp"
 #include "render/frustum.hpp"
 #include "render/screen_renderer.hpp"
 
@@ -169,7 +170,7 @@ void ModelRenderer::declare_resources(vkte::ResourceDeclarations& declarations, 
 	settings.rasterization_samples = frame_settings.samples;
 	settings.pcrs.emplace_back(push_constant_stages, 0, uint32_t(sizeof(PushConstants)));
 	// in the order of Pass
-	constexpr std::array<std::pair<const char*, BlendMode>, pass_count> passes{{{"ground.frag.slang", BlendMode::None}, {"model.frag.slang", BlendMode::None}, {"water.frag.slang", BlendMode::None}, {"model.frag.slang", BlendMode::AlphaBlend}, {"model.frag.slang", BlendMode::Additive}, {"force_field.frag.slang", BlendMode::Additive}}};
+	constexpr std::array<std::pair<const char*, BlendMode>, pass_count> passes{{{"ground.frag.slang", BlendMode::None}, {"model.frag.slang", BlendMode::None}, {"water.frag.slang", BlendMode::None}, {"model.frag.slang", BlendMode::AlphaBlend}, {"model.frag.slang", BlendMode::Additive}, {"force_field.frag.slang", BlendMode::Additive}, {"filter.frag.slang", BlendMode::Additive}}};
 	for (std::size_t i = 0; i < pass_count; i++)
 	{
 		settings.shaders.clear();
@@ -295,6 +296,7 @@ uint32_t ModelRenderer::add_model(vkte::Engine& engine, const model::Model& sour
 		else if (material.is_force_field) mesh.pass = Pass::ForceField;
 		else if (material.blend == model::Material::Blend::Alpha) mesh.pass = Pass::Alpha;
 		else if (material.blend == model::Material::Blend::Additive) mesh.pass = Pass::Additive;
+		else if (material.blend == model::Material::Blend::Filter) mesh.pass = Pass::Filter;
 		mesh.is_two_sided = material.is_two_sided;
 		mesh.writes_depth = material.writes_depth;
 		model.meshes.push_back(std::move(mesh));
@@ -474,6 +476,7 @@ void ModelRenderer::draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_tra
 		if (bound != mesh.pass)
 		{
 			engine.bind(cb, pipeline);
+			if (mesh.pass == Pass::Filter) cb.setColorBlendEquationEXT(0, filter_equation);
 			// the first side of the game's triangles has its corners counterclockwise
 			cb.setFrontFace(vk::FrontFace::eCounterClockwise);
 			bound = mesh.pass;

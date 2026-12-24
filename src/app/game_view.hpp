@@ -17,6 +17,7 @@
 
 #include "app/character_scene.hpp"
 #include "app/character_view.hpp"
+#include "app/effect_scene.hpp"
 #include "app/game_sounds.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
@@ -73,6 +74,11 @@ private:
 	render::Renderer& renderer;
 	model::CharacterLibrary library;
 	CharacterScene characters;
+	EffectScene effects;
+	// those that stay with somebody, by their numbers
+	std::vector<std::pair<uint64_t, game::Effect>> carried_effects;
+	// of the level and the effects
+	std::vector<render::ParticleBatch> particles;
 	std::optional<CharacterView> player_view;
 	std::string lighting_name;
 	std::unique_ptr<game::Game> game;
@@ -236,6 +242,7 @@ private:
 	// 0 if there is none, or not yet
 	uint64_t find_icon(const std::string& name);
 	void load_icons();
+	void update_effects(float seconds);
 	void open_window(Window next);
 	void draw_window_tabs();
 	void draw_map();

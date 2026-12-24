@@ -1,0 +1,87 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "app/particle_scene.hpp"
+#include "formats/character_catalog.hpp"
+#include "formats/game_files.hpp"
+#include "model/loader.hpp"
+#include "model/texture_cache.hpp"
+#include "render/renderer.hpp"
+#include "world/effects.hpp"
+
+namespace app
+{
+// Plays effects: models that move, glow and make particles for a while, or as long as they are wanted.
+class EffectScene
+{
+public:
+	// they have to outlive it
+	EffectScene(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, model::TextureCache& textures, render::Renderer& renderer) : files(files), catalog(catalog), textures(textures), renderer(renderer), data(world::load_effect_data(files)) {}
+
+	// for a new level, when the renderer has forgotten its models
+	void clear();
+	void stop_all();
+	// Plays one once. The matrix leads from the effect into the world. Returns what move() needs, 0 if there is no such effect.
+	uint64_t begin(const std::string& name, const glm::mat4& transform);
+	// returns false if it is over
+	bool move(uint64_t number, const glm::mat4& transform);
+	// One that lasts as long as this is called in every frame. The key is different for all of them.
+	void show(const std::string& key, const std::string& name, const glm::mat4& transform);
+	// once per frame, after the others
+	void update(glm::vec3 camera_position, float seconds);
+	// valid until the next update
+	void add_instances(std::vector<render::ModelInstance>& instances) const;
+	void add_batches(std::vector<render::ParticleBatch>& batches) const;
+
+private:
+	struct Kind
+	{
+		model::AnimatedModel source;
+		uint32_t renderer_model = 0;
+		std::vector<ParticleLook> looks;
+		// of the first animation
+		std::vector<std::optional<uint32_t>> nodes;
+		bool has_changes = false;
+	};
+	struct Playing
+	{
+		const Kind* kind = nullptr;
+		glm::mat4 transform{1.0f};
+		float seconds = 0.0f;
+		bool is_lasting = false;
+		// of a lasting one: whether it is still wanted
+		bool is_wanted = true;
+		bool is_ending = false;
+		bool is_close = false;
+		std::vector<model::Pose> poses;
+		std::vector<glm::mat4> places;
+		std::vector<model::MaterialState> materials;
+		std::vector<model::ParticleCloud> clouds;
+		std::vector<std::vector<model::ParticleSprite>> sprites;
+	};
+
+	const formats::GameFiles& files;
+	const formats::CharacterCatalog& catalog;
+	model::TextureCache& textures;
+	render::Renderer& renderer;
+	world::EffectData data;
+	// by file; null if it can't be loaded
+	std::map<std::string, std::unique_ptr<Kind>> kinds;
+	std::map<uint64_t, Playing> playing;
+	std::map<std::string, uint64_t> lasting;
+	uint64_t next_number = 1;
+
+	const Kind* find_kind(const std::string& name);
+	// returns false if it is over
+	static bool advance(Playing& effect, float seconds);
+};
+} // namespace app

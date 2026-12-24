@@ -48,3 +48,11 @@ The effects in `Win32/Effects` are models with particles; `rpgstats_effectprotot
 - Other modifiers change them: color over their life (`NiColorData` from 0 to 1), growing and fading in seconds, rotation, gravity in a direction or to a point, drag. The rest does what a simulation needs anyway.
 - `NiPSysEmitterCtlr` has two animated values: how many particles there are per second, and whether there are any. If its interpolators are `NiBlend...`, the real ones are in the file's `NiControllerSequence`.
 - Other controllers move textures, go through several of them (`NiFlipController`) and change the color and opacity of materials.
+
+## Effects
+
+`rpgstats_effectprototypes.xml` has the names of all effects and their KFM files, relative to `Win32/Effects`. The `.item` next to it has the model with its sequence. `AutoDestroy="0"` means that an effect lasts until something ends it. Effects that fly point along the second axis; those for characters expect somebody who looks against it; blood squirts against the first axis.
+
+The controllers of materials and textures only have placeholders in such files. The sequence has the real interpolators, with these names of controllers: `SELF_ILLUM` for the emission, and `0-<map>-TT_TRANSLATE_U` (`_V`, `TT_ROTATE`, `TT_SCALE_U`, `_V`) for the place of a texture, where 0 is the base map, 1 the dark map and 2 the detail map.
+
+The modes in the flags of `NiAlphaProperty` are those of the old graphics cards: 0 one, 1 zero, 2 and 3 the source color and its inverse, 6 and 7 the same for its alpha. Zero with the inverse source color only takes light away: the pictures of blood are cyan and look red.

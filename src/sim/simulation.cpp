@@ -244,7 +244,7 @@ void Simulation::fight(std::size_t index)
 				continue;
 			}
 			const std::optional<glm::vec3> target = characters->find_aim(id, aim, aim_angle, aim_distance);
-			characters->shoot(id, target.value_or(aim), {.kind = rpg::DamageKind::Ranged, .strength = strength});
+			characters->shoot(id, target.value_or(aim), {.kind = rpg::DamageKind::Ranged, .strength = strength, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"});
 		}
 		if (seconds < attack.seconds) return;
 		player.attack.reset();

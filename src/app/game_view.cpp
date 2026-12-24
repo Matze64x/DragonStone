@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
@@ -71,7 +72,7 @@ void draw_text(const std::string& text, float height, bool grows_up, float size_
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), lighting_name(start.lighting_name), context(context), sounds(files, context.sounds), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), effects(files, scene.get_catalog(), scene.get_textures(), renderer), lighting_name(start.lighting_name), context(context), sounds(files, context.sounds), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
 {
 	if (!start.level_name.empty())
 	{
@@ -239,9 +240,15 @@ void GameView::change_level()
 		player_view.reset();
 		player_models.clear();
 		characters.clear();
+		effects.clear();
 		dress_player();
 	}
-	else characters.clear();
+	else
+	{
+		characters.clear();
+		effects.stop_all();
+	}
+	carried_effects.clear();
 	game->enter(scene.get_level());
 	sounds.enter(game->get_episode(), scene.get_level());
 	last_state = game->get_simulation()->get_player(own_player);
@@ -400,7 +407,58 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
 	characters.add_instances(all, get_index(game::Target::Kind::Character));
 	sounds.update_characters(*game, characters, *player_view, shown_position);
+	update_effects(shows_menu ? 0.0f : seconds);
+	effects.add_instances(all);
+	particles.assign(scene.get_particles().begin(), scene.get_particles().end());
+	effects.add_batches(particles);
 	instances = all;
+}
+
+void GameView::update_effects(float seconds)
+{
+	const auto to_transform = [](glm::vec3 position, float yaw) { return glm::rotate(glm::translate(glm::mat4(1.0f), position), -yaw, glm::vec3(0.0f, 0.0f, 1.0f)); };
+	// The effects for characters were made for somebody who looks backwards.
+	const auto to_character = [&](glm::vec3 position, float yaw) { return to_transform(position, yaw + std::acos(-1.0f)); };
+	const auto find_transform = [&](const game::Effect& effect) -> std::optional<glm::mat4>
+	{
+		// between two ticks, as everybody else
+		if (effect.carrier == game::Effect::Carrier::Character && effect.object == "player") return to_character(shown_position + glm::vec3(0.0f, 0.0f, effect.height), shown_yaw);
+		const std::optional<game::Game::EffectPlace> place = game->find_place(effect);
+		if (!place) return std::nullopt;
+		return effect.carrier == game::Effect::Carrier::Character ? to_character(place->position, place->yaw) : to_transform(place->position, place->yaw);
+	};
+	for (game::Effect& effect : game->take_effects())
+	{
+		const std::optional<glm::mat4> transform = find_transform(effect);
+		const uint64_t number = transform ? effects.begin(effect.name, *transform) : 0;
+		if (number != 0 && effect.carrier == game::Effect::Carrier::Character) carried_effects.emplace_back(number, std::move(effect));
+	}
+	std::erase_if(carried_effects, [&](const auto& carried)
+	{
+		const std::optional<glm::mat4> transform = find_transform(carried.second);
+		return !transform || !effects.move(carried.first, *transform);
+	});
+	for (const game::LastingEffect& lasting : game->get_lasting_effects())
+	{
+		if (const std::optional<glm::mat4> transform = find_transform(lasting.effect)) effects.show(std::format("story {} {} {}", int(lasting.effect.carrier), lasting.effect.object, lasting.effect.name), lasting.effect.name, *transform);
+	}
+	const sim::Characters& all = *game->get_simulation()->get_characters();
+	const float ahead = remaining_seconds - sim::seconds_per_tick;
+	for (const sim::Projectile& projectile : all.get_projectiles())
+	{
+		const float yaw = std::atan2(projectile.velocity.x, projectile.velocity.y);
+		const float pitch = std::atan2(projectile.velocity.z, glm::length(glm::vec2(projectile.velocity)));
+		effects.show(std::format("projectile {}", projectile.number), projectile.impact.flight_look, glm::rotate(to_transform(projectile.position + projectile.velocity * ahead, yaw), pitch, glm::vec3(1.0f, 0.0f, 0.0f)));
+	}
+	for (const sim::Zone& zone : all.get_zones()) effects.show(std::format("zone {}", zone.number), "Firewall", to_transform(zone.position, 0.0f));
+	for (std::size_t i = 0; i < all.get_count(); i++)
+	{
+		const sim::CharacterState& state = all.get_state(i);
+		for (const std::string& look : state.is_dead || !state.is_on_stage ? std::vector<std::string>() : all.get_looks(i)) effects.show(std::format("condition {} {}", i, look), look + "_Active", to_character(state.position, state.yaw));
+	}
+	const std::vector<rpg::ActiveEffect>& own = game->get_hero(own_player).effects;
+	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "healing"; })) effects.show("healing", "Healing_Active", to_character(shown_position, shown_yaw));
+	effects.update(camera.position, seconds);
 }
 
 bool GameView::place_story_camera()
@@ -461,7 +519,7 @@ render::View GameView::get_view(vk::Extent2D resolution) const
 	if (!player_view) return {};
 	render::Environment environment = scene.get_environment();
 	environment.exposure *= context.settings.brightness;
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = environment, .instances = instances, .particles = scene.get_particles()};
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = environment, .instances = instances, .particles = particles};
 }
 
 void GameView::draw_debug_ui()
@@ -547,31 +605,6 @@ void GameView::draw_fight()
 		const float font_size = unit * 0.6f;
 		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
 		list->AddText(ImGui::GetFont(), font_size, ImVec2(place->x - extent.x / 2.0f, place->y - extent.y - 3.0f), text_color, name.c_str());
-	}
-	// until there are real flames
-	for (const sim::Zone& zone : all.get_zones())
-	{
-		constexpr int count = 48;
-		const float time = scene.get_environment().seconds;
-		for (int i = 0; i < count; i++)
-		{
-			const float angle = float(i) / float(count) * 2.0f * std::acos(-1.0f);
-			const float phase = time * 1.7f + float(i) * 0.61f;
-			const float rise = phase - std::floor(phase);
-			const std::optional<ImVec2> flame = project(zone.position + glm::vec3(std::sin(angle) * zone.radius, std::cos(angle) * zone.radius, rise * 1.1f));
-			if (!flame) continue;
-			const float flame_size = std::clamp(unit * 5.0f / std::max(glm::distance(zone.position, camera.position), 1.0f), 1.5f, unit) * (1.0f - rise * 0.7f);
-			list->AddCircleFilled(*flame, flame_size, IM_COL32(255, int(190.0f - 130.0f * rise), 40, int(190.0f * (1.0f - rise))));
-		}
-	}
-	for (const sim::Projectile& projectile : all.get_projectiles())
-	{
-		const std::optional<ImVec2> front = project(projectile.position);
-		const std::optional<ImVec2> back = project(projectile.position - glm::normalize(projectile.velocity) * 0.8f);
-		if (!front || !back) continue;
-		const float size = std::clamp(unit * 4.0f / std::max(glm::distance(projectile.position, camera.position), 1.0f), 1.5f, unit);
-		if (projectile.impact.kind == rpg::DamageKind::Magic) list->AddCircleFilled(*front, size, IM_COL32(255, 150, 60, 230));
-		else list->AddLine(*back, *front, IM_COL32(230, 215, 180, 255), std::max(size * 0.4f, 1.5f));
 	}
 	draw_hero_bars();
 	draw_skill_bar();

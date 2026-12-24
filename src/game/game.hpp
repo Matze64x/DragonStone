@@ -32,6 +32,7 @@
 #include "world/characters.hpp"
 #include "world/episode.hpp"
 #include "world/factions.hpp"
+#include "world/effects.hpp"
 #include "world/item_data.hpp"
 #include "world/maps.hpp"
 #include "world/items.hpp"
@@ -212,6 +213,16 @@ public:
 	std::vector<Sound> take_sounds() { return std::exchange(sounds, {}); }
 	// nullopt if it isn't in the level
 	std::optional<glm::vec3> find_place(const Sound& sound) const;
+	// what has begun since the last call and ends by itself
+	std::vector<Effect> take_effects() { return std::exchange(effects, {}); }
+	const std::vector<LastingEffect>& get_lasting_effects() const { return lasting_effects; }
+	struct EffectPlace
+	{
+		glm::vec3 position{0.0f};
+		float yaw = 0.0f;
+	};
+	// nullopt if it isn't in the level
+	std::optional<EffectPlace> find_place(const Effect& effect) const;
 	const std::optional<Message>& get_message() const { return message; }
 	// a hint for the player; empty if there is none
 	const std::string& get_hint() const { return hint; }
@@ -298,6 +309,7 @@ private:
 	world::ItemData item_data;
 	world::SkillData skill_data;
 	world::MapData map_data;
+	world::EffectData effect_data;
 	// the story changes them
 	world::Factions factions;
 	world::Factions original_factions;
@@ -319,6 +331,8 @@ private:
 	std::vector<std::pair<std::string, std::string>> quest_log;
 	// by name
 	std::set<std::string> known_markers;
+	std::vector<LastingEffect> lasting_effects;
+	std::vector<Effect> effects;
 	// by player
 	std::vector<rpg::Hero> heroes{1};
 	uint64_t last_hit_tick = 0;
@@ -401,6 +415,7 @@ private:
 	void tick_timers();
 	void handle_reports();
 	void handle_blow(const sim::Characters::Report& report);
+	void add_blood(const sim::Characters::Report& report);
 	void handle_death(const sim::Characters::Report& report);
 	void tick_heroes();
 	void apply_attitudes(std::size_t character, const CharacterRecord& record);
@@ -429,6 +444,12 @@ private:
 	const world::Point* find_point(const std::string& name) const;
 	// those that are known from the beginning
 	void reset_markers();
+	void add_effect(Effect effect);
+	// until it is stopped
+	void add_lasting_effect(Effect effect, std::string ending);
+	void stop_effects(Effect::Carrier carrier, const std::string& object);
+	// that stays with the player
+	void add_player_effect(const std::string& name) { add_effect({.name = name, .carrier = Effect::Carrier::Character, .object = "player"}); }
 	void discover_markers();
 	bool is_here(const std::string& level_directory) const;
 	// one that the story knows; the owner is a character, a container or nobody
@@ -537,6 +558,12 @@ private:
 	void call_item_sound(Values parameters);
 	void call_load_sound_bank(Values parameters);
 	void call_show_marker(Values parameters);
+	void call_character_effect(Values parameters);
+	void call_character_stop_effect(Values parameters);
+	void call_trigger_effect(Values parameters);
+	void call_trigger_stop_effect(Values parameters);
+	void call_item_effect(Values parameters);
+	void call_item_stop_effect(Values parameters);
 	void call_hide_marker(Values parameters);
 	void call_forget_markers(Values parameters);
 	void call_unload_sound_bank(Values parameters);

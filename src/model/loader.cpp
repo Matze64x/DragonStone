@@ -548,7 +548,7 @@ private:
 		if (!specular || !specular->is_enabled) material.specular_color = glm::vec3(0.0f);
 		if (const auto* const alpha = find_property.template operator()<formats::NifAlpha>())
 		{
-			if (alpha->is_blended()) material.blend = alpha->is_additive() ? Material::Blend::Additive : Material::Blend::Alpha;
+			if (alpha->is_blended()) material.blend = alpha->is_additive() ? Material::Blend::Additive : alpha->is_filter() ? Material::Blend::Filter : Material::Blend::Alpha;
 			material.ignores_alpha = !alpha->uses_alpha();
 			if (alpha->is_tested()) material.alpha_threshold = float(alpha->threshold) / 255.0f;
 		}

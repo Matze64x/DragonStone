@@ -85,6 +85,36 @@ struct LaterEvent
 	story::Tuple parameters;
 };
 
+// something that is only there to be seen, such as magic lights and blood
+struct Effect
+{
+	enum class Carrier
+	{
+		// it is at its position
+		None,
+		Character,
+		Item,
+		Trigger
+	};
+
+	std::string name;
+	Carrier carrier = Carrier::None;
+	// in lower case; it is where that is
+	std::string object;
+	glm::vec3 position{0.0f};
+	float yaw = 0.0f;
+	// above it
+	float height = 0.0f;
+};
+
+// one that stays until the story ends it
+struct LastingEffect
+{
+	Effect effect;
+	// what is shown then; may be empty
+	std::string ending;
+};
+
 // the story wants to know when a character comes into an area
 struct Registration
 {
@@ -120,6 +150,7 @@ struct SaveData
 	std::vector<std::pair<std::string, std::string>> quest_log;
 	// on the map; nullopt in older saved games
 	std::optional<std::set<std::string>> known_markers;
+	std::vector<LastingEffect> lasting_effects;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

@@ -1,5 +1,6 @@
 // what fights mean for the players and the story
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <utility>
@@ -85,6 +86,25 @@ std::string Game::get_object(sim::CharacterId id) const
 	return id >= sim::first_character_id && index < characters.get_count() ? "CHARACTER_" + characters.get_source(index).name : std::string();
 }
 
+void Game::add_blood(const sim::Characters::Report& report)
+{
+	const sim::Characters& characters = *simulation->get_characters();
+	const std::optional<glm::vec3> middle = characters.find_middle(report.victim);
+	const rpg::Fighter* const victim = characters.find_fighter(report.victim);
+	if (!middle || !victim) return;
+	// away from whoever has struck
+	const std::optional<glm::vec3> other = characters.find_middle(report.attacker);
+	const glm::vec3 way = other ? *middle - *other : glm::vec3(0.0f, 1.0f, 0.0f);
+	// the effects squirt it to the left
+	const float yaw = std::atan2(way.x, way.y) + std::acos(-1.0f) / 2.0f;
+	const float part = report.blow.damage / std::max(victim->max_health, 1.0f);
+	const std::size_t size = report.blow.is_critical || part > 0.25f ? 2 : part > 0.08f ? 1 : 0;
+	static const std::array<std::string, 3> human_blood{"Blood_Small", "Blood_Medium", "Blood_Large"};
+	const world::Character::Effects* const looks = is_player(report.victim) ? nullptr : &characters.get_source(std::size_t(report.victim - sim::first_character_id)).effects;
+	add_effect({.name = looks ? looks->blood[size] : human_blood[size], .position = *middle, .yaw = yaw});
+	if (report.blow.is_critical) add_effect({.name = looks ? looks->spark : "hit_spark", .position = *middle, .yaw = yaw});
+}
+
 void Game::handle_blow(const sim::Characters::Report& report)
 {
 	const sim::Characters& characters = *simulation->get_characters();
@@ -96,6 +116,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		const std::string tag = is_player(report.victim) ? "Player" : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
 		const std::string object = is_player(report.victim) ? std::string("player") : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
 		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? "HumanMale_Hit" : "", .object = object});
+		add_blood(report);
 		if (report.blow.is_critical) add_sound({.kind = Sound::Kind::Event, .name = "CriticalHit", .other_name = {}, .object = object});
 	}
 	if (is_player(report.attacker)) simulation->alert_player(std::size_t(report.attacker));
@@ -121,7 +142,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		rpg::Hero& hero = heroes.front();
 		if (const world::Skill::Level* const leech = roll("life leech", 2)) hero.health = std::min(hero.health + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_health(hero)));
 		if (const world::Skill::Level* const leech = roll("mana leech", 2)) hero.mana = std::min(hero.mana + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_mana(hero)));
-		if (const world::Skill::Level* const bleeding = roll("bleed", 1); bleeding && bleeding->get(3) > 0.0f) simulation->get_characters()->add_condition(report.attacker, report.victim, {.kind = sim::Condition::Kind::Burning, .seconds = bleeding->get(3), .value = report.blow.damage * bleeding->get(2) / 100.0f / bleeding->get(3)});
+		if (const world::Skill::Level* const bleeding = roll("bleed", 1); bleeding && bleeding->get(3) > 0.0f) simulation->get_characters()->add_condition(report.attacker, report.victim, {.kind = sim::Condition::Kind::Burning, .seconds = bleeding->get(3), .value = report.blow.damage * bleeding->get(2) / 100.0f / bleeding->get(3), .look = "Bleeding"});
 	}
 	if (is_player(report.victim) && !is_player(report.attacker) && !is_dead(0))
 	{

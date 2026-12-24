@@ -41,7 +41,7 @@ private:
 		uint32_t texture = 0;
 		uint32_t first = 0;
 		uint32_t count = 0;
-		bool is_additive = false;
+		model::Material::Blend blend = model::Material::Blend::Alpha;
 		bool ignores_alpha = false;
 	};
 

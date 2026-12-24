@@ -7,6 +7,7 @@
 #include "formats/xml_writer.hpp"
 #include "world/characters.hpp"
 #include "world/dialogs.hpp"
+#include "world/effects.hpp"
 #include "world/episode.hpp"
 #include "world/factions.hpp"
 #include "world/item_data.hpp"
@@ -352,4 +353,19 @@ TEST_CASE("a book has pages")
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({{"Books\\English\\Win32\\Counting.xml", to_file(book)}}))});
 	CHECK(world::load_book(files, "counting") == std::vector<std::string>{"One.\n\nTwo.", "Three."});
 	CHECK(world::load_book(files, "Reading").empty());
+}
+
+TEST_CASE("effects have a model with its animations")
+{
+	const auto make_effect = [](const std::string& name, const std::string& file, const std::string& ends) { return make_element("effect", {{"Name", name}, {"KFMFileName", file}, {"AutoDestroy", ends}}); };
+	const TestElement list = make_element("root", {}, {make_element("effectprototypes", {}, {make_effect("Spark", "Sparks\\Spark_A.kfm", "1"), make_effect("Glow", "Glow.kfm", "0"), make_effect("Lost", "Lost.kfm", "0")})});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({{"rpgstats_effectprototypes.xml", to_file(list)}, {"Win32\\Effects\\Sparks\\Spark_A.item", "x"}, {"Win32\\Effects\\Glow.item", "x"}}))});
+	const world::EffectData data = world::load_effect_data(files);
+	REQUIRE(data.find("SPARK"));
+	CHECK(data.find("spark")->model_file == "win32/effects/sparks/spark_a.item");
+	CHECK_FALSE(data.find("spark")->is_lasting);
+	CHECK(data.find("Glow")->is_lasting);
+	// it has no file
+	CHECK_FALSE(data.find("Lost"));
 }

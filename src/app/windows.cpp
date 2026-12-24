@@ -746,15 +746,15 @@ void GameView::draw_hero_bars()
 	if (const int amount = count(rpg::restores_health); amount > 0) draw_line(list, *ui.text, 25.0f * scale, ImVec2(corner.x - 8.0f * scale, y), text_color, std::format("{}: {}", context.keys.get_name(KeyAction::Health), amount), Alignment::Right);
 	if (const int amount = count(rpg::restores_mana); amount > 0) draw_line(list, *ui.text, 25.0f * scale, ImVec2(corner.x + (frame.width + 8.0f) * scale, y), text_color, std::format("{}: {}", context.keys.get_name(KeyAction::Mana), amount));
 	// what works at the moment
-	std::string effects;
+	std::string names;
 	std::string_view last_source;
 	for (const rpg::ActiveEffect& effect : hero.effects)
 	{
 		// a skill may have several
 		if (!effect.source.empty() && effect.source == last_source) continue;
 		last_source = effect.source;
-		effects += std::format("{}{} {:.0f} s", effects.empty() ? "" : ", ", !effect.source.empty() ? effect.source : effect.type == "mmr" ? "armor" : effect.type, std::ceil(effect.seconds));
+		names += std::format("{}{} {:.0f} s", names.empty() ? "" : ", ", !effect.source.empty() ? effect.source : effect.type == "mmr" ? "armor" : effect.type, std::ceil(effect.seconds));
 	}
-	draw_line(list, *ui.text, 25.0f * scale, ImVec2(screen.x / 2.0f, corner.y - 18.0f * scale), text_color, effects, Alignment::Middle);
+	draw_line(list, *ui.text, 25.0f * scale, ImVec2(screen.x / 2.0f, corner.y - 18.0f * scale), text_color, names, Alignment::Middle);
 }
 } // namespace app

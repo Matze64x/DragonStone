@@ -216,6 +216,8 @@ struct NifAlpha : NifObject
 	bool is_blended() const { return flags & 1; }
 	// the part of the flags that tells how the color behind is used
 	bool is_additive() const { return ((flags >> 5) & 15) == 0; }
+	// only takes its color away from the one behind
+	bool is_filter() const { return ((flags >> 1) & 15) == 1 && ((flags >> 5) & 15) == 3; }
 	// otherwise, all of the color is used, however transparent it is
 	bool uses_alpha() const { return ((flags >> 1) & 15) != 0; }
 	bool is_tested() const { return flags & 0x200; }

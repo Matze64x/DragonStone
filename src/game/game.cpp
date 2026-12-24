@@ -45,7 +45,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), factions(world::load_factions(files, setup.episode)), original_factions(factions), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), effect_data(world::load_effect_data(files)), factions(world::load_factions(files, setup.episode)), original_factions(factions), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
@@ -291,6 +291,11 @@ void Game::handle_reports()
 			case sim::Characters::Report::Kind::Death: handle_death(report); break;
 		}
 	}
+	for (sim::Effect& effect : characters.take_effects())
+	{
+		const bool is_carried = effect.carrier >= sim::first_character_id;
+		add_effect({.name = std::move(effect.name), .carrier = is_carried ? Effect::Carrier::Character : Effect::Carrier::None, .object = is_carried ? formats::to_lower(characters.get_source(std::size_t(effect.carrier - sim::first_character_id)).name) : std::string(), .position = effect.position, .yaw = effect.yaw});
+	}
 	for (std::string& problem : characters.take_problems()) problems.push_back(std::move(problem));
 }
 
@@ -337,6 +342,62 @@ std::optional<glm::vec3> Game::find_place(const Sound& sound) const
 	if (sound.object == player_name) return simulation->get_player(0).position;
 	const std::optional<std::size_t> character = find_character(sound.object);
 	return character ? std::optional(simulation->get_characters()->get_state(*character).position) : std::nullopt;
+}
+
+std::optional<Game::EffectPlace> Game::find_place(const Effect& effect) const
+{
+	if (!simulation || !level) return std::nullopt;
+	const glm::vec3 offset(0.0f, 0.0f, effect.height);
+	switch (effect.carrier)
+	{
+		case Effect::Carrier::None: break;
+		case Effect::Carrier::Character:
+		{
+			if (effect.object == player_name) return EffectPlace{.position = simulation->get_player(0).position + offset, .yaw = simulation->get_player(0).yaw};
+			const std::optional<std::size_t> character = find_character(effect.object);
+			if (!character || !simulation->get_characters()->get_state(*character).is_on_stage) return std::nullopt;
+			const sim::CharacterState& state = simulation->get_characters()->get_state(*character);
+			return EffectPlace{.position = state.position + offset, .yaw = state.yaw};
+		}
+		case Effect::Carrier::Item:
+		{
+			const auto item = std::ranges::find(level->items, effect.object, &world::Item::id);
+			if (item == level->items.end() || !is_item_visible(*item)) return std::nullopt;
+			return EffectPlace{.position = glm::vec3(get_item_transform(*item)[3]) + offset};
+		}
+		case Effect::Carrier::Trigger:
+		{
+			const world::Point* const point = find_point(effect.object);
+			if (!point || !is_here(point->level_directory)) return std::nullopt;
+			return EffectPlace{.position = point->position + offset, .yaw = std::atan2(point->direction.x, point->direction.y)};
+		}
+	}
+	return EffectPlace{.position = effect.position + offset, .yaw = effect.yaw};
+}
+
+void Game::add_effect(Effect effect)
+{
+	// nobody may look
+	constexpr std::size_t max_count = 200;
+	if (!effect.name.empty() && effects.size() < max_count) effects.push_back(std::move(effect));
+}
+
+void Game::add_lasting_effect(Effect effect, std::string ending)
+{
+	const auto is_same = [&](const LastingEffect& other) { return other.effect.name == effect.name && other.effect.carrier == effect.carrier && other.effect.object == effect.object; };
+	if (!effect.name.empty() && std::ranges::none_of(lasting_effects, is_same)) lasting_effects.push_back({.effect = std::move(effect), .ending = std::move(ending)});
+}
+
+void Game::stop_effects(Effect::Carrier carrier, const std::string& object)
+{
+	std::erase_if(lasting_effects, [&](const LastingEffect& lasting)
+	{
+		if (lasting.effect.carrier != carrier || lasting.effect.object != object) return false;
+		Effect ending = lasting.effect;
+		ending.name = lasting.ending;
+		add_effect(std::move(ending));
+		return true;
+	});
 }
 
 std::optional<Game::Speaker> Game::find_speaker(const DialogPlayer& player, const std::string& speaker) const

@@ -10,6 +10,7 @@
 #include <string>
 #include <unordered_map>
 #include <variant>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -96,6 +97,8 @@ struct Condition
 	float value = 0.0f;
 	// in percent
 	float chance = 100.0f;
+	// Names its effects: "Burning" is for "Burning_Impact", "Burning_Active" and "Burning_Ending". May be empty.
+	std::string look;
 };
 
 // what a blow, an arrow or a spell does to somebody
@@ -110,6 +113,19 @@ struct Impact
 	float knockdown_chance = 0.0f;
 	// whoever has less than this part of its health left dies at once
 	float deadly_part = 0.0f;
+	// Of what flies: the names of effects, on the way and where it ends. May be empty.
+	std::string flight_look;
+	std::string end_look;
+};
+
+// something short that is only there to be seen
+struct Effect
+{
+	std::string name;
+	glm::vec3 position{0.0f};
+	float yaw = 0.0f;
+	// it stays with whoever that is; the position doesn't count then
+	CharacterId carrier = no_character;
 };
 
 // an arrow or a spell on its way
@@ -125,6 +141,8 @@ struct Projectile
 	// that it turns to; may be nobody
 	CharacterId target = no_character;
 	uint64_t end_tick = 0;
+	// different for all of them
+	uint64_t number = 0;
 };
 
 // a place that does something to all enemies of its owner
@@ -135,6 +153,7 @@ struct Zone
 	CharacterId owner = no_character;
 	Condition condition;
 	uint64_t end_tick = 0;
+	uint64_t number = 0;
 };
 
 // The characters of a level that no player controls. Scripts tell them what to do.
@@ -211,6 +230,7 @@ public:
 	void cancel_orders(std::size_t character);
 	// since the last call
 	std::vector<Report> take_reports();
+	std::vector<Effect> take_effects() { return std::exchange(effects, {}); }
 	const world::Character& get_source(std::size_t character) const;
 	const CharacterState& get_state(std::size_t character) const;
 	// The players by their numbers. Has to be called once for every tick.
@@ -243,6 +263,8 @@ public:
 	std::vector<CharacterId> find_enemies(CharacterId of, float max_distance) const;
 	std::optional<glm::vec3> find_middle(CharacterId id) const;
 	bool has_condition(std::size_t character, Condition::Kind kind) const;
+	// the names of its conditions for effects
+	std::vector<std::string> get_looks(std::size_t character) const;
 	// The way to the middle of the enemy that is nearest to this direction. The angle is how much it may be to the side.
 	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	void shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f, CharacterId target = no_character);
@@ -322,6 +344,8 @@ private:
 		// may begin to strike while it still runs
 		bool runs_in = false;
 		float strength = 1.0f;
+		// of Spell, in lower case
+		std::string spell;
 		Chase chase;
 		// once it is close enough
 		bool has_begun = false;
@@ -437,6 +461,9 @@ private:
 	std::vector<PlayerBody> players;
 	std::vector<rpg::Fighter> player_fighters;
 	std::vector<Projectile> projectiles;
+	std::vector<Effect> effects;
+	// of projectiles and zones
+	uint64_t next_number = 1;
 	std::vector<Zone> zones;
 	world::Factions factions;
 	// The first one is that of the players. What they think of each other is only worked out once.
@@ -499,6 +526,8 @@ private:
 	std::string find_attack(const Character& character, Attack::Kind kind, bool runs_in, uint32_t choice) const;
 	std::string find_variant(const Character& character, const std::string& name) const;
 	void begin_attack(Character& character, Attack& attack, const std::string& animation, uint64_t& end_tick);
+	// what somebody throws or shoots
+	static Impact make_shot(const Character& character, const Attack& attack);
 	void launch(Projectile projectile, glm::vec3 direction);
 	void stagger(Character& character, const std::string& animation);
 	void tick_conditions(Character& character);

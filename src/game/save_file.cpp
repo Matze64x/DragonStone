@@ -17,10 +17,11 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 3;
+constexpr uint32_t format_version = 4;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
+constexpr uint32_t effect_version = 4;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -310,6 +311,13 @@ void transfer(Archive& archive, rpg::Hero& value)
 }
 
 template<class Archive>
+void transfer(Archive& archive, LastingEffect& value)
+{
+	transfer_enum(archive, value.effect.carrier, Effect::Carrier::Trigger);
+	transfer_all(archive, value.effect.name, value.effect.object, value.effect.position, value.effect.yaw, value.effect.height, value.ending);
+}
+
+template<class Archive>
 void transfer(Archive& archive, SaveData::Present& value)
 {
 	transfer_all(archive, value.name, value.prototype, value.memory.position, value.memory.yaw, value.memory.health, value.memory.is_dead, value.memory.start_position);
@@ -322,6 +330,7 @@ void transfer(Archive& archive, SaveData& value)
 	transfer_all(archive, value.place, value.story.goals, value.story.facts, value.story.random, value.character_records, value.item_records, value.hidden_scenery, value.global_events, value.dialog_flags, value.faction_attitudes, value.timers, value.later_events, value.registrations, value.quest_log, value.heroes, value.characters, value.created_count, value.random, value.tick_count);
 	require(value.heroes.size() == 1);
 	if (archive.version >= marker_version) transfer(archive, value.known_markers);
+	if (archive.version >= effect_version) transfer(archive, value.lasting_effects);
 }
 
 // FNV-1a; against damage, not against cheating

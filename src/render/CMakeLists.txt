@@ -1,4 +1,5 @@
 add_library(render STATIC
+	blending.hpp
 	frustum.hpp
 	model_renderer.cpp
 	model_renderer.hpp

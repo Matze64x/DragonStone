@@ -47,6 +47,9 @@ struct Area
 	std::vector<glm::vec2> corners;
 	float bottom = 0.0f;
 	float top = 0.0f;
+	// for those that hurt: how much in a second, and for how long after one has left
+	float damage = 0.0f;
+	float burn_seconds = 0.0f;
 
 	bool contains(glm::vec3 position) const;
 };

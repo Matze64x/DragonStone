@@ -151,8 +151,8 @@ bool is_dragon_skill(const std::string& name)
 
 int get_dragon_points(const Hero& hero, const world::SkillData& data)
 {
-	// one for each level of the hero
-	int points = hero.level;
+	// one for each level of the hero, and what others gave
+	int points = hero.level + hero.dragon_points;
 	for (const auto& [name, level] : hero.skills)
 	{
 		const world::Skill* const skill = is_dragon_skill(name) ? data.find(name) : nullptr;

@@ -83,6 +83,8 @@ private:
 	std::vector<render::ParticleBatch> particles;
 	std::optional<CharacterView> player_view;
 	std::string lighting_name;
+	// what the story wanted last
+	std::string story_lighting;
 	std::unique_ptr<game::Game> game;
 	MenuContext& context;
 	GameSounds sounds;

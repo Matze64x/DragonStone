@@ -59,6 +59,10 @@ struct CharacterRecord
 	int opinion = 0;
 	// for trainers: up to which level of skills the story lets them teach everything
 	int lesson_limit = 0;
+	// whether it can't be moved, if the story has decided it
+	std::optional<bool> is_fixed;
+	// whom the story lets it follow; empty for nobody
+	std::string leader;
 };
 
 struct ItemRecord
@@ -150,6 +154,8 @@ struct ItemMove
 	float seconds = 0.0f;
 	// whether it begins and ends slowly
 	bool is_smooth = false;
+	// whether it is gone afterwards, like secret walls
+	bool vanishes = false;
 };
 
 // everything that a saved game has
@@ -194,6 +200,10 @@ struct SaveData
 	std::map<std::string, std::string> item_links;
 	// the characters that a platform takes along, although they don't stand on it, by its name
 	std::map<std::string, std::string> passengers;
+	// those that only hurt whom the story registers
+	std::set<std::string> choosy_areas;
+	// what the story has chosen for the level, such as "Night"; may be empty
+	std::string lighting;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

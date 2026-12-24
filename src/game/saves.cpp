@@ -20,7 +20,7 @@ bool Game::take_autosave_request()
 SaveData Game::save()
 {
 	const sim::PlayerState& player = simulation->get_player(0);
-	SaveData data{.episode = setup.episode, .place = {.level_directory = level_name, .position = player.position, .yaw = player.yaw}, .story = story_machine->get_state(), .character_records = character_records, .item_records = item_records, .hidden_scenery = hidden_scenery, .global_events = global_events, .dialog_flags = dialog_flags, .faction_attitudes = faction_changes, .timers = timers, .later_events = later_events, .registrations = registrations, .quest_log = quest_log, .known_markers = known_markers, .lasting_effects = lasting_effects, .closed_shrines = closed_shrines, .summons = summons, .can_be_dragon = can_be_dragon, .disabled_dragon_zones = disabled_dragon_zones, .known_formulas = known_formulas, .has_creature = has_creature, .item_moves = item_moves, .item_links = item_links, .passengers = passengers, .heroes = heroes, .characters = {}, .created_count = created_count, .random = random.get_state(), .tick_count = tick_count};
+	SaveData data{.episode = setup.episode, .place = {.level_directory = level_name, .position = player.position, .yaw = player.yaw}, .story = story_machine->get_state(), .character_records = character_records, .item_records = item_records, .hidden_scenery = hidden_scenery, .global_events = global_events, .dialog_flags = dialog_flags, .faction_attitudes = faction_changes, .timers = timers, .later_events = later_events, .registrations = registrations, .quest_log = quest_log, .known_markers = known_markers, .lasting_effects = lasting_effects, .closed_shrines = closed_shrines, .summons = summons, .can_be_dragon = can_be_dragon, .disabled_dragon_zones = disabled_dragon_zones, .known_formulas = known_formulas, .has_creature = has_creature, .item_moves = item_moves, .item_links = item_links, .passengers = passengers, .choosy_areas = choosy_areas, .lighting = lighting, .heroes = heroes, .characters = {}, .created_count = created_count, .random = random.get_state(), .tick_count = tick_count};
 	const sim::Characters& characters = *simulation->get_characters();
 	for (std::size_t i = 0; i < characters.get_count(); i++)
 	{
@@ -89,6 +89,9 @@ void Game::load(SaveData data)
 	item_moves = std::move(data.item_moves);
 	item_links = std::move(data.item_links);
 	passengers = std::move(data.passengers);
+	choosy_areas = std::move(data.choosy_areas);
+	lighting = std::move(data.lighting);
+	burns.clear();
 	workshop.reset();
 	heroes = std::move(data.heroes);
 	created_count = data.created_count;

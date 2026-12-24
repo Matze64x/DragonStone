@@ -143,6 +143,8 @@ void Game::enter(const world::Level& new_level)
 		for (Registration& registration : registrations) registration.is_inside = false;
 	}
 	camera_shot.reset();
+	burns.clear();
+	if (is_new) lighting.clear();
 	const world::LevelName name = world::split_level(level_name);
 	wants_autosave = wants_autosave || is_new;
 	if (is_new) raise("EngineRegionLoaded", {std::string(engine_object), name.region, name.part});
@@ -200,6 +202,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_dialogs();
 	tick_timers();
 	tick_areas();
+	tick_burns();
 	if (open_container && glm::distance(open_container_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_container.reset();
 	if (open_shrine && glm::distance(open_shrine_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_shrine = nullptr;
 	if (is_watching)
@@ -716,6 +719,8 @@ void Game::update_character(const std::string& name)
 	if (record.place) characters.teleport(*character, record.place->position, record.place->yaw);
 	if (record.script && formats::to_lower(*record.script) != formats::to_lower(characters.get_source(*character).script)) characters.set_script(*character, *record.script);
 	characters.set_speeds(*character, record.walking_speed, record.running_speed);
+	if (record.is_fixed) characters.set_fixed(*character, *record.is_fixed);
+	if (!record.leader.empty()) follow_leader(*character, record.leader);
 }
 
 void Game::move_character(const std::string& name, const std::string& point_name)

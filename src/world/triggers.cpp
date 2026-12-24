@@ -1,5 +1,6 @@
 #include "world/triggers.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -89,6 +90,12 @@ Triggers load_triggers(const formats::GameFiles& files, Episode episode)
 			{
 				area->level_directory = std::move(level);
 				area->kind = to_kind(type);
+				if (const std::optional<formats::XmlElement> effect = contents->find_child("Trigger_EffectArea"))
+				{
+					constexpr float min_interval = 0.1f;
+					area->damage = std::max(parse_float(effect->find_attribute("DamagePerTick").value_or("0")), 0.0f) / std::max(parse_float(effect->find_attribute("TickInterval").value_or("1")), min_interval);
+					area->burn_seconds = std::max(parse_float(effect->find_attribute("ExposureTime").value_or("0")), 0.0f);
+				}
 				triggers.areas.try_emplace(name, std::move(*area));
 			}
 			else if (std::optional<Point> point = read_point(*contents))

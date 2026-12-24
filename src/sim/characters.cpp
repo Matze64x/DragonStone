@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -194,6 +195,34 @@ void Characters::order_animation(std::size_t index, const std::string& animation
 	character.state.animation = formats::to_lower(animation);
 	character.state.animation_tick = tick_count;
 	character.order = Order{.action = {.task = Animate(), .end_tick = std::max(get_tick_in(double(get_animation_time(character, character.state.animation))), tick_count + 1)}, .text = text};
+}
+
+void Characters::order_approach(std::size_t index, CharacterId target, const std::string& text)
+{
+	constexpr double max_seconds = 120.0;
+	constexpr float gap = 1.0f;
+	constexpr float usual_radius = 0.4f;
+	constexpr float run_distance = 8.0f;
+	Character& character = characters.at(index);
+	const Character* const other = find(target);
+	const float distance = character.source.radius + (other ? other->source.radius : usual_radius) + gap;
+	character.order = Order{.action = {.task = Follow{.target = target, .min_distance = distance, .max_distance = distance + run_distance, .abandon_distance = std::numeric_limits<float>::max(), .ends = true}, .end_tick = get_tick_in(max_seconds)}, .text = text};
+}
+
+void Characters::order_follow(std::size_t character, CharacterId target, float min_distance, float max_distance, float abandon_distance)
+{
+	characters.at(character).order = Order{.action = {.task = Follow{.target = target, .min_distance = min_distance, .max_distance = max_distance, .abandon_distance = abandon_distance}, .end_tick = std::numeric_limits<uint64_t>::max()}, .text = {}};
+}
+
+void Characters::order_turn(std::size_t character, float yaw)
+{
+	constexpr double max_seconds = 3.0;
+	characters.at(character).order = Order{.action = {.task = Turn{.yaw = yaw}, .end_tick = get_tick_in(max_seconds)}, .text = {}};
+}
+
+void Characters::set_fixed(std::size_t character, bool is_fixed)
+{
+	characters.at(character).source.is_fixed = is_fixed;
 }
 
 void Characters::cancel_orders(std::size_t character)
@@ -408,7 +437,7 @@ bool Characters::act(Character& character, Follow& follow)
 	if (distance <= follow.min_distance)
 	{
 		follow.chase = {};
-		return false;
+		return follow.ends;
 	}
 	chase(character, follow.chase, *target, distance > follow.max_distance ? character.running_speed : character.source.walking_speed);
 	return false;

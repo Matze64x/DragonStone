@@ -49,6 +49,8 @@ std::span<const story::Value> skip_engine(std::span<const story::Value> paramete
 {
 	return get_text(parameters, 0) == engine_object ? parameters.subspan(1) : parameters;
 }
+
+constexpr uint64_t shake_ticks = 48;
 } // namespace
 
 void Game::add_story_calls()
@@ -144,6 +146,17 @@ void Game::add_story_calls()
 		{"ItemPlayAnimation", &Game::call_item_play_animation},
 		{"ItemLinkToItem", &Game::call_item_link},
 		{"ItemLinkToCharacter", &Game::call_item_link_to_character},
+		{"ItemFade", &Game::call_item_vanish},
+		{"CharacterMoveTo", &Game::call_character_move_to},
+		{"CharacterFollowCharacter", &Game::call_character_follow},
+		{"CharacterLookAtTriggerDirection", &Game::call_character_look_along},
+		{"CharacterSetFreezePhysics", &Game::call_character_set_fixed},
+		{"CharacterApplyDamage", &Game::call_character_apply_damage},
+		{"CharacterAddDragonSkillPoints", &Game::call_add_dragon_points},
+		{"CharacterSetSkillCap", &Game::call_set_skill_cap},
+		{"TriggerDamageEffectUseRegistered", &Game::call_area_set_choosy},
+		{"EngineCameraShake", &Game::call_camera_shake},
+		{"SetLightSettings", &Game::call_set_lighting},
 		{"EngineCutsceneStart", &Game::call_cutscene_start},
 		{"EngineCutsceneStop", &Game::call_cutscene_stop},
 		{"EngineAutosave", &Game::call_autosave},
@@ -178,6 +191,8 @@ void Game::add_story_calls()
 		{"EngineSetGarbageMultiplier", &Game::call_nothing},
 		{"EngineClearGarbage", &Game::call_nothing},
 		{"ItemSetForceLoaded", &Game::call_nothing},
+		// it only hides what is loaded in advance and isn't there yet
+		{"ItemSetVisible", &Game::call_nothing},
 		{"EnginePlatformForceLoad", &Game::call_nothing},
 		{"EnginePlatformForceUnload", &Game::call_nothing},
 		{"CharacterSetMorphInMem", &Game::call_nothing},
@@ -331,6 +346,7 @@ void Game::order_character(const std::string& name, const std::string& point_nam
 {
 	const world::Point* const point = find_point(point_name);
 	if (!point || name == player_name) return;
+	character_records[name].leader.clear();
 	const std::optional<std::size_t> character = find_character(name);
 	const bool can_walk = character && is_here(point->level_directory);
 	// whoever comes back later finds it there
@@ -360,8 +376,97 @@ void Game::call_character_look_at_character(Values parameters)
 	if (character && (other || get_name(parameters, 1) == player_name)) simulation->get_characters()->look_at(*character, other ? simulation->get_characters()->get_state(*other).position : simulation->get_player(0).position);
 }
 
+void Game::call_character_move_to(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const std::string target = get_name(parameters, 1);
+	const std::string& text = get_text(parameters, 2);
+	if (get_text(parameters, 1).starts_with("TRIGGER_")) return order_character(name, target, false, text);
+	character_records[name].leader.clear();
+	const std::optional<std::size_t> character = find_character(name);
+	const std::optional<std::size_t> other = find_character(target);
+	if (character && (other || target == player_name)) simulation->get_characters()->order_approach(*character, other ? sim::Characters::to_id(*other) : sim::CharacterId(0), text);
+	// the story waits for it
+	else if (!text.empty()) raise("CharacterTextEvent", {"CHARACTER_" + name, text});
+}
+
+void Game::follow_leader(std::size_t character, const std::string& leader)
+{
+	constexpr float min_distance = 2.0f;
+	constexpr float max_distance = 4.0f;
+	constexpr float abandon_distance = 1000.0f;
+	const std::optional<std::size_t> other = find_character(leader);
+	if (other || leader == player_name) simulation->get_characters()->order_follow(character, other ? sim::Characters::to_id(*other) : sim::CharacterId(0), min_distance, max_distance, abandon_distance);
+}
+
+void Game::call_character_follow(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	std::string& leader = character_records[name].leader;
+	leader = get_name(parameters, 1);
+	if (const std::optional<std::size_t> character = find_character(name)) follow_leader(*character, leader);
+}
+
+void Game::call_character_look_along(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const world::Point* const point = find_point(get_name(parameters, 1));
+	if (!point || !simulation) return;
+	const float yaw = std::atan2(point->direction.x, point->direction.y);
+	if (name == player_name) simulation->move_player(0, simulation->get_player(0).position, yaw);
+	else if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->order_turn(*character, yaw);
+}
+
+void Game::call_character_set_fixed(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const bool is_fixed = get_integer(parameters, 1) != 0;
+	if (name == player_name) return;
+	character_records[name].is_fixed = is_fixed;
+	if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_fixed(*character, is_fixed);
+}
+
+void Game::call_character_apply_damage(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name && simulation) hurt_player(0, std::max(get_number(parameters, 1), 0.0f));
+}
+
+void Game::call_add_dragon_points(Values parameters)
+{
+	heroes.front().dragon_points += std::max(get_integer(parameters, 1), 0);
+}
+
+void Game::call_set_skill_cap(Values parameters)
+{
+	int& cap = heroes.front().skill_caps[formats::to_lower(get_text(parameters, 1))];
+	cap = std::max(cap, get_integer(parameters, 2));
+}
+
+void Game::call_area_set_choosy(Values parameters)
+{
+	const std::string area = get_name(parameters, 0);
+	if (get_integer(parameters, 1) != 0) choosy_areas.insert(area);
+	else choosy_areas.erase(area);
+}
+
+void Game::call_camera_shake(Values)
+{
+	shake_end_tick = tick_count + shake_ticks;
+}
+
+float Game::get_shaking() const
+{
+	return shake_end_tick > tick_count ? std::min(float(shake_end_tick - tick_count) / float(shake_ticks), 1.0f) : 0.0f;
+}
+
+void Game::call_set_lighting(Values parameters)
+{
+	lighting = get_text(parameters, 1);
+}
+
 void Game::call_character_cancel_orders(Values parameters)
 {
+	character_records[get_name(parameters, 0)].leader.clear();
 	if (const std::optional<std::size_t> character = find_character(get_name(parameters, 0))) simulation->get_characters()->cancel_orders(*character);
 }
 
@@ -994,6 +1099,11 @@ void Game::move_platform(Values parameters, bool is_smooth)
 void Game::call_item_play_animation(Values parameters)
 {
 	play_animation(get_name(parameters, 0), get_text(parameters, 1));
+}
+
+void Game::call_item_vanish(Values parameters)
+{
+	vanish_item(get_name(parameters, 0), get_number(parameters, 1));
 }
 
 void Game::call_item_link(Values parameters)

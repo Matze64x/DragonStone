@@ -349,6 +349,10 @@ public:
 	const std::optional<Workshop>& get_workshop() const { return workshop; }
 	// how black the story wants the picture to be, from 0 to 1
 	float get_darkness() const;
+	// how much the camera shakes, from 0 to 1
+	float get_shaking() const;
+	// the name of the light that the level has now; empty for the usual one
+	const std::string& get_lighting() const { return lighting; }
 	// of the trainer in the workshop
 	std::vector<world::Lesson> get_lessons() const;
 	// those that somebody has explained, and those in the bag; only for potions, or only for enchanting
@@ -528,6 +532,16 @@ private:
 		float seconds = 0.0f;
 	};
 	Fade fade;
+	uint64_t shake_end_tick = 0;
+	std::string lighting;
+	std::set<std::string> choosy_areas;
+	// by player: how much fire or poison hurts, also for a while after leaving it
+	struct Burn
+	{
+		float damage = 0.0f;
+		uint64_t end_tick = 0;
+	};
+	std::vector<Burn> burns;
 	bool has_creature = false;
 	std::vector<ItemMove> item_moves;
 	// of the level, by their number: the lower and the upper end
@@ -588,6 +602,7 @@ private:
 
 	void move_character(const std::string& name, const std::string& point);
 	// lets it walk there; the story gets the text when it has arrived
+	void follow_leader(std::size_t character, const std::string& leader);
 	void order_character(const std::string& name, const std::string& point_name, bool runs, const std::string& text);
 	// makes the character in the simulation as its record says; it comes into the level if it has to be there
 	void update_character(const std::string& name);
@@ -727,6 +742,21 @@ private:
 	// Moves an item and everything that is linked to it or stands on it.
 	void move_item(const std::string& item, glm::vec3 way, int depth = 0);
 	void tick_item_moves();
+	// the item sinks into the ground and is gone then
+	void vanish_item(const std::string& name, float seconds);
+	void tick_burns();
+	void hurt_player(std::size_t player, float damage);
+	void call_character_move_to(Values parameters);
+	void call_character_follow(Values parameters);
+	void call_character_look_along(Values parameters);
+	void call_character_set_fixed(Values parameters);
+	void call_character_apply_damage(Values parameters);
+	void call_add_dragon_points(Values parameters);
+	void call_set_skill_cap(Values parameters);
+	void call_item_vanish(Values parameters);
+	void call_camera_shake(Values parameters);
+	void call_set_lighting(Values parameters);
+	void call_area_set_choosy(Values parameters);
 	// puts everything solid where it was moved to earlier
 	void restore_item_places();
 	void set_door_open(const std::string& item, bool is_open);

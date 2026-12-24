@@ -141,15 +141,8 @@ void Game::handle_blow(const sim::Characters::Report& report)
 	}
 	if (is_player(report.victim) && !is_dead(0) && !dialog && !cutscene && !camera_shot)
 	{
-		rpg::Hero& hero = heroes.front();
 		simulation->alert_player(0);
-		last_hit_tick = tick_count;
-		if (!cheats.is_invulnerable) hero.health = std::max(hero.health - absorb_damage(report.blow.damage), 0.0f);
-		if (is_dead(0))
-		{
-			simulation->kill_player(0);
-			open_container.reset();
-		}
+		hurt_player(0, report.blow.damage);
 	}
 	apply_enchantments(report);
 	const auto roll = [&](const char* name, std::size_t chance) -> const world::Skill::Level*
@@ -231,5 +224,39 @@ void Game::align_factions(const std::string& first, const std::string& second, i
 	faction_changes[{formats::to_lower(first), formats::to_lower(second)}] = attitude;
 	factions.set_attitude(first, second, attitude);
 	if (simulation) simulation->get_characters()->set_factions(factions);
+}
+
+void Game::hurt_player(std::size_t player, float damage)
+{
+	if (is_dead(player)) return;
+	rpg::Hero& hero = heroes.at(player);
+	last_hit_tick = tick_count;
+	if (!cheats.is_invulnerable) hero.health = std::max(hero.health - absorb_damage(damage), 0.0f);
+	if (!is_dead(player)) return;
+	simulation->kill_player(player);
+	open_container.reset();
+}
+
+void Game::tick_burns()
+{
+	// nobody can do anything against it then
+	if (dialog || cutscene || camera_shot) return;
+	constexpr glm::vec3 offset(0.0f, 0.0f, 0.5f);
+	burns.resize(heroes.size());
+	for (const auto& [name, area] : triggers.areas)
+	{
+		if (area.damage <= 0.0f || !is_here(area.level_directory)) continue;
+		if (choosy_areas.contains(name) && std::ranges::none_of(registrations, [&](const Registration& known) { return known.area == name && known.character == player_name; })) continue;
+		for (std::size_t i = 0; i < std::min(simulation->get_player_count(), heroes.size()); i++)
+		{
+			if (!area.contains(simulation->get_player(i).position + offset)) continue;
+			// where several of them meet, the worst one counts
+			if (burns[i].end_tick <= tick_count || area.damage >= burns[i].damage) burns[i] = {.damage = area.damage, .end_tick = tick_count + 1 + uint64_t(area.burn_seconds * float(sim::ticks_per_second))};
+		}
+	}
+	for (std::size_t i = 0; i < burns.size(); i++)
+	{
+		if (burns[i].end_tick > tick_count) hurt_player(i, burns[i].damage * sim::seconds_per_tick);
+	}
 }
 } // namespace game

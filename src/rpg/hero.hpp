@@ -66,6 +66,8 @@ struct Hero
 	int64_t experience = 0;
 	int stat_points = 0;
 	int skill_points = 0;
+	// besides those for the levels
+	int dragon_points = 0;
 	int gold = 0;
 	Stats stats;
 	float health = 0.0f;

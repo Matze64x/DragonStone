@@ -287,6 +287,7 @@ void GameView::change_level()
 	if (!player_view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name))
 	{
 		scene.load(game->get_episode(), directory, lighting_name);
+		story_lighting.clear();
 		player_view.reset();
 		player_models.clear();
 		characters.clear();
@@ -466,6 +467,22 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	if (!is_dialog_camera) place_camera(seconds);
 	sounds.update(*game, is_dialog_camera ? camera.position : shown_position + glm::vec3(0.0f, 0.0f, eye_height), glm::vec3(std::cos(camera.yaw), -std::sin(camera.yaw), 0.0f));
 	scene.get_environment().seconds += seconds;
+	if (story_lighting != game->get_lighting())
+	{
+		story_lighting = game->get_lighting();
+		const std::vector<std::string>& names = scene.get_lighting_names();
+		const auto found = std::ranges::find_if(names, [&](const std::string& name) { return formats::to_lower(name) == formats::to_lower(story_lighting); });
+		const std::size_t index = std::size_t(found - names.begin());
+		// whoever starts the program with a light wants to see that one
+		if (lighting_name.empty() && found != names.end() && index != scene.get_current_lighting()) scene.load_lighting(index);
+	}
+	if (const float shaking = game->get_shaking(); shaking > 0.0f)
+	{
+		constexpr float strength = 0.012f;
+		const float time = float(game->get_tick_count()) * sim::seconds_per_tick;
+		camera.yaw += std::sin(time * 61.0f) * shaking * strength;
+		camera.pitch += std::sin(time * 47.0f) * shaking * strength;
+	}
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	load_icons();
 	target = game->get_trade() || game->get_workshop() || game->get_message() || game->get_open_container() || game->get_open_shrine() ? std::nullopt : game->find_target(own_player);

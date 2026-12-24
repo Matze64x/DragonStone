@@ -151,7 +151,7 @@ TEST_CASE("triggers are points or areas")
 	std::vector<TestElement> corners;
 	for (const auto& [x, y] : {std::pair("0", "0"), std::pair("4", "0"), std::pair("4", "2"), std::pair("2", "2"), std::pair("2", "4"), std::pair("0", "4")}) corners.push_back(make_element("AreaPoint", {}, {make_vector(x, y, "0")}));
 	const TestElement area = make_element("Trigger_area", {}, {make_element("PolyArea", {{"Top", "3"}, {"Bottom", "-1"}}, {make_element("Points", {}, corners)})});
-	const TestElement triggers = make_element("root", {}, {make_element("CRpgStats_V2_TriggerManager", {}, {make_trigger("Entrance", "5", make_element("Trigger_Orientation", {}, {make_quarter_turn(), make_vector("1", "2", "3")})), make_trigger("Start", "12", make_element("Trigger_PlayerSpawnPoint", {}, {make_quarter_turn(), make_vector("4", "5", "6")})), make_trigger("Box", "2", make_element("Trigger_Point", {}, {make_vector("7", "8", "9")})), make_trigger("Corner", "4", area), make_trigger("Frog", "13", make_element("Trigger_PointSound", {}, {make_vector("7", "8", "9")}))})});
+	const TestElement triggers = make_element("root", {}, {make_element("CRpgStats_V2_TriggerManager", {}, {make_trigger("Entrance", "5", make_element("Trigger_Orientation", {}, {make_quarter_turn(), make_vector("1", "2", "3")})), make_trigger("Start", "12", make_element("Trigger_PlayerSpawnPoint", {}, {make_quarter_turn(), make_vector("4", "5", "6")})), make_trigger("Box", "2", make_element("Trigger_Point", {}, {make_vector("7", "8", "9")})), make_trigger("Corner", "4", area), make_element("Trigger", {{"UUID", "Fire"}, {"Type", "10"}}, {make_element("Trigger", {}, {make_element("Trigger_EffectArea", {{"DamagePerTick", "10"}, {"TickInterval", "0.5"}, {"ExposureTime", "2"}}), area, base})}), make_trigger("Frog", "13", make_element("Trigger_PointSound", {}, {make_vector("7", "8", "9")}))})});
 	const TemporaryDirectory directory;
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "Triggers\\a.xml", to_file(triggers)}}))});
 	const world::Triggers loaded = world::load_triggers(files, world::Episode::EgoDraconis);
@@ -163,7 +163,12 @@ TEST_CASE("triggers are points or areas")
 	CHECK_FALSE(entrance.is_beginning);
 	CHECK(loaded.points.at("start").is_beginning);
 	CHECK(loaded.points.at("box").position.x == 7.0f);
-	REQUIRE(loaded.areas.size() == 1);
+	REQUIRE(loaded.areas.size() == 2);
+	const world::Area& fire = loaded.areas.at("fire");
+	CHECK(fire.kind == world::Area::Kind::Damage);
+	CHECK(fire.damage == Approx(20.0f));
+	CHECK(fire.burn_seconds == Approx(2.0f));
+	CHECK(loaded.areas.at("corner").damage == 0.0f);
 	const world::Area& corner = loaded.areas.at("corner");
 	CHECK(corner.kind == world::Area::Kind::Story);
 	CHECK(corner.contains({1.0f, 3.0f, 0.0f}));

@@ -368,6 +368,9 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.known_formulas = {"f_sharp"};
 	data.item_moves = {{.item = "lift", .end = glm::vec3(3.0f), .tick = 5, .seconds = 2.0f, .is_smooth = true}};
 	data.item_links = {{"sword", "lift"}};
+	data.choosy_areas = {"poison"};
+	data.lighting = "Night";
+	data.character_records["follower"] = {.is_fixed = false, .leader = "player"};
 	data.hidden_scenery = {"rock"};
 	data.known_markers = {"cave"};
 	data.closed_shrines = {"mine"};
@@ -400,6 +403,10 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	REQUIRE(read.item_moves.size() == 1);
 	CHECK(read.item_moves[0].end == glm::vec3(3.0f));
 	CHECK(read.item_links.at("sword") == "lift");
+	CHECK(read.choosy_areas.contains("poison"));
+	CHECK(read.lighting == "Night");
+	CHECK(read.character_records.at("follower").leader == "player");
+	CHECK(read.character_records.at("follower").is_fixed == false);
 	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);
 	CHECK(read.heroes.at(0).inventory.get_worn().at("torso").prototype == "coat");
 	CHECK(read.known_markers == data.known_markers);

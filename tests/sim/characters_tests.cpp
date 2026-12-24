@@ -187,6 +187,31 @@ TEST_CASE("orders come before the script")
 	CHECK(world.characters->take_reports().size() == 1);
 }
 
+TEST_CASE("characters come to somebody or follow until they are told otherwise")
+{
+	TestWorld world;
+	world.add("Quincy", {0.0f, 0.0f, 0.0f}, "Script.Wait(100)");
+	world.add("Peavey", {0.0f, 6.0f, 0.0f}, "Script.Wait(100)");
+	world.run(0.1f);
+	const auto get_distance = [&] { return glm::distance(world.get(0).position, world.get(1).position); };
+	world.characters->order_approach(0, sim::Characters::to_id(1), "there");
+	world.run(8.0f);
+	const std::vector<sim::Characters::Report> reports = world.characters->take_reports();
+	REQUIRE(reports.size() == 1);
+	CHECK(reports[0].text == "there");
+	CHECK(get_distance() < 3.0f);
+	CHECK(get_distance() > 0.5f);
+	world.characters->order_follow(0, sim::Characters::to_id(1), 2.0f, 4.0f, 1000.0f);
+	world.characters->teleport(1, {8.0f, 6.0f, 0.0f}, 0.0f);
+	world.run(8.0f);
+	CHECK(world.characters->take_reports().empty());
+	CHECK(get_distance() < 2.5f);
+	world.characters->cancel_orders(0);
+	world.characters->teleport(1, {0.0f, 6.0f, 0.0f}, 0.0f);
+	world.run(3.0f);
+	CHECK(get_distance() > 4.0f);
+}
+
 TEST_CASE("whoever is held waits and looks at somebody")
 {
 	TestWorld world;

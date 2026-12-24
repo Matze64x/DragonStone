@@ -78,7 +78,8 @@ void Game::tick_item_moves()
 		if (item == level->items.end())
 		{
 			// nobody is there to see it
-			item_records[move.item].position = move.end;
+			if (move.vanishes) item_records[move.item].is_on_stage = false;
+			else item_records[move.item].position = move.end;
 			return true;
 		}
 		const float seconds = float(tick_count - std::min(move.tick, tick_count)) * sim::seconds_per_tick;
@@ -86,10 +87,42 @@ void Game::tick_item_moves()
 		const float shown_part = move.is_smooth ? 0.5f - 0.5f * std::cos(part * std::numbers::pi_v<float>) : part;
 		const glm::vec3 way = glm::mix(move.start, move.end, shown_part) - glm::vec3(get_item_transform(*item)[3]);
 		if (glm::length(way) > 0.0f) move_item(move.item, way);
-		return part >= 1.0f;
+		if (part < 1.0f) return false;
+		if (move.vanishes)
+		{
+			// it is where it was if it ever comes back
+			move_item(move.item, move.start - glm::vec3(get_item_transform(*item)[3]));
+			item_records[move.item].is_on_stage = false;
+			collision->set_solid("item/" + move.item, false);
+			visibility_version++;
+		}
+		return true;
 	});
 	// everything gets its final place
 	if (item_moves.empty()) visibility_version++;
+}
+
+void Game::vanish_item(const std::string& name, float seconds)
+{
+	const auto item = level ? std::ranges::find(level->items, name, &world::Item::id) : std::vector<world::Item>::const_iterator();
+	const std::size_t index = level ? std::size_t(item - level->items.begin()) : 0;
+	if (!level || item == level->items.end() || !level->item_models[index])
+	{
+		item_records[name].is_on_stage = false;
+		visibility_version++;
+		return;
+	}
+	// it sinks into the ground
+	const model::Model& model = level->models[*level->item_models[index]];
+	const model::Bounds bounds = model::find_bounds(model, model.place_nodes(model.get_poses()));
+	const glm::mat4 transform = get_item_transform(*item);
+	const glm::vec3 size = bounds.max - bounds.min;
+	const float height = std::abs(transform[0].z) * size.x + std::abs(transform[1].z) * size.y + std::abs(transform[2].z) * size.z;
+	const glm::vec3 start(transform[3]);
+	std::erase_if(item_moves, [&](const ItemMove& move) { return move.item == name; });
+	item_moves.push_back({.item = name, .start = start, .end = start - glm::vec3(0.0f, 0.0f, height + 0.2f), .tick = tick_count, .seconds = std::clamp(seconds, 0.0f, 10.0f), .vanishes = true});
+	// nobody goes down with it
+	collision->set_solid("item/" + name, false);
 }
 
 void Game::restore_item_places()

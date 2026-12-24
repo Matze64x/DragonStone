@@ -235,6 +235,13 @@ public:
 	// Orders come before the script, which goes on afterwards. The text is reported when they are done.
 	void order_walk(std::size_t character, glm::vec3 destination, bool runs, const std::string& text);
 	void order_animation(std::size_t character, const std::string& animation, const std::string& text);
+	// goes to somebody and stops in front of them
+	void order_approach(std::size_t character, CharacterId target, const std::string& text);
+	// stays near somebody until something else is ordered
+	void order_follow(std::size_t character, CharacterId target, float min_distance, float max_distance, float abandon_distance);
+	void order_turn(std::size_t character, float yaw);
+	// can't be pushed then
+	void set_fixed(std::size_t character, bool is_fixed);
 	void cancel_orders(std::size_t character);
 	// since the last call
 	std::vector<Report> take_reports();
@@ -335,6 +342,8 @@ private:
 		// from there on it runs
 		float max_distance = 0.0f;
 		float abandon_distance = 0.0f;
+		// whether it is done when it is there
+		bool ends = false;
 		Chase chase;
 	};
 	// goes there until nothing is in between

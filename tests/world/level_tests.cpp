@@ -36,7 +36,7 @@ std::string make_square_file()
 const TestElement quarter_turn{.name = "NiMatrix3", .attributes = {}, .children = {make_vector("NiPoint3", "0", "0", "1"), make_vector("NiPoint3", "1", "0", "0"), make_vector("NiPoint3", "0", "-1", "0")}, .text = {}};
 } // namespace
 
-TEST_CASE("what only blocks the way can't be seen")
+TEST_CASE("what only blocks the way can't be seen, but what stops dragons glows")
 {
 	const auto make_prototype = [](const std::string& name) { return TestElement{.name = "sceneryitem", .attributes = {{"UUID", name}, {"NIFFile", "Assets\\Scenery\\" + name}}, .children = {{.name = "NXBFiles", .attributes = {}, .children = {{.name = "File", .attributes = {}, .children = {}, .text = {}}}, .text = {}}}, .text = {}}; };
 	const auto make_scenery = [](const std::string& prototype) { return TestElement{.name = "Scenery", .attributes = {{"PrototypeUUID", prototype}, {"UUID", prototype}, {"Scale", "1"}}, .children = {quarter_turn, make_vector("NiPoint3", "5", "6", "7")}, .text = {}}; };
@@ -56,7 +56,8 @@ TEST_CASE("what only blocks the way can't be seen")
 	REQUIRE(level.placements.size() == 4);
 	CHECK((level.placements[1].is_visible && level.placements[1].is_solid));
 	CHECK((!level.placements[2].is_visible && level.placements[2].is_solid));
-	CHECK((!level.placements[3].is_visible && !level.placements[3].is_solid));
+	CHECK((level.placements[3].is_visible && !level.placements[3].is_solid));
+	CHECK(level.models[level.placements[3].model].meshes.at(0).material.is_force_field);
 }
 
 TEST_CASE("a level has its scene in meters and scenery at its places")

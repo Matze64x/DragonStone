@@ -299,13 +299,19 @@ private:
 			glm::mat4 transform(read_rotation(*rotation) * parse_float(get_attribute(scenery, "Scale")));
 			transform[3] = glm::vec4(read_vector(*place), 1.0f);
 			Placement placement{.name = std::string(scenery.find_attribute("UUID").value_or("")), .model = *model, .transform = transform, .is_solid = prototype->second.is_solid};
-			// Their pictures are only there for the level's makers. Those against dragons don't stop anybody else.
+			// Their textures are only there for the level's makers. Those against dragons glow. The domes don't stop anybody else, but the walls do.
 			const std::string& file = prototype->second.file;
 			const bool is_against_dragons = file.contains("antidragondevice");
-			if (file.contains("/p_gameplay_") && (is_against_dragons || file.contains("blocker")))
+			const bool is_blocker = file.contains("blocker");
+			if (file.contains("/p_gameplay_") && (is_against_dragons || is_blocker))
 			{
-				placement.is_visible = false;
-				if (is_against_dragons) placement.is_solid = false;
+				placement.is_visible = is_against_dragons;
+				placement.is_solid = placement.is_solid && is_blocker;
+				for (model::Mesh& mesh : level.models[*model].meshes)
+				{
+					mesh.material.is_force_field = is_against_dragons;
+					mesh.material.is_two_sided = true;
+				}
 			}
 			// its own distance counts more; 0 is none
 			const float own_distance = parse_float(scenery.find_attribute("CullingDistance").value_or("0"));

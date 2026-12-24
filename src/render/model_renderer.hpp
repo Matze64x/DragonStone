@@ -67,9 +67,10 @@ private:
 		Solid,
 		Water,
 		Alpha,
-		Additive
+		Additive,
+		ForceField
 	};
-	static constexpr std::size_t pass_count = 5;
+	static constexpr std::size_t pass_count = 6;
 
 	struct Mesh
 	{

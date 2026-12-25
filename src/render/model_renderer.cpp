@@ -53,9 +53,10 @@ struct GpuMaterial
 	uint32_t has_soft_normals;
 	// 1: shade, 2: detail
 	uint32_t second_coordinates;
+	uint32_t is_additive;
 };
 static_assert(sizeof(vkte::ImageHandle) == 8);
-static_assert(sizeof(GpuMaterial) == 92);
+static_assert(sizeof(GpuMaterial) == 96);
 
 struct GpuGroundLayer
 {
@@ -230,7 +231,8 @@ uint32_t ModelRenderer::add_material(vkte::Engine& engine, const model::Material
 		.opacity = material.opacity,
 		.alpha_threshold = material.alpha_threshold,
 		.has_soft_normals = material.has_soft_normals ? 1u : 0u,
-		.second_coordinates = (material.has_second_shade ? 1u : 0u) | (material.has_second_detail ? 2u : 0u)
+		.second_coordinates = (material.has_second_shade ? 1u : 0u) | (material.has_second_detail ? 2u : 0u),
+		.is_additive = material.blend == model::Material::Blend::Additive ? 1u : 0u
 	};
 	const std::span<const std::byte> bytes = std::as_bytes(std::span(&gpu_material, 1));
 	materials.data.insert(materials.data.end(), bytes.begin(), bytes.end());

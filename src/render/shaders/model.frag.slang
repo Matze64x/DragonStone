@@ -47,5 +47,7 @@ float4 main(model.Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 		const float edge = 1.0 - saturate(dot(normal, normalize(environment.camera_position - input.world_position)));
 		light += float3(1.0, 0.72, 0.3) * input.second_uv.z * (0.08 + 0.7 * edge * edge) * (0.8 + 0.2 * sin(environment.seconds * 5.0));
 	}
-	return float4(environment.add_fog(light, input.world_position), color.a * state.opacity);
+	// what is behind it has its fog already
+	const float3 seen = material.is_additive != 0 ? light * environment.get_clearness(input.world_position) : environment.add_fog(light, input.world_position);
+	return float4(seen, color.a * state.opacity);
 }

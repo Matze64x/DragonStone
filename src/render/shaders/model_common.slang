@@ -72,6 +72,8 @@ namespace model
 		public uint has_soft_normals;
 		// which of them use the second coordinates; 1: shade, 2: detail
 		public uint second_coordinates;
+		// whether it only adds light to what is behind it
+		public uint is_additive;
 	};
 
 	public struct PushConstants

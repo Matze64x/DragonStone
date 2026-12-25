@@ -719,7 +719,7 @@ public:
 				go(name, glm::vec3(item.transform[3]) + glm::vec3(0.0f, -0.5f, 0.2f));
 				if (!game.find_target(0)) continue;
 				tick({.interacts = true});
-				if (game.get_open_container()) tick({.command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::TakeAll}});
+				if (game.get_open_container(0)) tick({.command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::TakeAll}});
 				use_count++;
 				finish_talk();
 			}
@@ -834,7 +834,7 @@ private:
 			for (int tick_count = 0; tick_count < max_ticks && !game.can_save() && !game.is_dead(0) && !game.get_level_request(); tick_count++) tick({});
 			if (game.can_save()) last_save = game::write_save(game.save());
 			bool has_answered = false;
-			const uint64_t last_hit_tick = game.get_last_hit_tick();
+			const uint64_t last_hit_tick = game.get_last_hit_tick(0);
 			for (int tick_count = 0; tick_count < max_ticks && !game.get_level_request(); tick_count++)
 			{
 				// the simulation may be a new one
@@ -846,7 +846,7 @@ private:
 			}
 			if (game.get_level_request()) continue;
 			answer_count += has_answered ? 1 : 0;
-			hit_count += game.get_last_hit_tick() != last_hit_tick ? 1 : 0;
+			hit_count += game.get_last_hit_tick(0) != last_hit_tick ? 1 : 0;
 			const sim::Characters& all = *game.get_simulation()->get_characters();
 			death_count += i < all.get_count() && all.get_state(i).is_dead ? 1 : 0;
 			if (!last_save || !game.is_dead(0)) continue;
@@ -868,17 +868,17 @@ private:
 		const auto expect = [&](bool is_right, std::string_view what)
 		{
 			if (is_right) return;
-			problems.insert(std::format("The trade with {} goes wrong: {}", game.get_trade()->title, what));
+			problems.insert(std::format("The trade with {} goes wrong: {}", game.get_trade(0)->title, what));
 			endless_count++;
 		};
 		const rpg::Hero& hero = game.get_hero(0);
 		trade_count++;
-		const std::vector<rpg::ItemStack>& goods = *game.get_trade()->goods;
-		const auto wanted = std::ranges::find_if(goods, [&](const rpg::ItemStack& stack) { return stack.name.empty() && game.get_buying_price(stack) > 0 && game.get_buying_price(stack) <= hero.gold && game.get_selling_price(stack) > 0; });
+		const std::vector<rpg::ItemStack>& goods = *game.get_trade(0)->goods;
+		const auto wanted = std::ranges::find_if(goods, [&](const rpg::ItemStack& stack) { return stack.name.empty() && game.get_buying_price(0, stack) > 0 && game.get_buying_price(0, stack) <= hero.gold && game.get_selling_price(stack) > 0; });
 		if (wanted != goods.end())
 		{
 			const std::string prototype = wanted->prototype;
-			const int buying_price = game.get_buying_price(*wanted);
+			const int buying_price = game.get_buying_price(0, *wanted);
 			const int selling_price = game.get_selling_price(*wanted);
 			const int gold = hero.gold;
 			const int count = hero.inventory.count(prototype);
@@ -898,10 +898,10 @@ private:
 		using Kind = game::PlayerInput::Command::Kind;
 		const auto act = [&](Kind kind, std::size_t number, std::string slot) { tick({.command = game::PlayerInput::Command{.kind = kind, .number = uint32_t(number), .slot = std::move(slot)}}); };
 		workshop_count++;
-		if (game.get_workshop()->kind == game::Game::Workshop::Kind::Training && game.get_lessons().empty()) problems.insert(std::format("{} teaches nothing", game.get_workshop()->trainer));
-		for (std::size_t i = 0; i < game.get_lessons().size(); i++) act(Kind::TakeLesson, i, {});
-		for (const std::string& formula : game.get_formulas(true)) act(Kind::Brew, 0, formula);
-		for (const std::string& formula : game.get_formulas(false)) act(Kind::Enchant, 0, formula);
+		if (game.get_workshop(0)->kind == game::Game::Workshop::Kind::Training && game.get_lessons(0).empty()) problems.insert(std::format("{} teaches nothing", game.get_workshop(0)->trainer));
+		for (std::size_t i = 0; i < game.get_lessons(0).size(); i++) act(Kind::TakeLesson, i, {});
+		for (const std::string& formula : game.get_formulas(0, true)) act(Kind::Brew, 0, formula);
+		for (const std::string& formula : game.get_formulas(0, false)) act(Kind::Enchant, 0, formula);
 		act(Kind::CloseWorkshop, 0, {});
 	}
 
@@ -910,13 +910,13 @@ private:
 		constexpr int max_steps = 10000;
 		for (int i = 0; i < max_steps; i++)
 		{
-			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.get_trade() && !game.get_workshop() && !game.is_cutscene())) return;
-			if (game.get_workshop())
+			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.get_trade(0) && !game.get_workshop(0) && !game.is_cutscene())) return;
+			if (game.get_workshop(0))
 			{
 				check_workshop();
 				continue;
 			}
-			if (game.get_trade())
+			if (game.get_trade(0))
 			{
 				check_trade();
 				continue;

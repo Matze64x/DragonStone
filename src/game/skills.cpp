@@ -49,9 +49,9 @@ const char* get_animation(std::string_view name)
 
 bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 {
-	rpg::Hero& hero = heroes.front();
+	rpg::Hero& hero = own_hero();
 	const std::array<std::string, 8> slots = rpg::get_slots(hero);
-	if (slot >= slots.size() || slots[slot].empty() || is_dead(0)) return true;
+	if (slot >= slots.size() || slots[slot].empty() || is_dead(acting)) return true;
 	const std::string name = slots[slot];
 	const auto tell = [&](const char* text)
 	{
@@ -71,7 +71,7 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 		use_dragon_skill(name, aim);
 		return true;
 	}
-	const bool has_bow = get_weapon_name(0) == "bow";
+	const bool has_bow = get_weapon_name(acting) == "bow";
 	if (needs_bow(name) && !has_bow) return tell("This needs a bow.");
 	if (needs_blade(name) && has_bow) return tell("This doesn't work with a bow.");
 	const sim::Characters& characters = *simulation->get_characters();
@@ -80,33 +80,33 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 	{
 		constexpr float max_distance = 12.0f;
 		constexpr float max_angle = 0.6f;
-		const std::optional<glm::vec3> way = characters.find_aim(0, aim, max_angle, max_distance);
+		const std::optional<glm::vec3> way = characters.find_aim(sim::CharacterId(acting), aim, max_angle, max_distance);
 		if (!way) return tell("There is nobody to rush to.");
 		aim = *way;
 		// not into the enemy
 		rush_distance = std::max(glm::length(glm::vec2(*way)) - 1.2f, 0.0f);
 	}
-	if (!simulation->begin_cast(0, get_animation(name), rush_distance)) return false;
+	if (!simulation->begin_cast(acting, get_animation(name), rush_distance)) return false;
 	rpg::use(hero, skill_data, name);
 	end_hiding();
 	// such as "Skill_MagicMissile_Cast"
 	std::string sound = "Skill_" + name;
 	std::erase(sound, ' ');
-	add_sound({.kind = Sound::Kind::Event, .name = sound + "_Cast", .other_name = sound, .object = "player"});
+	add_sound({.kind = Sound::Kind::Event, .name = sound + "_Cast", .other_name = sound, .object = get_own_name()});
 	add_player_effect(name == "fatality" ? "Fatality_Cast_A" : get_cast_look(name));
-	cast_skill = name;
-	cast_aim = aim;
-	cast_target = characters.find_focus(0, aim);
-	if (cast_target != sim::no_character) aim = *characters.find_middle(cast_target) - simulation->get_player(0).position;
-	if (glm::length(glm::vec2(aim)) > 0.01f) simulation->turn_player(0, std::atan2(aim.x, aim.y));
+	own().cast_skill = name;
+	own().cast_aim = aim;
+	own().cast_target = characters.find_focus(sim::CharacterId(acting), aim);
+	if (own().cast_target != sim::no_character) aim = *characters.find_middle(own().cast_target) - own_state().position;
+	if (glm::length(glm::vec2(aim)) > 0.01f) simulation->turn_player(acting, std::atan2(aim.x, aim.y));
 	return true;
 }
 
 void Game::perform_skill(const std::string& name, std::size_t number)
 {
 	constexpr float blade_reach = 1.8f;
-	constexpr sim::CharacterId player = 0;
-	rpg::Hero& hero = heroes.front();
+	const sim::CharacterId player = sim::CharacterId(acting);
+	rpg::Hero& hero = own_hero();
 	const world::Skill::Level* const learned = rpg::find_skill_level(hero, skill_data, name);
 	const world::Skill* const skill = skill_data.find(name);
 	if (!learned || !skill) return;
@@ -118,7 +118,7 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		hero.effects.push_back({.type = type, .value = value, .duration = seconds, .seconds = seconds, .source = skill->name});
 	};
 	// whoever was meant at the beginning may be dead or behind something now
-	const sim::CharacterId focus = characters.can_be_shot(cast_target) ? cast_target : characters.find_focus(player, cast_aim);
+	const sim::CharacterId focus = characters.can_be_shot(own().cast_target) ? own().cast_target : characters.find_focus(player, own().cast_aim);
 	// some magic stuns
 	std::optional<Condition> confusion;
 	if (const world::Skill::Level* const passive = rpg::find_skill_level(hero, skill_data, "confusion")) confusion = Condition{.kind = Condition::Kind::Stunned, .seconds = passive->get(2), .chance = passive->get(1), .look = "Confused"};
@@ -128,7 +128,7 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		impact.kind = DamageKind::Ranged;
 		impact.flight_look = look + "_Fly";
 		impact.end_look = look + "_Impact";
-		characters.shoot_at(player, focus, cast_aim, impact, radius);
+		characters.shoot_at(player, focus, own().cast_aim, impact, radius);
 	};
 
 	if (needs_blade(name))
@@ -155,14 +155,14 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 	else if (name == "fireball")
 	{
 		const Condition fire{.kind = Condition::Kind::Burning, .seconds = 5.0f, .value = std::max(get(11), 1.0f), .chance = get(10), .look = "Burning"};
-		characters.shoot_at(player, focus, cast_aim, Impact{.kind = DamageKind::Magic, .extra_damage = get(3), .condition = confusion ? confusion : std::optional(fire), .flight_look = learned->required_level < 15 ? "FireBall_Travel_Low" : "FireBall_Travel_Medium", .end_look = "FireBall_Impact"}, get(5));
+		characters.shoot_at(player, focus, own().cast_aim, Impact{.kind = DamageKind::Magic, .extra_damage = get(3), .condition = confusion ? confusion : std::optional(fire), .flight_look = learned->required_level < 15 ? "FireBall_Travel_Low" : "FireBall_Travel_Medium", .end_look = "FireBall_Impact"}, get(5));
 	}
 	else if (name == "magic missile" || name == "magic blast")
 	{
 		const bool seeks = name == "magic missile";
 		const int count = std::clamp(int(get(1)), 1, 12);
 		const std::vector<sim::CharacterId> enemies = seeks ? characters.find_enemies(player, arrow_distance * 0.6f) : std::vector<sim::CharacterId>();
-		const glm::vec3 way = focus == sim::no_character ? cast_aim : *characters.find_middle(focus) - simulation->get_player(0).position - glm::vec3(0.0f, 0.0f, 1.35f);
+		const glm::vec3 way = focus == sim::no_character ? own().cast_aim : *characters.find_middle(focus) - own_state().position - glm::vec3(0.0f, 0.0f, 1.35f);
 		for (int i = 0; i < count; i++)
 		{
 			// a fan, from left to right
@@ -188,7 +188,7 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		const std::vector<sim::CharacterId> enemies = characters.find_enemies(player, arrow_distance * 0.6f);
 		const std::size_t count = std::min(std::size_t(std::max(get(1), 1.0f)), enemies.size());
 		if (count == 0) shoot_arrow(Impact(), "Arrow");
-		for (std::size_t i = 0; i < count; i++) characters.shoot(player, *characters.find_middle(enemies[i]) - simulation->get_player(0).position - glm::vec3(0.0f, 0.0f, 1.35f), Impact{.kind = DamageKind::Ranged, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"}, 0.0f, enemies[i]);
+		for (std::size_t i = 0; i < count; i++) characters.shoot(player, *characters.find_middle(enemies[i]) - own_state().position - glm::vec3(0.0f, 0.0f, 1.35f), Impact{.kind = DamageKind::Ranged, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"}, 0.0f, enemies[i]);
 	}
 	else if (name == "firewall") characters.add_zone(player, 5.0f, get(2), Condition{.kind = Condition::Kind::Burning, .seconds = 1.0f, .value = get(1), .look = "Burning"});
 	else if (name == "fear" || name == "curse")
@@ -235,17 +235,17 @@ void Game::tick_jump_attack(const PlayerInput& input)
 {
 	constexpr float min_air_seconds = 0.15f;
 	const std::string name = "jump attack";
-	const sim::PlayerState& player = simulation->get_player(0);
+	const sim::PlayerState& player = own_state();
 	if (!player.is_on_ground)
 	{
-		wants_jump_attack = wants_jump_attack || (input.movement.attacks && player.air_seconds > min_air_seconds);
+		own().wants_jump_attack = own().wants_jump_attack || (input.movement.attacks && player.air_seconds > min_air_seconds);
 		return;
 	}
-	rpg::Hero& hero = heroes.front();
-	if (!std::exchange(wants_jump_attack, false) || get_weapon_name(0) == "bow" || rpg::can_use(hero, skill_data, name) != rpg::UseResult::Possible) return;
-	if (!simulation->begin_cast(0, "melee_01_05")) return;
+	rpg::Hero& hero = own_hero();
+	if (!std::exchange(own().wants_jump_attack, false) || get_weapon_name(acting) == "bow" || rpg::can_use(hero, skill_data, name) != rpg::UseResult::Possible) return;
+	if (!simulation->begin_cast(acting, "melee_01_05")) return;
 	rpg::use(hero, skill_data, name);
-	cast_skill = name;
-	cast_aim = input.movement.aim;
+	own().cast_skill = name;
+	own().cast_aim = input.movement.aim;
 }
 } // namespace game

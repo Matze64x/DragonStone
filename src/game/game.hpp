@@ -335,7 +335,7 @@ public:
 	// a hint for the player; empty if there is none
 	const std::string& get_hint() const { return hint; }
 	// what has just happened, such as what was found; empty most of the time
-	const std::string& get_notice() const { return notice; }
+	const std::string& get_notice(std::size_t player) const { return sessions.at(player).notice; }
 	std::optional<Target> find_target(std::size_t player) const;
 	bool is_item_visible(const world::Item& item) const;
 	// what a character has to say at the moment; empty for nothing
@@ -350,6 +350,11 @@ public:
 	std::optional<ItemMotion> find_motion(std::size_t item) const;
 	// Whether anything is on its way. Then get_item_transform() changes all the time.
 	bool has_moving_items() const { return !item_moves.empty(); }
+	// Somebody joins, next to the first player. Returns the number of the new one.
+	std::size_t add_player(rpg::Hero hero);
+	std::size_t get_player_count() const { return heroes.size(); }
+	// who chooses in the dialog
+	std::size_t get_talker() const { return talker; }
 	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
 	const world::ItemData& get_item_data() const { return item_data; }
 	const world::SkillData& get_skill_data() const { return skill_data; }
@@ -372,10 +377,10 @@ public:
 	// the character that everything flies to that the player shoots now
 	std::optional<std::size_t> find_focus(std::size_t player, glm::vec3 aim) const;
 	// the ticks of the game when a player was hit last
-	uint64_t get_last_hit_tick() const { return last_hit_tick; }
+	uint64_t get_last_hit_tick(std::size_t player) const { return sessions.at(player).last_hit_tick; }
 	uint64_t get_tick_count() const { return tick_count; }
 	// changes whenever that does
-	uint64_t get_outfit_version() const { return outfit_version; }
+	uint64_t get_outfit_version(std::size_t player) const { return sessions.at(player).outfit_version; }
 	// what the player trades with somebody
 	struct Trade
 	{
@@ -384,8 +389,8 @@ public:
 		int gold = 0;
 	};
 	// nullopt if there is no trade
-	std::optional<Trade> get_trade() const;
-	const std::optional<Workshop>& get_workshop() const { return workshop; }
+	std::optional<Trade> get_trade(std::size_t player) const;
+	const std::optional<Workshop>& get_workshop(std::size_t player) const { return sessions.at(player).workshop; }
 	// how black the story wants the picture to be, from 0 to 1
 	float get_darkness() const;
 	// how much the camera shakes, from 0 to 1
@@ -426,14 +431,14 @@ public:
 	// changes with them
 	uint64_t get_lamp_version() const { return lamp_version; }
 	// of the trainer in the workshop
-	std::vector<world::Lesson> get_lessons() const;
+	std::vector<world::Lesson> get_lessons(std::size_t player) const;
 	// those that somebody has explained, and those in the bag; only for potions, or only for enchanting
-	std::vector<std::string> get_formulas(bool for_potions) const;
+	std::vector<std::string> get_formulas(std::size_t player, bool for_potions) const;
 	// for a single one; 0 if it can't be traded
-	int get_buying_price(const rpg::ItemStack& stack) const;
+	int get_buying_price(std::size_t player, const rpg::ItemStack& stack) const;
 	int get_selling_price(const rpg::ItemStack& stack) const;
 	// what is in the container that is open; null if none is
-	const std::vector<rpg::ItemStack>* get_open_container() const;
+	const std::vector<rpg::ItemStack>* get_open_container(std::size_t player) const;
 	// in lower case
 	bool is_scenery_visible(const std::string& name) const { return !hidden_scenery.contains(name); }
 	// changes whenever something else can be seen
@@ -452,11 +457,11 @@ public:
 	// the newest one comes last
 	std::vector<QuestEntry> get_quests() const;
 	// The shrine that is used, null if there is none, and where one can go from there.
-	const world::Shrine* get_open_shrine() const { return open_shrine; }
-	std::vector<const world::Shrine*> get_destinations() const;
-	bool is_dragon() const;
+	const world::Shrine* get_open_shrine(std::size_t player) const { return sessions.at(player).open_shrine; }
+	std::vector<const world::Shrine*> get_destinations(std::size_t player) const;
+	bool is_dragon(std::size_t player) const;
 	// whether there is any reason to think about the dragon yet
-	bool knows_dragon() const { return is_dragon() || can_be_dragon || cheats.is_dragon_allowed || knows_dragon_skill(); }
+	bool knows_dragon(std::size_t player) const { return is_dragon(player) || can_be_dragon || cheats.is_dragon_allowed || knows_dragon_skill(player); }
 	const world::MapData& get_map_data() const { return map_data; }
 	bool is_marker_known(const world::Marker& marker) const { return known_markers.contains(marker.name); }
 	bool has_event(const std::string& name) const { return global_events.contains(name); }
@@ -523,21 +528,67 @@ private:
 		uint64_t end_tick = 0;
 	};
 	std::vector<Transformation> transformations;
-	bool was_hidden = false;
 	// the type of the hero's effect
 	static constexpr std::string_view hiding_effect = "hiding";
-	// a blow out of a jump, once the player lands
-	bool wants_jump_attack = false;
-	bool was_swimming = false;
 	bool can_be_dragon = false;
 	std::set<std::string> disabled_dragon_zones;
-	uint64_t next_fire_tick = 0;
 	std::vector<LastingEffect> lasting_effects;
 	std::vector<Effect> effects;
 	Cheats cheats;
 	// by player
 	std::vector<rpg::Hero> heroes{1};
-	uint64_t last_hit_tick = 0;
+	// one that was wanted while the last blow or skill still went on
+	struct WantedSkill
+	{
+		uint32_t slot = 0;
+		uint64_t end_tick = 0;
+	};
+	// what a player does at the moment; it isn't saved
+	struct Session
+	{
+		// the skill whose animation plays, and where to
+		std::string cast_skill;
+		glm::vec3 cast_aim{0.0f};
+		sim::CharacterId cast_target = sim::no_character;
+		std::optional<WantedSkill> wanted_skill;
+		// a blow out of a jump, once the player lands
+		bool wants_jump_attack = false;
+		bool was_swimming = false;
+		bool was_hidden = false;
+		// as a dragon: of its shield, in mana per second
+		float shield_cost = 0.0f;
+		// it spits fire
+		bool is_breathing = false;
+		uint64_t next_fire_tick = 0;
+		uint64_t last_hit_tick = 0;
+		uint64_t outfit_version = 0;
+		// that the simulation knows
+		std::optional<uint64_t> armed_version;
+		std::optional<std::string> trader;
+		std::optional<Workshop> workshop;
+		std::optional<std::string> open_container;
+		glm::vec3 open_container_position{0.0f};
+		const world::Shrine* open_shrine = nullptr;
+		glm::vec3 open_shrine_position{0.0f};
+		std::string notice;
+		uint64_t notice_end_tick = 0;
+	};
+	std::vector<Session> sessions{1};
+	// The player whose deeds are looked at just now: what the story or a rule does to "the player" is meant for this one. The host if it is nobody's.
+	std::size_t acting = 0;
+	// lets somebody act as long as it exists
+	class ActingGuard
+	{
+	public:
+		ActingGuard(Game& game, std::size_t player) : game(game), before(std::exchange(game.acting, player)) {}
+		~ActingGuard() { game.acting = before; }
+		ActingGuard(const ActingGuard&) = delete;
+		ActingGuard& operator=(const ActingGuard&) = delete;
+
+	private:
+		Game& game;
+		std::size_t before;
+	};
 	// of those that the story let appear, for their names
 	uint64_t created_count = 0;
 	// those in this level
@@ -546,21 +597,8 @@ private:
 	std::vector<SaveData::Present> returning_characters;
 	bool returns = false;
 	bool wants_autosave = false;
-	// the skill whose animation plays, and where to
-	std::string cast_skill;
-	glm::vec3 cast_aim{0.0f};
-	sim::CharacterId cast_target = sim::no_character;
-	// one that was wanted while the last blow or skill still went on
-	struct WantedSkill
-	{
-		uint32_t slot = 0;
-		uint64_t end_tick = 0;
-	};
-	std::optional<WantedSkill> wanted_skill;
 	std::deque<std::string> videos;
-	std::optional<uint64_t> armed_version;
 	rpg::Random random;
-	uint64_t outfit_version = 0;
 	uint64_t tick_count = 0;
 	uint64_t visibility_version = 0;
 
@@ -576,11 +614,9 @@ private:
 	// in the next level, where one is human otherwise
 	bool arrives_as_dragon = false;
 	std::optional<Creation> creation;
-	// of its shield, in mana per second
-	float shield_cost = 0.0f;
-	// it spits fire
-	bool is_breathing = false;
 	std::unique_ptr<DialogPlayer> dialog;
+	// the player who has begun it and chooses; the others watch
+	std::size_t talker = 0;
 	std::vector<std::unique_ptr<DialogPlayer>> remarks;
 	// those that have to wait until a scene is over, or a scene that waits for a talk
 	std::deque<std::string> next_dialogs;
@@ -588,16 +624,12 @@ private:
 	std::vector<std::size_t> held_characters;
 	std::optional<Message> message;
 	std::deque<Message> next_messages;
-	std::string notice;
-	uint64_t notice_end_tick = 0;
 	std::string hint;
 	std::string hint_name;
 	uint64_t hint_end_tick = 0;
 	std::optional<CameraShot> camera_shot;
 	uint64_t camera_shot_end_tick = 0;
 	std::string camera_shot_text;
-	std::optional<std::string> trader;
-	std::optional<Workshop> workshop;
 	std::set<std::string> known_formulas;
 	// from one darkness to the other
 	struct Fade
@@ -656,10 +688,6 @@ private:
 	std::map<std::string, std::string> passengers;
 	// when it can come again after its death
 	uint64_t creature_tick = 0;
-	std::optional<std::string> open_container;
-	glm::vec3 open_container_position{0.0f};
-	const world::Shrine* open_shrine = nullptr;
-	glm::vec3 open_shrine_position{0.0f};
 	// rewards that the player may choose from, one after the other
 	std::deque<Offer> offers;
 	bool cutscene = false;
@@ -669,6 +697,16 @@ private:
 	std::vector<Sound> sounds;
 	std::vector<Hit> hits;
 	std::set<std::string> unknown_calls;
+
+	Session& own() { return sessions[acting]; }
+	const Session& own() const { return sessions[acting]; }
+	rpg::Hero& own_hero() { return heroes[acting]; }
+	const rpg::Hero& own_hero() const { return heroes[acting]; }
+	const sim::PlayerState& own_state() const { return simulation->get_player(acting); }
+	// how effects and sounds call a player: "player", "player/1" and so on
+	static std::string get_player_name(std::size_t player);
+	std::string get_own_name() const { return get_player_name(acting); }
+	static std::optional<std::size_t> find_player(const std::string& name);
 
 	// of the story
 	void call(const std::string& name, Values parameters) override;
@@ -697,7 +735,16 @@ private:
 	void handle_blow(const sim::Characters::Report& report);
 	void add_blood(const sim::Characters::Report& report);
 	void handle_death(const sim::Characters::Report& report);
-	void tick_heroes();
+	// of the acting player
+	void tick_hero();
+	void tick_hiding();
+	// trades or learns, and does nothing else meanwhile
+	bool is_busy(std::size_t player) const;
+	bool is_everybody_calm() const;
+	// everything that a player has opened
+	void close_windows(std::size_t player);
+	// where one of several players stands who arrive together
+	glm::vec3 find_place_beside(glm::vec3 position, float yaw, std::size_t number) const;
 	void apply_attitudes(std::size_t character, const CharacterRecord& record);
 	std::string get_object(sim::CharacterId id) const;
 	void loot(std::size_t character);
@@ -730,7 +777,7 @@ private:
 	void add_lasting_effect(Effect effect, std::string ending);
 	void stop_effects(Effect::Carrier carrier, const std::string& object);
 	// that stays with the player
-	void add_player_effect(const std::string& name) { add_effect({.name = name, .carrier = Effect::Carrier::Character, .object = "player"}); }
+	void add_player_effect(const std::string& name) { add_effect({.name = name, .carrier = Effect::Carrier::Character, .object = get_own_name()}); }
 	void discover_markers();
 	bool is_here(const std::string& level_directory) const;
 	// one that the story knows; the owner is a character, a container or nobody
@@ -756,7 +803,7 @@ private:
 	void change_form();
 	// fits the hero's values to the form and the level
 	void update_dragon();
-	bool knows_dragon_skill() const;
+	bool knows_dragon_skill(std::size_t player) const;
 	void use_dragon_skill(const std::string& name, glm::vec3 aim);
 	void end_dragon_shield();
 	void set_breathing(bool breathes);
@@ -983,7 +1030,10 @@ private:
 	void call_cutscene_stop(Values parameters);
 	void call_autosave(Values) { wants_autosave = true; }
 	void call_nothing(Values) {}
-	void call_clear_notice(Values) { notice.clear(); }
+	void call_clear_notice(Values)
+	{
+		for (Session& session : sessions) session.notice.clear();
+	}
 	void add_sound(Sound sound);
 	// one of an item, everywhere or at its place
 	void add_item_sound(const std::string& prototype, std::string_view what, const std::string& item = {});

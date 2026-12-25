@@ -308,7 +308,7 @@ void GameView::draw_inventory()
 	const GameUi::Picture& left = ui.find("equipment_I7");
 	const GameUi::Picture& right = ui.find("equipment_I2D");
 	const rpg::ItemStack* described = nullptr;
-	if (!game->knows_dragon()) shows_dragon_items = false;
+	if (!game->knows_dragon(own_player)) shows_dragon_items = false;
 	for (const WornSlot& slot : shows_dragon_items ? std::span<const WornSlot>(dragon_slots) : std::span<const WornSlot>(worn_slots))
 	{
 		const auto stack = hero.inventory.get_worn().find(slot.name);
@@ -352,7 +352,7 @@ void GameView::draw_inventory()
 
 	const auto write = [&](float x, float y, ImU32 color, const std::string& text, Alignment alignment = Alignment::Left, float max_width = 0.0f) { draw_line(list, *ui.text, text_size * scale, stage.at(x, y), color, text, alignment, max_width * scale); };
 	draw_line(list, *ui.title, 34.0f * scale, stage.at(410.0f, 104.0f), title_color, shows_dragon_items ? "Dragon" : "Character", Alignment::Middle);
-	if (game->knows_dragon())
+	if (game->knows_dragon(own_player))
 	{
 		const bool is_over = is_mouse_in(stage.at(310.0f, 122.0f), stage.at(510.0f, 152.0f));
 		draw_line(list, *ui.text, text_size * scale, stage.at(410.0f, 136.0f), is_over ? bright_color : title_color, shows_dragon_items ? "To the character" : "To the dragon", Alignment::Middle);
@@ -511,7 +511,7 @@ bool GameView::place_inventory_camera()
 {
 	// what the frame leaves open, on its stage
 	constexpr ImVec2 hole(401.0f, 500.0f);
-	const bool is_dragon = game->is_dragon();
+	const bool is_dragon = game->is_dragon(own_player);
 	// the face counts while the hero is made
 	const float distance = creation ? 2.0f : is_dragon ? 14.0f : 3.7f;
 	constexpr float angle_of_view = 60.0f;
@@ -554,7 +554,7 @@ void GameView::draw_container()
 	const GameUi& ui = context.ui;
 	const Stage stage(ImGui::GetIO().DisplaySize);
 	const float scale = stage.scale;
-	const std::vector<rpg::ItemStack>& contents = *game->get_open_container();
+	const std::vector<rpg::ItemStack>& contents = *game->get_open_container(own_player);
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	GameUi::draw(list, ui.find("chest_I8"), stage.at(corner.x, corner.y - 21.0f), scale);
 	draw_line(list, *ui.title, 32.0f * scale, stage.at(corner.x + 455.0f, corner.y + 90.0f), title_color, "Contents", Alignment::Middle);
@@ -569,7 +569,7 @@ void GameView::draw_container()
 void GameView::draw_trade()
 {
 	const GameUi& ui = context.ui;
-	const game::Game::Trade trade = *game->get_trade();
+	const game::Game::Trade trade = *game->get_trade(own_player);
 	const rpg::Hero& hero = game->get_hero(own_player);
 	const Stage stage(ImGui::GetIO().DisplaySize, Stage::wide_width);
 	const float scale = stage.scale;
@@ -580,7 +580,7 @@ void GameView::draw_trade()
 	std::string hovered;
 	const auto draw_side = [&](float x, const std::string& title, int gold, ItemList& view, const std::vector<rpg::ItemStack>& stacks, Kind kind)
 	{
-		const auto get_price = [&](const rpg::ItemStack& stack) { return kind == Kind::Buy ? game->get_buying_price(stack) : game->get_selling_price(stack); };
+		const auto get_price = [&](const rpg::ItemStack& stack) { return kind == Kind::Buy ? game->get_buying_price(own_player, stack) : game->get_selling_price(stack); };
 		const int purse = kind == Kind::Buy ? hero.gold : trade.gold;
 		draw_line(list, *ui.text, 30.0f * scale, stage.at(x + 8.0f, 140.0f), bright_color, title, Alignment::Left, 420.0f * scale);
 		draw_line(list, *ui.text, 30.0f * scale, stage.at(x + 600.0f, 140.0f), gold_color, std::format("{} gold", gold), Alignment::Right);

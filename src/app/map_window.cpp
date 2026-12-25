@@ -209,8 +209,8 @@ void GameView::draw_shrine()
 	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	GameUi::draw(list, ui.find("bt_disenchant_I1C"), stage.at(corner.x, corner.y), scale);
 	draw_line(list, *ui.title, 30.0f * scale, stage.at(middle, corner.y + 126.0f), title_color, "Waypoint shrine", Alignment::Middle, 230.0f * scale);
-	draw_line(list, *ui.text, 32.0f * scale, stage.at(middle, corner.y + 192.0f), bright_color, game->get_open_shrine()->title, Alignment::Middle, 470.0f * scale);
-	const std::vector<const world::Shrine*> destinations = game->get_destinations();
+	draw_line(list, *ui.text, 32.0f * scale, stage.at(middle, corner.y + 192.0f), bright_color, game->get_open_shrine(own_player)->title, Alignment::Middle, 470.0f * scale);
+	const std::vector<const world::Shrine*> destinations = game->get_destinations(own_player);
 	const std::size_t last_first = destinations.size() > row_count ? destinations.size() - row_count : 0;
 	if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) first_shrine = wheel < 0.0f ? first_shrine + 1 : first_shrine - std::min<std::size_t>(first_shrine, 1);
 	first_shrine = std::min(first_shrine, last_first);

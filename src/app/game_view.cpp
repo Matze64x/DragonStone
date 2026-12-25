@@ -276,13 +276,13 @@ void GameView::dress_player()
 	holds_weapons = game->get_simulation() && game->get_simulation()->is_fighting(own_player);
 	const std::string weapon = game->get_weapon_name(own_player);
 	weapon_ending = "_" + weapon;
-	const bool is_dragon = game->is_dragon();
+	const bool is_dragon = game->is_dragon(own_player);
 	const Body& body = get_body(game->get_hero(own_player));
 	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(body.dragon, {body.dragon_animations}, game->get_outfit(own_player, false)) : library.load(body.character, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
 	const auto [renderer_model, is_new] = player_models.try_emplace(source.get());
 	if (is_new) renderer_model->second = renderer.add_model(source->model);
 	player_view.emplace(source, renderer_model->second);
-	outfit_version = game->get_outfit_version();
+	outfit_version = game->get_outfit_version(own_player);
 }
 
 void GameView::change_level()
@@ -364,23 +364,23 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (keys.was_pressed(KeyAction::Menu))
 	{
 		if (context.cheats.is_open()) context.cheats.set_open(false);
-		else if (game->get_workshop()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseWorkshop, .number = 0, .slot = {}};
-		else if (game->get_trade()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
-		else if (game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
+		else if (game->get_workshop(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseWorkshop, .number = 0, .slot = {}};
+		else if (game->get_trade(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
+		else if (game->get_open_container(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
 		else if (book) book.reset();
-		else if (game->get_open_shrine()) input.command = {.kind = game::PlayerInput::Command::Kind::CloseShrine, .number = 0, .slot = {}};
+		else if (game->get_open_shrine(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseShrine, .number = 0, .slot = {}};
 		else if (window != Window::None) open_window(Window::None);
 		else return open_menu(MenuScreen::Page::Pause);
 	}
 	if (keys.was_pressed(KeyAction::QuickSave)) save_game(context.saves.get_quick_path(), "Saved");
 	if (keys.was_pressed(KeyAction::Health)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Mana)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
-	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade() && !game->get_workshop() && !game->is_cutscene();
+	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade(own_player) && !game->get_workshop(own_player) && !game->is_cutscene();
 	for (const auto& [key, wanted] : {std::pair(KeyAction::Inventory, Window::Inventory), std::pair(KeyAction::Skills, Window::Skills), std::pair(KeyAction::Map, Window::Map), std::pair(KeyAction::Quests, Window::Quests)})
 	{
 		if (!keys.was_pressed(key) || !is_free) continue;
-		if (wanted == Window::Skills) shows_dragon_skills = game->is_dragon();
-		if (wanted == Window::Inventory) shows_dragon_items = game->is_dragon();
+		if (wanted == Window::Skills) shows_dragon_skills = game->is_dragon(own_player);
+		if (wanted == Window::Inventory) shows_dragon_items = game->is_dragon(own_player);
 		open_window(window == wanted ? Window::None : wanted);
 	}
 	if (!is_free) window = Window::None;
@@ -388,7 +388,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (keys.was_pressed(KeyAction::Dragon)) input.command = {.kind = game::PlayerInput::Command::Kind::ChangeForm, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::SwitchWeapons)) input.command = {.kind = game::PlayerInput::Command::Kind::SwitchWeapons, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Creature)) input.command = {.kind = game::PlayerInput::Command::Kind::CallCreature, .number = 0, .slot = {}};
-	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container()) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
+	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Walk)) walks = !walks;
 	if (captures_mouse())
 	{
@@ -408,8 +408,8 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	{
 		input.movement.attacks = input.movement.attacks || keys.is_down(KeyAction::Attack);
 		// what is in the middle of the picture, as seen from the shoulder
-		const float far_away = game->is_dragon() ? 200.0f : 60.0f;
-		const float shoulder_height = game->is_dragon() ? 2.2f : 1.35f;
+		const float far_away = game->is_dragon(own_player) ? 200.0f : 60.0f;
+		const float shoulder_height = game->is_dragon(own_player) ? 2.2f : 1.35f;
 		const glm::vec3 view(std::cos(camera_pitch) * std::sin(camera_yaw), std::cos(camera_pitch) * std::cos(camera_yaw), std::sin(camera_pitch));
 		const glm::vec3 start = camera.position + view * camera_distance;
 		const float distance = game->get_collision()->cast_ray(start, view, far_away).value_or(far_away);
@@ -487,7 +487,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	// the picture stays as it is until the next frame
 	if (game->get_level_request()) return;
 	if (context.saves.is_usable() && game->take_autosave_request() && !has_cheated) save_game(context.saves.find_automatic_path(), "Saved automatically");
-	if (outfit_version != game->get_outfit_version() || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
+	if (outfit_version != game->get_outfit_version(own_player) || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
 	if (visibility_version != game->get_visibility_version())
 	{
 		scene.filter([this](const std::string& name) { return game->is_scenery_visible(name); }, [this](const world::Item& item) { return game->is_item_visible(item) ? std::optional(game->get_item_transform(item)) : std::nullopt; });
@@ -531,7 +531,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	load_icons();
-	target = game->get_trade() || game->get_workshop() || game->get_message() || game->get_open_container() || game->get_open_shrine() ? std::nullopt : game->find_target(own_player);
+	target = game->get_trade(own_player) || game->get_workshop(own_player) || game->get_message() || game->get_open_container(own_player) || game->get_open_shrine(own_player) ? std::nullopt : game->find_target(own_player);
 	const auto get_index = [&](game::Target::Kind kind) { return target && target->kind == kind ? std::optional(target->index) : std::nullopt; };
 	std::vector<render::ModelInstance>& all = [&]() -> std::vector<render::ModelInstance>&
 	{
@@ -548,7 +548,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	{
 		const profile::Scope scope("update: characters");
-		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position, game->is_dragon() && !game->get_dialog() && !game->get_camera_shot() && !game->is_cutscene());
+		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position, game->is_dragon(own_player) && !game->get_dialog() && !game->get_camera_shot() && !game->is_cutscene());
 	}
 	focus = shows_menu ? std::nullopt : game->find_focus(own_player, last_aim);
 	characters.add_instances(all, focus ? focus : get_index(game::Target::Kind::Character));
@@ -767,7 +767,7 @@ void GameView::place_camera(float seconds)
 	camera.yaw = camera_yaw;
 	camera.pitch = camera_pitch;
 	constexpr float dragon_eye_height = 3.5f;
-	const bool is_dragon = game->is_dragon();
+	const bool is_dragon = game->is_dragon(own_player);
 	// a dragon needs more room in the picture
 	const float distance = is_dragon ? wanted_distance * 3.5f : wanted_distance;
 	const glm::vec3 eye = shown_position + glm::vec3(0.0f, 0.0f, is_dragon ? dragon_eye_height : eye_height);
@@ -821,8 +821,8 @@ void GameView::draw_game_overlay()
 		return;
 	}
 	if (creation) return draw_creation();
-	if (game->get_trade()) return draw_trade();
-	if (game->get_workshop()) return draw_workshop();
+	if (game->get_trade(own_player)) return draw_trade();
+	if (game->get_workshop(own_player)) return draw_workshop();
 	if (const game::DialogPlayer* const dialog = game->get_dialog())
 	{
 		const float darkness = dialog->get_darkness();
@@ -843,10 +843,10 @@ void GameView::draw_game_overlay()
 		return draw_window_tabs();
 	}
 	draw_fight();
-	if (game->get_open_container()) draw_container();
-	if (game->get_open_shrine()) return draw_shrine();
+	if (game->get_open_container(own_player)) draw_container();
+	if (game->get_open_shrine(own_player)) return draw_shrine();
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
-	draw_text(insert_keys(context.keys, game->get_notice()), 0.6f, true, 0.8f);
+	draw_text(insert_keys(context.keys, game->get_notice(own_player)), 0.6f, true, 0.8f);
 	if (const std::optional<float> countdown = game->get_countdown()) draw_text(std::format("{}:{:02}", int(std::ceil(*countdown)) / 60, int(std::ceil(*countdown)) % 60), 0.17f, false, 1.4f);
 	if (game->get_dialog() || game->get_message()) return;
 	std::string remark;
@@ -885,7 +885,7 @@ void GameView::draw_fight()
 	{
 		const sim::CharacterState& state = all.get_state(i);
 		const world::Character& source = all.get_source(i);
-		const float max_distance = game->is_dragon() ? 150.0f : 35.0f;
+		const float max_distance = game->is_dragon(own_player) ? 150.0f : 35.0f;
 		if (state.is_dead || !state.is_on_stage || !state.is_awake || !all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(i)) || (focus != i && !state.is_fighting && state.health >= state.max_health) || glm::distance(state.position, shown_position) > max_distance) continue;
 		const std::optional<ImVec2> place = project(state.position + glm::vec3(0.0f, 0.0f, source.height + 0.2f));
 		if (!place) continue;
@@ -920,8 +920,8 @@ void GameView::draw_fight()
 	if (weapon_ending == "_bow" && holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
 	// a red shade for a moment after a blow
 	constexpr float shade_ticks = 20.0f;
-	const float age = float(game->get_tick_count() - game->get_last_hit_tick());
-	if (game->get_last_hit_tick() > 0 && age < shade_ticks) list->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(160, 0, 0, int(35.0f * (1.0f - age / shade_ticks))));
+	const float age = float(game->get_tick_count() - game->get_last_hit_tick(own_player));
+	if (game->get_last_hit_tick(own_player) > 0 && age < shade_ticks) list->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(160, 0, 0, int(35.0f * (1.0f - age / shade_ticks))));
 }
 
 void GameView::draw_enemy_frame()

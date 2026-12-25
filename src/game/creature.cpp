@@ -20,24 +20,24 @@ constexpr const char* skull = "it_unique_crystal_skull";
 
 bool Game::can_call_creature() const
 {
-	return heroes.front().inventory.count(skull) > 0;
+	return own_hero().inventory.count(skull) > 0;
 }
 
 void Game::call_open_necromancy(Values)
 {
-	workshop = Workshop{.kind = Workshop::Kind::Necromancy, .trainer = {}};
+	own().workshop = Workshop{.kind = Workshop::Kind::Necromancy, .trainer = {}};
 }
 
 void Game::call_creature()
 {
-	if (!simulation || is_dead(0)) return;
+	if (!simulation || is_dead(acting)) return;
 	if (!can_call_creature()) return show_notice("Without the crystal skull, no creature hears you.");
 	if (has_creature)
 	{
 		has_creature = false;
 		return remove_creature();
 	}
-	if (is_dragon()) return show_notice("It can't fly.");
+	if (is_dragon(acting)) return show_notice("It can't fly.");
 	if (tick_count < creature_tick) return show_notice("Your creature needs some time to recover.");
 	has_creature = true;
 	add_creature();
@@ -48,8 +48,8 @@ void Game::add_creature()
 	const auto prototype = character_prototypes.find(prototype_name);
 	if (!simulation || prototype == character_prototypes.end()) return;
 	remove_creature();
-	const sim::PlayerState& player = simulation->get_player(0);
-	world::Character creature = rpg::make_creature(heroes.front(), item_data, skill_data, prototype->second);
+	const sim::PlayerState& player = own_state();
+	world::Character creature = rpg::make_creature(own_hero(), item_data, skill_data, prototype->second);
 	// The original only tells that the two necromancers make it better in different ways.
 	constexpr float extra_health_percent = 20.0f;
 	constexpr float damage_factor = 1.15f;
@@ -102,19 +102,19 @@ void Game::tick_creature()
 		creature_tick = tick_count + uint64_t(recovery_seconds * double(sim::ticks_per_second));
 		return show_notice("Your creature has fallen.");
 	}
-	if (is_dragon())
+	if (is_dragon(acting))
 	{
 		if (is_here) remove_creature();
 		return;
 	}
 	// it comes along through doors, and doesn't get lost
-	const bool is_lost = is_here && glm::distance(characters.get_state(*index).position, simulation->get_player(0).position) > max_distance;
-	if ((!is_here || is_lost) && simulation->get_player(0).is_on_ground) add_creature();
+	const bool is_lost = is_here && glm::distance(characters.get_state(*index).position, own_state().position) > max_distance;
+	if ((!is_here || is_lost) && own_state().is_on_ground) add_creature();
 }
 
 void Game::give_creature()
 {
-	const rpg::Hero& hero = heroes.front();
+	const rpg::Hero& hero = own_hero();
 	if (!can_call_creature()) receive({.prototype = skull, .name = {}, .amount = 1});
 	// the best ones that the hero can use, of all kinds
 	std::map<std::string, std::pair<int, std::string>> best;
@@ -124,6 +124,6 @@ void Game::give_creature()
 		std::pair<int, std::string>& current = best[name.substr(0, name.find_last_of('_'))];
 		current = std::max(current, std::pair(item.min_level, name));
 	}
-	for (const auto& [kind, limb] : best) heroes.front().inventory.add({.prototype = limb.second, .name = {}, .amount = 1}, item_data);
+	for (const auto& [kind, limb] : best) own_hero().inventory.add({.prototype = limb.second, .name = {}, .amount = 1}, item_data);
 }
 } // namespace game

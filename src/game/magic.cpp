@@ -29,7 +29,7 @@ bool Game::begin_summoning(const std::string& creature, int creature_level, floa
 	if (prototype == character_prototypes.end()) return false;
 	sim::Characters& characters = *simulation->get_characters();
 	float more_power = 0.0f;
-	if (const world::Skill::Level* const mastery = is_dragon() ? nullptr : rpg::find_skill_level(heroes.front(), skill_data, "summon mastery"))
+	if (const world::Skill::Level* const mastery = is_dragon(acting) ? nullptr : rpg::find_skill_level(own_hero(), skill_data, "summon mastery"))
 	{
 		more_power = mastery->get(1) / 100.0f;
 		max_count = std::size_t(std::max(mastery->get(2), 1.0f));
@@ -42,13 +42,13 @@ bool Game::begin_summoning(const std::string& creature, int creature_level, floa
 	// the oldest ones make room
 	while (summons.size() >= max_count) dismiss(summons.front());
 
-	const sim::PlayerState& player = simulation->get_player(0);
+	const sim::PlayerState& player = own_state();
 	world::Character character = prototype->second;
 	character.name = std::format("{}_created_{}", character.prototype, ++created_count);
 	character.level_directory = level_name;
 	character.direction = to_direction(player.yaw);
 	// in front, unless there is a wall
-	const float distance = is_dragon() ? 8.0f : 2.0f;
+	const float distance = is_dragon(acting) ? 8.0f : 2.0f;
 	const glm::vec3 chest = player.position + glm::vec3(0.0f, 0.0f, 1.0f);
 	const float free_distance = collision->cast_sphere(chest, std::min(character.radius, 0.5f), character.direction, distance).value_or(distance);
 	character.position = player.position + character.direction * std::max(free_distance - 0.2f, 0.0f);
@@ -119,33 +119,36 @@ void Game::tick_magic()
 		add_effect({.name = "Polymorph_Impact", .position = form.position});
 		return true;
 	});
+}
 
-	rpg::Hero& hero = heroes.front();
+void Game::tick_hiding()
+{
+	rpg::Hero& hero = own_hero();
 	const auto hiding = std::ranges::find(hero.effects, std::string(hiding_effect), &rpg::ActiveEffect::type);
 	if (hiding != hero.effects.end())
 	{
 		// the value is what it costs in a second
 		hero.mana -= hiding->value * sim::seconds_per_tick;
-		if (hero.mana <= 0.0f || is_dead(0))
+		if (hero.mana <= 0.0f || is_dead(acting))
 		{
 			hero.mana = std::max(hero.mana, 0.0f);
 			hero.effects.erase(hiding);
 		}
 	}
 	const bool hides = std::ranges::contains(hero.effects, std::string(hiding_effect), &rpg::ActiveEffect::type);
-	if (std::exchange(was_hidden, hides) && !hides) add_player_effect("Invisibility_Ending");
-	simulation->set_hidden(0, hides);
+	if (std::exchange(own().was_hidden, hides) && !hides) add_player_effect("Invisibility_Ending");
+	simulation->set_hidden(acting, hides);
 }
 
 void Game::end_hiding()
 {
-	std::erase_if(heroes.front().effects, [](const rpg::ActiveEffect& effect) { return effect.type == hiding_effect; });
+	std::erase_if(own_hero().effects, [](const rpg::ActiveEffect& effect) { return effect.type == hiding_effect; });
 }
 
 bool Game::cast_at_enemy(const std::string& name, const world::Skill::Level& learned)
 {
 	sim::Characters& characters = *simulation->get_characters();
-	const sim::CharacterId enemy = characters.can_be_shot(cast_target) ? cast_target : characters.find_focus(0, cast_aim);
+	const sim::CharacterId enemy = characters.can_be_shot(own().cast_target) ? own().cast_target : characters.find_focus(sim::CharacterId(acting), own().cast_aim);
 	if (enemy == sim::no_character)
 	{
 		show_notice("There is nobody to cast it at.");
@@ -160,7 +163,7 @@ bool Game::cast_at_enemy(const std::string& name, const world::Skill::Level& lea
 	if (name == "blind")
 	{
 		if (is_too_strong(learned.get(1))) return false;
-		characters.add_condition(0, enemy, {.kind = sim::Condition::Kind::Stunned, .seconds = learned.get(2), .look = "Blind"});
+		characters.add_condition(sim::CharacterId(acting), enemy, {.kind = sim::Condition::Kind::Stunned, .seconds = learned.get(2), .look = "Blind"});
 	}
 	else if (name == "charm")
 	{

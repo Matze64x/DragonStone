@@ -77,7 +77,7 @@ void GameView::draw_workshop_list(const std::vector<WorkshopRow>& rows, std::siz
 
 void GameView::draw_workshop()
 {
-	const game::Game::Workshop& workshop = *game->get_workshop();
+	const game::Game::Workshop& workshop = *game->get_workshop(own_player);
 	const GameUi& ui = context.ui;
 	const rpg::Hero& hero = game->get_hero(own_player);
 	const world::ItemData& data = game->get_item_data();
@@ -130,7 +130,7 @@ void GameView::draw_workshop()
 	std::vector<WorkshopRow> rows;
 	if (workshop.kind == Workshop::Kind::Training)
 	{
-		const std::vector<world::Lesson> lessons = game->get_lessons();
+		const std::vector<world::Lesson> lessons = game->get_lessons(own_player);
 		// what the hero knows already isn't interesting anymore
 		std::vector<std::size_t> numbers;
 		for (std::size_t i = 0; i < lessons.size(); i++)
@@ -155,7 +155,7 @@ void GameView::draw_workshop()
 	}
 	if (workshop.kind == Workshop::Kind::Alchemy)
 	{
-		std::vector<std::string> formulas = game->get_formulas(true);
+		std::vector<std::string> formulas = game->get_formulas(own_player, true);
 		std::ranges::sort(formulas, {}, [&](const std::string& name) { return get_title(data, data.formulas.at(name).potion); });
 		for (const std::string& name : formulas) rows.push_back(make_row(data.formulas.at(name).potion, get_title(data, data.formulas.at(name).potion), rpg::has_ingredients(hero, data.formulas.at(name))));
 		draw_workshop_list(rows, workshop_rows[0], workshop_first[0], left, middle - left - 60.0f);
@@ -263,7 +263,7 @@ void GameView::draw_workshop()
 	}
 	std::ranges::sort(additions, {}, [&](const std::string& name) { return get_title(data, name); });
 	const std::string type = prototype.type == "Weapon" ? "weapon" : prototype.type == "Armor" ? "armor" : "jewelry";
-	std::vector<std::string> formulas = game->get_formulas(false);
+	std::vector<std::string> formulas = game->get_formulas(own_player, false);
 	std::erase_if(formulas, [&](const std::string& name) { return data.enchantments.at(data.formulas.at(name).enchantment).item_type != type; });
 	std::ranges::stable_sort(formulas, [&](const std::string& a, const std::string& b) { return rpg::has_ingredients(hero, data.formulas.at(a)) > rpg::has_ingredients(hero, data.formulas.at(b)); });
 	additions.insert(additions.end(), formulas.begin(), formulas.end());

@@ -61,14 +61,14 @@ void Game::equip(world::Character& character) const
 	character.stowed_weapons = rpg::get_worn_meshes(inventory, item_data, false);
 }
 
-void Game::tick_heroes()
+void Game::tick_hero()
 {
 	constexpr uint64_t rest_ticks = 5 * sim::ticks_per_second;
 	// of the whole health and mana, per second
 	constexpr float healing = 0.05f;
-	rpg::Hero& hero = heroes.front();
+	rpg::Hero& hero = own_hero();
 	// only a saved game helps then
-	if (is_dead(0)) return;
+	if (is_dead(acting)) return;
 	rpg::tick_effects(hero, sim::seconds_per_tick);
 	rpg::tick_cooldowns(hero, sim::seconds_per_tick);
 	rpg::update_bonuses(hero, item_data);
@@ -83,21 +83,21 @@ void Game::tick_heroes()
 		hero.mana = float(rpg::get_max_mana(hero));
 		hero.cooldowns.clear();
 	}
-	simulation->set_flying(0, cheats.is_flying);
+	simulation->set_flying(acting, cheats.is_flying);
 	if (const world::Skill::Level* const regeneration = rpg::find_skill_level(hero, skill_data, "regenerate")) hero.health += fighter.max_health * regeneration->get(1) / 100.0f * sim::seconds_per_tick;
-	if (tick_count > last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
+	if (tick_count > own().last_hit_tick + rest_ticks) hero.health += fighter.max_health * healing * sim::seconds_per_tick;
 	// the original's values seem to be for a minute
 	hero.health += hero.bonuses.get_points("hpregeneration") / 60.0f * sim::seconds_per_tick;
 	hero.health = std::min(hero.health, fighter.max_health);
 	const float max_mana = float(rpg::get_max_mana(hero));
 	const float mana_regeneration = max_mana * healing + (hero.dragon ? hero.dragon->mana_regeneration : 0.0f) + hero.bonuses.get_points("endregeneration") / 60.0f;
 	hero.mana = std::min(hero.mana + mana_regeneration * sim::seconds_per_tick, max_mana);
-	simulation->get_characters()->set_player_fighter(0, fighter);
-	if (armed_version == outfit_version) return;
-	armed_version = outfit_version;
-	const std::string name = get_weapon_name(0);
+	simulation->get_characters()->set_player_fighter(acting, fighter);
+	if (own().armed_version == own().outfit_version) return;
+	own().armed_version = own().outfit_version;
+	const std::string name = get_weapon_name(acting);
 	const float reach = name == "ua" ? 0.9f : name == "2hsw" ? 1.7f : 1.3f;
-	simulation->set_weapon(0, {.name = name, .animation_times = setup.get_player_animation_times ? setup.get_player_animation_times(name) : nullptr, .shoots = name == "bow", .reach = reach});
+	simulation->set_weapon(acting, {.name = name, .animation_times = setup.get_player_animation_times ? setup.get_player_animation_times(name) : nullptr, .shoots = name == "bow", .reach = reach});
 }
 
 std::string Game::get_object(sim::CharacterId id) const
@@ -130,6 +130,7 @@ void Game::add_blood(const sim::Characters::Report& report)
 void Game::handle_blow(const sim::Characters::Report& report)
 {
 	const sim::Characters& characters = *simulation->get_characters();
+	const ActingGuard guard(*this, is_player(report.victim) ? std::size_t(report.victim) : is_player(report.attacker) ? std::size_t(report.attacker) : 0);
 	const auto get_prototype = [&](sim::CharacterId id) { return is_player(id) ? std::string("CHARACTERPROTOTYPE_Player") : "CHARACTERPROTOTYPE_" + characters.get_source(std::size_t(id - sim::first_character_id)).prototype; };
 	const std::string attacker = get_object(report.attacker);
 	const std::string victim = get_object(report.victim);
@@ -140,9 +141,9 @@ void Game::handle_blow(const sim::Characters::Report& report)
 	}
 	if (report.blow.damage > 0.0f)
 	{
-		const std::string tag = is_player(report.victim) ? (is_dragon() ? "PlayerDragon" : "Player") : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
-		const std::string object = is_player(report.victim) ? std::string("player") : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
-		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? (heroes.front().is_female ? "HumanFemale_Hit" : "HumanMale_Hit") : "", .object = object});
+		const std::string tag = is_player(report.victim) ? (is_dragon(acting) ? "PlayerDragon" : "Player") : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
+		const std::string object = is_player(report.victim) ? get_player_name(std::size_t(report.victim)) : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
+		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? (own_hero().is_female ? "HumanFemale_Hit" : "HumanMale_Hit") : "", .object = object});
 		add_blood(report);
 		constexpr std::size_t max_hit_count = 100;
 		constexpr float player_height = 1.9f;
@@ -150,7 +151,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		if ((is_victim_player || is_player(report.attacker)) && hits.size() < max_hit_count)
 		{
 			const std::size_t index = is_victim_player ? 0 : std::size_t(report.victim - sim::first_character_id);
-			const glm::vec3 feet = is_victim_player ? simulation->get_player(0).position : characters.get_state(index).position;
+			const glm::vec3 feet = is_victim_player ? own_state().position : characters.get_state(index).position;
 			hits.push_back({.position = feet + glm::vec3(0.0f, 0.0f, is_victim_player ? player_height : characters.get_source(index).height), .damage = report.blow.damage, .is_critical = report.blow.is_critical, .is_player = is_victim_player, .character = index});
 		}
 		if (report.blow.is_critical) add_sound({.kind = Sound::Kind::Event, .name = "CriticalHit", .other_name = {}, .object = object});
@@ -160,25 +161,25 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		simulation->alert_player(std::size_t(report.attacker));
 		end_hiding();
 	}
-	if (is_player(report.victim) && !is_dead(0) && !dialog && !cutscene && !camera_shot)
+	if (is_player(report.victim) && !is_dead(acting) && !dialog && !cutscene && !camera_shot)
 	{
-		simulation->alert_player(0);
-		hurt_player(0, report.blow.damage);
+		simulation->alert_player(acting);
+		hurt_player(acting, report.blow.damage);
 	}
 	apply_enchantments(report);
 	const auto roll = [&](const char* name, std::size_t chance) -> const world::Skill::Level*
 	{
-		const world::Skill::Level* const level = rpg::find_skill_level(heroes.front(), skill_data, name);
+		const world::Skill::Level* const level = rpg::find_skill_level(own_hero(), skill_data, name);
 		return level && (chance == 0 || random.next_float() * 100.0f < level->get(chance)) ? level : nullptr;
 	};
-	if (is_player(report.attacker) && report.blow.damage > 0.0f && !is_player(report.victim) && get_weapon_name(0) != "bow" && !is_dragon())
+	if (is_player(report.attacker) && report.blow.damage > 0.0f && !is_player(report.victim) && get_weapon_name(acting) != "bow" && !is_dragon(acting))
 	{
-		rpg::Hero& hero = heroes.front();
+		rpg::Hero& hero = own_hero();
 		if (const world::Skill::Level* const leech = roll("life leech", 2)) hero.health = std::min(hero.health + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_health(hero)));
 		if (const world::Skill::Level* const leech = roll("mana leech", 2)) hero.mana = std::min(hero.mana + report.blow.damage * leech->get(1) / 100.0f, float(rpg::get_max_mana(hero)));
 		if (const world::Skill::Level* const bleeding = roll("bleed", 1); bleeding && bleeding->get(3) > 0.0f) simulation->get_characters()->add_condition(report.attacker, report.victim, {.kind = sim::Condition::Kind::Burning, .seconds = bleeding->get(3), .value = report.blow.damage * bleeding->get(2) / 100.0f / bleeding->get(3), .look = "Bleeding"});
 	}
-	if (is_player(report.victim) && !is_player(report.attacker) && !is_dead(0))
+	if (is_player(report.victim) && !is_player(report.attacker) && !is_dead(acting))
 	{
 		// that isn't a blow of its own, or two of them would never stop
 		if (const world::Skill::Level* const reflection = roll("reflect", 0)) simulation->get_characters()->add_condition(report.victim, report.attacker, {.kind = sim::Condition::Kind::Burning, .seconds = 0.5f, .value = report.blow.damage * reflection->get(1) / 100.0f * 2.0f});
@@ -190,6 +191,7 @@ void Game::handle_blow(const sim::Characters::Report& report)
 
 void Game::handle_death(const sim::Characters::Report& report)
 {
+	const ActingGuard guard(*this, is_player(report.attacker) ? std::size_t(report.attacker) : 0);
 	const world::Character source = simulation->get_characters()->get_source(report.character);
 	const std::string name = formats::to_lower(source.name);
 	character_records[name].is_dead = true;
@@ -268,8 +270,8 @@ std::optional<std::size_t> Game::find_focus(std::size_t player, glm::vec3 aim) c
 
 void Game::loot(std::size_t character)
 {
-	open_container = get_body_id(simulation->get_characters()->get_source(character).name);
-	open_container_position = simulation->get_characters()->get_state(character).position;
+	own().open_container = get_body_id(simulation->get_characters()->get_source(character).name);
+	own().open_container_position = simulation->get_characters()->get_state(character).position;
 }
 
 void Game::apply_attitudes(std::size_t character, const CharacterRecord& record)
@@ -297,12 +299,13 @@ void Game::align_factions(const std::string& first, const std::string& second, i
 void Game::hurt_player(std::size_t player, float damage)
 {
 	if (is_dead(player)) return;
+	const ActingGuard guard(*this, player);
 	rpg::Hero& hero = heroes.at(player);
-	last_hit_tick = tick_count;
+	own().last_hit_tick = tick_count;
 	if (!cheats.is_invulnerable) hero.health = std::max(hero.health - absorb_damage(damage), 0.0f);
 	if (!is_dead(player)) return;
 	simulation->kill_player(player);
-	open_container.reset();
+	own().open_container.reset();
 }
 
 std::vector<std::string> Game::get_burn_looks(std::size_t player) const
@@ -317,7 +320,7 @@ void Game::afflict_player(std::size_t player, const sim::Condition& condition)
 {
 	// nobody is held forever
 	constexpr float pause_seconds = 5.0f;
-	if (player >= heroes.size() || is_dead(player) || is_dragon() || dialog || cutscene || camera_shot) return;
+	if (player >= heroes.size() || is_dead(player) || is_dragon(acting) || dialog || cutscene || camera_shot) return;
 	burns.resize(heroes.size());
 	stuns.resize(heroes.size());
 	const rpg::Hero& hero = heroes[player];

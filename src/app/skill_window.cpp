@@ -121,7 +121,7 @@ void GameView::draw_skills()
 
 	const world::Skill* hovered = nullptr;
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
-	if (game->knows_dragon())
+	if (game->knows_dragon(own_player))
 	{
 		const ImVec2 middle = place(1290.0f, 96.0f);
 		const std::string text = shows_dragon_skills ? "Skills of the human" : "Skills of the dragon";

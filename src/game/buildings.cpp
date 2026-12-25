@@ -92,9 +92,13 @@ std::vector<Game::Waypoint> Game::list_waypoints() const
 
 void Game::tick_buildings()
 {
-	if (!is_dragon() || is_dead(0)) return;
+	std::vector<glm::vec3> dragons;
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		if (is_dragon(i) && !is_dead(i)) dragons.push_back(simulation->get_player(i).position);
+	}
+	if (dragons.empty()) return;
 	sim::Characters& characters = *simulation->get_characters();
-	const glm::vec3 player = simulation->get_player(0).position;
 	// adding characters changes the list
 	const std::size_t count = characters.get_count();
 	for (std::size_t i = 0; i < count; i++)
@@ -105,6 +109,7 @@ void Game::tick_buildings()
 		// not all at the same time
 		if ((tick_count + i * 7) % std::max<uint64_t>(uint64_t(values->spawn_interval * float(sim::ticks_per_second)), 1) != 0) continue;
 		const world::Character building = characters.get_source(i);
+		const glm::vec3 player = *std::ranges::min_element(dragons, {}, [&](glm::vec3 dragon) { return glm::distance(building.position, dragon); });
 		if (glm::distance(building.position, player) > values->influence_range) continue;
 		// saved games have all names in lower case
 		const std::string start = formats::to_lower(building.name) + "/";

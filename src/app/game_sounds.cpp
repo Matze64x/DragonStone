@@ -172,7 +172,7 @@ void GameSounds::update_characters(game::Game& game, CharacterScene& characters,
 	constexpr float max_distance = 60.0f;
 	const sim::Collision& collision = *game.get_collision();
 	is_female = game.get_hero(0).is_female;
-	play_cues(player_view.take_cues(), game.is_dragon() ? dragon_tag : player_tag, game.is_dragon() ? std::string() : game.get_weapon_sound(0), "player", player_position, collision);
+	play_cues(player_view.take_cues(), game.is_dragon(0) ? dragon_tag : player_tag, game.is_dragon(0) ? std::string() : game.get_weapon_sound(0), "player", player_position, collision);
 	player.set_position(make_object('c', "player"), player_position);
 	const sim::Characters& all = *game.get_simulation()->get_characters();
 	for (; known_character_count < all.get_count(); known_character_count++)

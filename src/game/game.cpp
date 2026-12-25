@@ -3,6 +3,10 @@
 #include "world/sounds.hpp"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
+#include <string_view>
+#include <numbers>
 #include <cmath>
 #include <format>
 #include <stdexcept>
@@ -106,10 +110,14 @@ void Game::enter(const world::Level& new_level)
 	level = &new_level;
 	level_name = new_level.name;
 	remarks.clear();
-	open_container.reset();
-	open_shrine = nullptr;
-	trader.reset();
-	workshop.reset();
+	for (Session& session : sessions)
+	{
+		session.open_container.reset();
+		session.open_shrine = nullptr;
+		session.trader.reset();
+		session.workshop.reset();
+		session.armed_version.reset();
+	}
 	// first what uses the others
 	simulation.reset();
 	navigation.reset();
@@ -131,8 +139,7 @@ void Game::enter(const world::Level& new_level)
 	std::vector<world::Character> characters = new_level.characters;
 	for (world::Character& character : characters) equip(character);
 	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = std::move(characters), .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
-	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw);
-	armed_version.reset();
+	for (std::size_t i = 0; i < heroes.size(); i++) simulation->add_player(find_place_beside(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw, i), request.yaw);
 	created_characters.clear();
 	awake_encounters.clear();
 	transformations.clear();
@@ -168,16 +175,41 @@ void Game::enter(const world::Level& new_level)
 	if (std::exchange(arrives_as_dragon, false)) change_form();
 }
 
+std::string Game::get_player_name(std::size_t player)
+{
+	return player == 0 ? std::string(player_name) : std::format("{}/{}", player_name, player);
+}
+
+std::optional<std::size_t> Game::find_player(const std::string& name)
+{
+	if (!name.starts_with(player_name)) return std::nullopt;
+	const std::string_view rest = std::string_view(name).substr(std::string_view(player_name).size());
+	if (rest.empty()) return 0;
+	std::size_t player = 0;
+	const auto [end, error] = std::from_chars(rest.data() + 1, rest.data() + rest.size(), player);
+	return rest.front() == '/' && error == std::errc() && end == rest.data() + rest.size() ? std::optional(player) : std::nullopt;
+}
+
 void Game::tick(std::span<const PlayerInput> inputs)
 {
 	if (!simulation || level_request || !videos.empty() || creation) return;
 	tick_count++;
-	const PlayerInput input = inputs.empty() ? PlayerInput() : inputs[0];
-	if (input.command) run_command(*input.command);
-	if (trader || workshop) return;
+	const auto get_input = [&](std::size_t player) { return player < inputs.size() ? inputs[player] : PlayerInput(); };
+	const auto for_all = [&](const auto& function)
+	{
+		for (std::size_t i = 0; i < heroes.size(); i++)
+		{
+			const ActingGuard guard(*this, i);
+			function(i);
+		}
+	};
+	for_all([&](std::size_t i) { if (const PlayerInput input = get_input(i); input.command && !level_request) run_command(*input.command); });
+	// the game only stands still while somebody trades if nobody else plays
+	if (heroes.size() == 1 && is_busy(0)) return;
 	// everybody waits for the answer
 	if (message)
 	{
+		const PlayerInput input = get_input(0);
 		if (input.choice) answer_message(*input.choice);
 		// there is nothing to choose
 		else if (message->buttons.size() == 1 && !message->is_offer && (input.skips || input.interacts)) answer_message(0);
@@ -190,10 +222,14 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	const bool is_watching = dialog || cutscene || camera_shot;
 	if (dialog)
 	{
+		// whoever has begun it
+		const ActingGuard guard(*this, talker);
+		const PlayerInput input = get_input(talker);
 		if (input.choice) dialog->choose(*input.choice);
 		else if (input.skips && dialog->can_skip()) dialog->skip();
 	}
-	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() || is_stunned(i) ? sim::PlayerInput() : inputs[i].movement);
+	const auto can_act = [&](std::size_t i) { return !is_watching && !is_busy(i); };
+	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, can_act(i) && !is_stunned(i) ? get_input(i).movement : sim::PlayerInput());
 	const bool is_dragon_knight = global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed;
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++)
 	{
@@ -201,31 +237,41 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		constexpr float slow_part = 0.45f;
 		simulation->set_dragon_speed(i, staging.is_dragon_slow ? slow_part : 1.0f);
 	}
-	tick_heroes();
 	constexpr uint64_t patience_ticks = 2 * sim::ticks_per_second;
-	if (input.skill) wanted_skill = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};
-	if (is_watching || (wanted_skill && tick_count > wanted_skill->end_tick)) wanted_skill.reset();
-	if (wanted_skill && !is_stunned(0) && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
-	tick_jump_attack(is_watching ? PlayerInput() : input);
-	tick_dragon(is_watching ? PlayerInput() : input);
+	for_all([&](std::size_t i)
+	{
+		tick_hero();
+		const PlayerInput input = can_act(i) ? get_input(i) : PlayerInput();
+		std::optional<WantedSkill>& wanted = own().wanted_skill;
+		if (input.skill) wanted = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};
+		if (!can_act(i) || (wanted && tick_count > wanted->end_tick)) wanted.reset();
+		if (wanted && !is_stunned(i) && use_skill(wanted->slot, input.movement.aim)) wanted.reset();
+		tick_jump_attack(input);
+		tick_dragon(input);
+	});
 	tick_item_moves();
 	{
 		const profile::Scope scope("tick: simulation");
 		simulation->tick();
 	}
-	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
-	handle_reports();
-	const sim::PlayerState& state = simulation->get_player(0);
-	if (std::exchange(was_swimming, state.is_swimming) != state.is_swimming && state.is_swimming)
+	for (const auto& [player, number] : simulation->take_casts())
 	{
+		const ActingGuard guard(*this, player);
+		perform_skill(own().cast_skill, number);
+	}
+	handle_reports();
+	for_all([&](std::size_t)
+	{
+		const sim::PlayerState& state = own_state();
+		if (std::exchange(own().was_swimming, state.is_swimming) == state.is_swimming || !state.is_swimming) return;
 		end_hiding();
 		add_effect({.name = "WaterSplash", .position = {state.position.x, state.position.y, collision->find_water_height(state.position).value_or(state.position.z)}});
-		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = heroes.front().is_female ? "HumanFemale_FallInWater" : "HumanMale_FallInWater", .object = "player"});
-	}
+		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = own_hero().is_female ? "HumanFemale_FallInWater" : "HumanMale_FallInWater", .object = get_own_name()});
+	});
 	const profile::Scope scope("tick: rest of the game");
 	tick_magic();
 	tick_buildings();
-	tick_auras();
+	for_all([&](std::size_t) { tick_hiding(); tick_auras(); });
 	tick_creature();
 	tick_dialogs();
 	tick_timers();
@@ -234,14 +280,15 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_burns();
 	tick_encounters();
 	tick_watchers();
-	if (open_container && glm::distance(open_container_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_container.reset();
-	if (open_shrine && glm::distance(open_shrine_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_shrine = nullptr;
-	if (is_watching)
+	for_all([&](std::size_t i)
 	{
-		open_container.reset();
-		open_shrine = nullptr;
-	}
-	else if (input.interacts) interact(0);
+		Session& session = own();
+		constexpr float max_distance = max_interaction_distance * 1.5f;
+		const glm::vec3 position = own_state().position;
+		if (is_watching || glm::distance(session.open_container_position, position) > max_distance) session.open_container.reset();
+		if (is_watching || glm::distance(session.open_shrine_position, position) > max_distance) session.open_shrine = nullptr;
+		if (can_act(i) && get_input(i).interacts && !level_request) interact(i);
+	});
 }
 
 void Game::end_camera_shot()
@@ -269,7 +316,10 @@ void Game::tick_timers()
 		// some rules don't care which one it was
 		raise("EngineCountDownTimerFinished", {std::string(engine_object)});
 	}
-	if (tick_count >= notice_end_tick) notice.clear();
+	for (Session& session : sessions)
+	{
+		if (tick_count >= session.notice_end_tick) session.notice.clear();
+	}
 	if ((camera_shot || !camera_shot_text.empty()) && tick_count >= camera_shot_end_tick) end_camera_shot();
 	for (std::size_t i = 0; i < later_events.size();)
 	{
@@ -312,10 +362,17 @@ void Game::discover_markers()
 	constexpr float max_distance = 25.0f;
 	constexpr uint64_t interval = sim::ticks_per_second / 2;
 	if (tick_count % interval != 0) return;
-	const glm::vec2 position(simulation->get_player(0).position);
+	const auto is_near = [&](glm::vec2 place)
+	{
+		for (std::size_t i = 0; i < simulation->get_player_count(); i++)
+		{
+			if (glm::distance(place, glm::vec2(simulation->get_player(i).position)) <= max_distance) return true;
+		}
+		return false;
+	};
 	for (const world::Marker& marker : map_data.markers)
 	{
-		if (marker.belongs_to_story || glm::distance(marker.position, position) > max_distance || !is_here(marker.level_directory)) continue;
+		if (marker.belongs_to_story || !is_near(marker.position) || !is_here(marker.level_directory)) continue;
 		// those that the story has closed stay hidden
 		if (marker.kind == "WaypointShrine" && std::ranges::any_of(map_data.shrines, [&](const world::Shrine& shrine) { return shrine.marker == marker.name && closed_shrines.contains(shrine.item); })) continue;
 		known_markers.insert(marker.name);
@@ -367,8 +424,9 @@ void Game::handle_reports()
 			case sim::Characters::Report::Kind::Healing:
 			{
 				// others heal a part of all health
-				rpg::Hero& hero = heroes.front();
-				if (!is_dead(0)) hero.health = std::min(hero.health + float(rpg::get_max_health(hero)) * report.blow.damage, float(rpg::get_max_health(hero)));
+				const ActingGuard guard(*this, std::size_t(report.victim));
+				rpg::Hero& hero = own_hero();
+				if (!is_dead(acting)) hero.health = std::min(hero.health + float(rpg::get_max_health(hero)) * report.blow.damage, float(rpg::get_max_health(hero)));
 				add_player_effect("Healing_Impact");
 				break;
 			}
@@ -422,7 +480,7 @@ std::optional<glm::vec3> Game::find_place(const Sound& sound) const
 		const auto item = std::ranges::find(level->items, sound.object, &world::Item::id);
 		return item == level->items.end() ? std::nullopt : std::optional(glm::vec3(get_item_transform(*item)[3]));
 	}
-	if (sound.object == player_name) return simulation->get_player(0).position;
+	if (const std::optional<std::size_t> player = find_player(sound.object); player && *player < simulation->get_player_count()) return simulation->get_player(*player).position;
 	const std::optional<std::size_t> character = find_character(sound.object);
 	return character ? std::optional(simulation->get_characters()->get_state(*character).position) : std::nullopt;
 }
@@ -436,7 +494,7 @@ std::optional<Game::EffectPlace> Game::find_place(const Effect& effect) const
 		case Effect::Carrier::None: break;
 		case Effect::Carrier::Character:
 		{
-			if (effect.object == player_name) return EffectPlace{.position = simulation->get_player(0).position + offset, .yaw = simulation->get_player(0).yaw};
+			if (const std::optional<std::size_t> player = find_player(effect.object); player && *player < simulation->get_player_count()) return EffectPlace{.position = simulation->get_player(*player).position + offset, .yaw = simulation->get_player(*player).yaw};
 			const std::optional<std::size_t> character = find_character(effect.object);
 			if (!character || !simulation->get_characters()->get_state(*character).is_on_stage) return std::nullopt;
 			const sim::CharacterState& state = simulation->get_characters()->get_state(*character);
@@ -487,7 +545,7 @@ std::optional<Game::Speaker> Game::find_speaker(const DialogPlayer& player, cons
 {
 	if (!simulation) return std::nullopt;
 	const std::string& name = find_character_name(player, speaker);
-	if (formats::to_lower(name) == player_name) return Speaker{.position = simulation->get_player(0).position, .yaw = simulation->get_player(0).yaw};
+	if (formats::to_lower(name) == player_name) return Speaker{.position = simulation->get_player(talker).position, .yaw = simulation->get_player(talker).yaw};
 	const std::optional<std::size_t> character = find_character(name);
 	if (!character) return std::nullopt;
 	return Speaker{.position = simulation->get_characters()->get_state(*character).position, .yaw = simulation->get_characters()->get_wanted_yaw(*character)};
@@ -516,6 +574,8 @@ void Game::begin_dialog(const std::string& name)
 	end_dialog(true);
 	const bool turns_characters = source->turns_characters;
 	raise("EngineDialogStarts", {std::string(engine_object), name});
+	talker = acting;
+	for (std::size_t i = 0; i < sessions.size(); i++) close_windows(i);
 	dialog = std::make_unique<DialogPlayer>(std::move(*source), make_flags(name));
 	// those in a scene do what the story tells them
 	if (!simulation || is_scene) return;
@@ -526,14 +586,14 @@ void Game::begin_dialog(const std::string& name)
 	{
 		const std::optional<std::size_t> character = find_character(actor);
 		if (!character) continue;
-		const glm::vec3 way = characters.get_state(*character).position - simulation->get_player(0).position;
+		const glm::vec3 way = characters.get_state(*character).position - own_state().position;
 		if (turns_characters && glm::length(way) < distance && glm::length(glm::vec2(way)) > 0.01f)
 		{
 			distance = glm::length(way);
-			simulation->turn_player(0, to_yaw(way));
+			simulation->turn_player(acting, to_yaw(way));
 		}
 		characters.hold(*character, true);
-		if (turns_characters) characters.look_at(*character, simulation->get_player(0).position);
+		if (turns_characters) characters.look_at(*character, own_state().position);
 		held_characters.push_back(*character);
 	}
 }
@@ -577,6 +637,7 @@ void Game::tick_dialogs()
 	}
 	if (dialog)
 	{
+		const ActingGuard guard(*this, talker);
 		dialog->tick(sim::seconds_per_tick);
 		perform_actions(*dialog);
 		if (dialog->is_over()) end_dialog(false);
@@ -618,11 +679,11 @@ void Game::perform_actions(DialogPlayer& player)
 		}
 		const std::optional<std::size_t> character = find_character(name);
 		if (!character && name != player_name) continue;
-		const glm::vec3 position = character ? characters.get_state(*character).position : simulation->get_player(0).position;
+		const glm::vec3 position = character ? characters.get_state(*character).position : own_state().position;
 		const auto turn = [&](glm::vec3 way)
 		{
 			if (glm::length(glm::vec2(way)) < 0.01f) return;
-			if (!character) simulation->turn_player(0, to_yaw(way));
+			if (!character) simulation->turn_player(acting, to_yaw(way));
 			else if (std::ranges::contains(held_characters, *character)) characters.look_at(*character, position + way);
 			// what the story has told it is more important
 			else if (!characters.has_order(*character)) characters.order_turn(*character, to_yaw(way));
@@ -677,9 +738,9 @@ void Game::show_notice(std::string text)
 {
 	constexpr uint64_t ticks = 3 * sim::ticks_per_second;
 	// several things that are found together
-	const bool goes_on = tick_count < notice_end_tick && text.starts_with('+') && notice.starts_with('+') && std::ranges::count(notice, '\n') < 6;
-	notice = goes_on ? notice + "\n" + text : std::move(text);
-	notice_end_tick = tick_count + ticks;
+	const bool goes_on = tick_count < own().notice_end_tick && text.starts_with('+') && own().notice.starts_with('+') && std::ranges::count(own().notice, '\n') < 6;
+	own().notice = goes_on ? own().notice + "\n" + text : std::move(text);
+	own().notice_end_tick = tick_count + ticks;
 }
 
 void Game::answer_message(uint32_t button)
@@ -743,6 +804,56 @@ std::optional<Target> Game::find_target(std::size_t player) const
 		consider({.kind = Target::Kind::Item, .index = i}, place, item.type == "Ladder" ? 3.5f : 2.0f);
 	}
 	return nearest;
+}
+
+bool Game::is_busy(std::size_t player) const
+{
+	return sessions.at(player).trader || sessions.at(player).workshop;
+}
+
+void Game::close_windows(std::size_t player)
+{
+	const ActingGuard guard(*this, player);
+	Session& session = own();
+	session.open_container.reset();
+	session.open_shrine = nullptr;
+	session.workshop.reset();
+	if (std::exchange(session.trader, std::nullopt)) raise("EngineTradeWindowClosed", {std::string(engine_object)});
+}
+
+glm::vec3 Game::find_place_beside(glm::vec3 position, float yaw, std::size_t number) const
+{
+	constexpr float distance = 1.1f;
+	constexpr float body_radius = 0.35f;
+	const glm::vec3 chest(0.0f, 0.0f, 1.0f);
+	if (number == 0) return position;
+	// to the right, to the left and behind, where there is room
+	for (std::size_t i = 0; i < 8; i++)
+	{
+		constexpr std::array<float, 8> turns{0.5f, -0.5f, 1.0f, 0.75f, -0.75f, 0.25f, -0.25f, 0.0f};
+		const float turn = yaw + turns[(i + number - 1) % turns.size()] * std::numbers::pi_v<float>;
+		const glm::vec3 direction(std::sin(turn), std::cos(turn), 0.0f);
+		if (collision->cast_sphere(position + chest, body_radius, direction, distance)) continue;
+		// and where there is a floor
+		const std::optional<float> floor = collision->cast_ray(position + chest + direction * distance, glm::vec3(0.0f, 0.0f, -1.0f), 2.0f);
+		if (floor) return position + chest + direction * distance - glm::vec3(0.0f, 0.0f, *floor - 0.1f);
+	}
+	return position;
+}
+
+std::size_t Game::add_player(rpg::Hero hero)
+{
+	heroes.push_back(std::move(hero));
+	sessions.emplace_back();
+	burns.resize(heroes.size());
+	stuns.resize(heroes.size());
+	const std::size_t player = heroes.size() - 1;
+	if (simulation)
+	{
+		const sim::PlayerState& host = simulation->get_player(0);
+		simulation->add_player(find_place_beside(host.position, host.yaw, player), host.yaw);
+	}
+	return player;
 }
 
 void Game::interact(std::size_t player)
@@ -863,7 +974,7 @@ void Game::move_character(const std::string& name, const std::string& point_name
 	const LevelRequest place{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
 	if (name == player_name)
 	{
-		if (is_here(point->level_directory)) simulation->move_player(0, place.position, place.yaw);
+		if (is_here(point->level_directory)) simulation->move_player(acting, place.position, place.yaw);
 		else level_request = place;
 		return;
 	}

@@ -166,7 +166,7 @@ void Game::climb(const world::Item& ladder)
 	const auto span = ladders.find(std::size_t(&ladder - level->items.data()));
 	if (span == ladders.end()) return;
 	const auto [low, high] = span->second;
-	const bool goes_up = simulation->get_player(0).position.z < (low.z + high.z) / 2.0f;
+	const bool goes_up = own_state().position.z < (low.z + high.z) / 2.0f;
 	const glm::vec3 end = goes_up ? high : low;
 	// wherever there is ground near its end, on any side
 	constexpr float height = 1.6f;
@@ -192,7 +192,7 @@ void Game::climb(const world::Item& ladder)
 	if (!best) return show_notice("This ladder leads nowhere.");
 	constexpr float seconds = 0.6f;
 	fade = {.start = 1.0f, .end = 0.0f, .tick = tick_count, .seconds = seconds};
-	simulation->move_player(0, *best, simulation->get_player(0).yaw);
+	simulation->move_player(acting, *best, own_state().yaw);
 	add_item_sound(ladder.prototype, "opening", ladder.id);
 }
 } // namespace game

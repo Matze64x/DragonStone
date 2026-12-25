@@ -223,33 +223,33 @@ TEST_CASE("players take things, open containers and put on clothes")
 	CHECK(hero.inventory.count("apple") == 2);
 
 	use(3);
-	REQUIRE(game.get_open_container());
-	CHECK(game.get_open_container()->size() == 2);
+	REQUIRE(game.get_open_container(0));
+	CHECK(game.get_open_container(0)->size() == 2);
 	tick({.command = game::PlayerInput::Command{.kind = Kind::Take, .number = 100}});
 	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeAll}});
-	CHECK_FALSE(game.get_open_container());
+	CHECK_FALSE(game.get_open_container(0));
 	CHECK(hero.gold == 30);
 	CHECK(hero.inventory.count("coat") == 2);
-	CHECK(game.get_notice() == "+ apple\n+ apple\n+ coat\n+ 30 it_gold");
+	CHECK(game.get_notice(0) == "+ apple\n+ apple\n+ coat\n+ 30 it_gold");
 	// one doesn't look into it again
 	use(3);
 	CHECK_FALSE(game.find_target(0));
 
 	// a key opens one lock
 	use(4);
-	CHECK_FALSE(game.get_open_container());
+	CHECK_FALSE(game.get_open_container(0));
 	use(6);
 	CHECK(hero.inventory.count("key") == 1);
 	use(5);
-	CHECK_FALSE(game.get_open_container());
+	CHECK_FALSE(game.get_open_container(0));
 	use(4);
-	CHECK(game.get_open_container());
+	CHECK(game.get_open_container(0));
 	CHECK(hero.inventory.count("key") == 0);
 	tick({.command = game::PlayerInput::Command{.kind = Kind::CloseContainer}});
 
-	const uint64_t version = game.get_outfit_version();
+	const uint64_t version = game.get_outfit_version(0);
 	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeOff, .slot = "torso"}});
-	CHECK(game.get_outfit_version() != version);
+	CHECK(game.get_outfit_version(0) != version);
 	CHECK(game.get_outfit(0, false).empty());
 	// without points, nothing happens
 	tick({.command = game::PlayerInput::Command{.kind = Kind::RaiseStat, .number = 1}});
@@ -666,17 +666,17 @@ TEST_CASE("shrines lead to those that the players have found")
 	};
 	// nobody knows another one
 	use(0.0f);
-	CHECK_FALSE(game.get_open_shrine());
+	CHECK_FALSE(game.get_open_shrine(0));
 	use(100.0f);
-	REQUIRE(game.get_open_shrine());
-	CHECK(game.get_open_shrine()->title == "Old Mine");
-	REQUIRE(game.get_destinations().size() == 1);
-	CHECK(game.get_destinations()[0]->title == "Village");
+	REQUIRE(game.get_open_shrine(0));
+	CHECK(game.get_open_shrine(0)->title == "Old Mine");
+	REQUIRE(game.get_destinations(0).size() == 1);
+	CHECK(game.get_destinations(0)[0]->title == "Village");
 	using Kind = game::PlayerInput::Command::Kind;
 	tick({.command = game::PlayerInput::Command{.kind = Kind::Travel, .number = 5}});
-	CHECK(game.get_open_shrine());
+	CHECK(game.get_open_shrine(0));
 	tick({.command = game::PlayerInput::Command{.kind = Kind::Travel, .number = 0}});
-	CHECK_FALSE(game.get_open_shrine());
+	CHECK_FALSE(game.get_open_shrine(0));
 	CHECK(game.get_simulation()->get_player(0).position.x < 2.0f);
 }
 

@@ -10,7 +10,16 @@ namespace game
 {
 bool Game::can_save() const
 {
-	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && !trader && !workshop && !is_dead(0) && !simulation->is_fighting(0) && simulation->get_player(0).is_on_ground && transformations.empty();
+	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && is_everybody_calm() && transformations.empty();
+}
+
+bool Game::is_everybody_calm() const
+{
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		if (is_busy(i) || is_dead(i) || simulation->is_fighting(i) || !simulation->get_player(i).is_on_ground) return false;
+	}
+	return true;
 }
 
 bool Game::take_autosave_request()
@@ -20,7 +29,7 @@ bool Game::take_autosave_request()
 
 SaveData Game::save()
 {
-	const sim::PlayerState& player = simulation->get_player(0);
+	const sim::PlayerState& player = own_state();
 	SaveData data{.episode = setup.episode, .place = {.level_directory = level_name, .position = player.position, .yaw = player.yaw}, .story = story_machine->get_state(), .character_records = character_records, .item_records = item_records, .hidden_scenery = hidden_scenery, .global_events = global_events, .dialog_flags = dialog_flags, .faction_attitudes = faction_changes, .timers = timers, .later_events = later_events, .registrations = registrations, .quest_log = quest_log, .known_markers = known_markers, .lasting_effects = lasting_effects, .closed_shrines = closed_shrines, .summons = summons, .can_be_dragon = can_be_dragon, .disabled_dragon_zones = disabled_dragon_zones, .known_formulas = known_formulas, .has_creature = has_creature, .item_moves = item_moves, .item_links = item_links, .passengers = passengers, .choosy_areas = choosy_areas, .lighting = lighting, .encounters = encounters, .lamps = lamps, .can_use_dragon_stone = can_use_dragon_stone, .dragon_stone_return = dragon_stone_return, .countdown = countdown, .crews = crews, .watchers = watchers, .escorts = escorts, .shown_paths = shown_paths, .staging = staging, .heroes = heroes, .characters = {}, .created_count = created_count, .random = random.get_state(), .tick_count = tick_count};
 	const sim::Characters& characters = *simulation->get_characters();
 	for (std::size_t i = 0; i < characters.get_count(); i++)
@@ -49,16 +58,12 @@ void Game::load(SaveData data)
 	message.reset();
 	videos.clear();
 	creation.reset();
-	wanted_skill.reset();
 	next_messages.clear();
 	offers.clear();
-	trader.reset();
-	open_container.reset();
 	camera_shot.reset();
 	camera_shot_text.clear();
 	hint.clear();
 	hint_name.clear();
-	notice.clear();
 	cutscene = wants_autosave = false;
 	simulation.reset();
 	navigation.reset();
@@ -87,7 +92,6 @@ void Game::load(SaveData data)
 	lasting_effects = std::move(data.lasting_effects);
 	effects.clear();
 	closed_shrines = std::move(data.closed_shrines);
-	open_shrine = nullptr;
 	summons = std::move(data.summons);
 	transformations.clear();
 	can_be_dragon = data.can_be_dragon;
@@ -117,14 +121,16 @@ void Game::load(SaveData data)
 	awake_encounters.clear();
 	burns.clear();
 	stuns.clear();
-	workshop.reset();
 	heroes = std::move(data.heroes);
+	acting = talker = 0;
+	// whoever shows them has to look again
+	const uint64_t version = sessions.front().outfit_version + 1;
+	sessions.assign(heroes.size(), {});
+	for (Session& session : sessions) session.outfit_version = version;
 	created_count = data.created_count;
 	created_characters.clear();
 	random.set_state(data.random);
 	tick_count = cutscene_tick = data.tick_count;
-	last_hit_tick = 0;
-	outfit_version++;
 	visibility_version++;
 	// the story already knows that the players are there
 	level_name = data.place.level_directory;

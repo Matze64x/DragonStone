@@ -2,6 +2,8 @@ add_executable(asset_tool
 	asset_tool.cpp
 	review.cpp
 	review.hpp
+	ways.cpp
+	ways.hpp
 	xml_names.cpp
 	xml_names.hpp
 )

@@ -60,6 +60,7 @@
 #include "story/story_machine.hpp"
 #include "tools/xml_names.hpp"
 #include "tools/review.hpp"
+#include "tools/ways.hpp"
 #include "world/items.hpp"
 #include "world/dialogs.hpp"
 #include "world/level.hpp"
@@ -83,6 +84,7 @@ constexpr std::string_view usage =
 	"  verify-story <game directory>                play the stories without a game\n"
 	"  verify-game <game directory> [text]          play in every level whose name contains <text>\n"
 	"  review <game directory> [text]               tell what looks wrong with the doors and people of every level whose name contains <text>\n"
+	"  ways <game directory> [text]                 tell what players can't get to in every level whose name contains <text>\n"
 	"  verify-levels <game directory> [text]        load every level whose name contains <text> and tell what is missing in it\n";
 
 bool contains_text(const formats::GameFiles::Entry& entry, std::string_view text)
@@ -955,7 +957,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || (command == "play" && count == 6) || ((command == "verify-levels" || command == "verify-game" || command == "review") && (count == 2 || count == 3));
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || (command == "play" && count == 6) || ((command == "verify-levels" || command == "verify-game" || command == "review" || command == "ways") && (count == 2 || count == 3));
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -969,6 +971,7 @@ int run(std::span<const char* const> arguments)
 	else if (command == "play") render_event(files, load_codebooks(game_directory), arguments[2], arguments[3], std::stod(arguments[4]), arguments[5]);
 	else if (command == "sounds") extract_sounds(files, load_codebooks(game_directory), arguments[2], arguments[3]);
 	else if (command == "review") review(files, count == 3 ? arguments[2] : "");
+	else if (command == "ways") find_ways(files, count == 3 ? arguments[2] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
 	else if ((command == "verify" ? verify(files) : command == "verify-sounds" ? verify_sounds(files, load_codebooks(arguments[1])) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;

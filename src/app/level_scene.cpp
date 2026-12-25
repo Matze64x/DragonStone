@@ -127,7 +127,7 @@ void LevelScene::load_lighting(std::size_t index)
 	const float seconds = environment.seconds;
 	environment = {};
 	environment.seconds = seconds;
-	lamps.clear();
+	all_lamps.clear();
 	std::optional<model::Texture> sky;
 	if (index < lighting_names.size())
 	{
@@ -143,7 +143,7 @@ void LevelScene::load_lighting(std::size_t index)
 			environment.fog_density = source.fog_density;
 			environment.sky_rotation = source.sky_rotation;
 			sky = source.sky;
-			for (const world::Lamp& lamp : source.lamps) lamps.push_back({.position = lamp.position, .color = lamp.color, .inner_radius = lamp.inner_radius, .outer_radius = lamp.outer_radius});
+			all_lamps = source.lamps;
 		}
 		catch (const std::exception& e)
 		{
@@ -151,7 +151,7 @@ void LevelScene::load_lighting(std::size_t index)
 		}
 	}
 	renderer.set_sky(sky);
-	environment.lamps = lamps;
+	switch_lamps([](const std::string&) { return std::optional<bool>(); });
 	environment.shadow_distance = max_shadow_distance;
 	// where there are lamps, they are what one sees by
 	environment.exposure = find_exposure(get_open_air_light(environment), lamps.empty() ? 0.01f : 0.9f);
@@ -237,5 +237,15 @@ void LevelScene::animate_item(std::size_t item, const std::string& name, float s
 void LevelScene::move_item(std::size_t item, const glm::mat4& transform)
 {
 	if (item < item_instances.size() && item_instances[item]) instances[*item_instances[item]].transform = transform;
+}
+
+void LevelScene::switch_lamps(const std::function<std::optional<bool>(const std::string&)>& is_on)
+{
+	lamps.clear();
+	for (const world::Lamp& lamp : all_lamps)
+	{
+		if (is_on(lamp.name).value_or(lamp.is_on)) lamps.push_back({.position = lamp.position, .color = lamp.color, .inner_radius = lamp.inner_radius, .outer_radius = lamp.outer_radius});
+	}
+	environment.lamps = lamps;
 }
 } // namespace app

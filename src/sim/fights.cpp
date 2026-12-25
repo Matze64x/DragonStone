@@ -343,6 +343,12 @@ void Characters::end_fight(Character& character)
 	character.needs_new_run = true;
 }
 
+void Characters::stop_fight(std::size_t index)
+{
+	Character& character = characters.at(index);
+	if (character.mood == Mood::Fighting && !character.state.is_dead) end_fight(character);
+}
+
 void Characters::think(Character& character)
 {
 	if (character.mood == Mood::Returning || !character.can_attack || character.is_peaceful || !character.is_initialized) return;

@@ -288,6 +288,7 @@ void GameView::change_level()
 	{
 		scene.load(game->get_episode(), directory, lighting_name);
 		story_lighting.clear();
+		lamp_version.reset();
 		player_view.reset();
 		player_models.clear();
 		characters.clear();
@@ -475,6 +476,12 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 		const std::size_t index = std::size_t(found - names.begin());
 		// whoever starts the program with a light wants to see that one
 		if (lighting_name.empty() && found != names.end() && index != scene.get_current_lighting()) scene.load_lighting(index);
+		lamp_version.reset();
+	}
+	if (lamp_version != game->get_lamp_version())
+	{
+		lamp_version = game->get_lamp_version();
+		scene.switch_lamps([this](const std::string& name) { return game->is_lamp_on(name); });
 	}
 	if (const float shaking = game->get_shaking(); shaking > 0.0f)
 	{

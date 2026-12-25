@@ -419,6 +419,54 @@ TEST_CASE("groups of enemies appear near the players and stay dead")
 	CHECK(other.get_simulation()->get_characters()->get_count() == 1);
 }
 
+TEST_CASE("the Dragon Stone leads to the Battle Tower and back")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_vector = [](const std::string& x, const std::string& y, const std::string& z) { return make_element("NiPoint3", {{"x", x}, {"y", y}, {"z", z}}); };
+	const TestElement place = make_element("Trigger_Orientation", {}, {make_element("NiMatrix3", {}, {make_vector("0", "0", "1"), make_vector("0", "1", "0"), make_vector("1", "0", "0")}), make_vector("7", "8", "9")});
+	const TestElement waypoint = make_element("Trigger", {{"UUID", "BTT_Waypoint"}, {"Type", "5"}}, {make_element("Trigger", {}, {place, make_element("Trigger_base", {{"Region", "001_BattleTower_Beach"}, {"SubRegion", "Main"}})})});
+	const TestElement prototype = make_element("item", {{"UUID", "IT_Unique_DragonStone"}, {"ItemType", "QuestItem"}, {"CanPickUp", "1"}, {"CanInteract", "1"}});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_itemprototypes.xml", make_xml(make_element("Items", {}, {prototype}))},
+		{episode + "Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("DragonStone", "IT_Unique_DragonStone", 1)}))},
+		{episode + "Triggers\\a.xml", make_xml(make_element("CRpgStats_V2_TriggerManager", {}, {waypoint}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()},
+		{"World\\001_BattleTower_Beach\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	const world::Level valley = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	const world::Level tower = world::load_level(files, {}, world::Episode::EgoDraconis, "World/001_BattleTower_Beach/Main", textures);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	game.enter(valley);
+	read_messages(game);
+	const auto tick = [&](const game::PlayerInput& input) { game.tick(std::span(&input, 1)); };
+	game.get_simulation()->move_player(0, {10.0f, 0.0f, 0.0f}, 0.0f);
+	tick({.interacts = true});
+	const std::vector<rpg::ItemStack>& bag = game.get_hero(0).inventory.get_bag();
+	const auto stone = std::ranges::find(bag, "it_unique_dragonstone", &rpg::ItemStack::prototype);
+	REQUIRE(stone != bag.end());
+	const game::PlayerInput use{.command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::Wear, .number = uint32_t(stone - bag.begin())}};
+	game.get_simulation()->move_player(0, {3.0f, 4.0f, 0.0f}, 0.0f);
+	tick(use);
+	REQUIRE(game.get_level_request());
+	CHECK(game.get_level_request()->level_directory == "World/001_BattleTower_Beach/Main");
+	CHECK(game.get_level_request()->position == glm::vec3(7.0f, 8.0f, 9.0f));
+	game.enter(tower);
+	read_messages(game);
+	tick(use);
+	REQUIRE(game.get_level_request());
+	CHECK(game.get_level_request()->level_directory == "World/Valley/Main");
+	CHECK(game.get_level_request()->position.y > 3.9f);
+	// only once
+	game.enter(valley);
+	read_messages(game);
+	CHECK_FALSE(game.get_level_request());
+}
+
 TEST_CASE("saved games have everything, and damaged ones are rejected")
 {
 	game::SaveData data{.episode = world::Episode::FlamesOfVengeance, .place = {.level_directory = "World/Valley/Main", .position = {1.0f, 2.0f, 3.0f}, .yaw = 0.5f}};
@@ -431,6 +479,8 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.item_links = {{"sword", "lift"}};
 	data.choosy_areas = {"poison"};
 	data.lighting = "Night";
+	data.lamps = {{"world/valley/main/lantern", false}};
+	data.dragon_stone_return = game::LevelRequest{.level_directory = "World/Cave/Main"};
 	data.encounters["cave_1"] = {.choice = 2, .round = 1, .tick = 9};
 	data.character_records["follower"] = {.is_fixed = false, .leader = "player"};
 	data.hidden_scenery = {"rock"};
@@ -467,6 +517,9 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.item_links.at("sword") == "lift");
 	CHECK(read.choosy_areas.contains("poison"));
 	CHECK(read.lighting == "Night");
+	CHECK(read.lamps == data.lamps);
+	REQUIRE(read.dragon_stone_return);
+	CHECK(read.dragon_stone_return->level_directory == "World/Cave/Main");
 	CHECK(read.encounters.at("cave_1").choice == 2);
 	CHECK(read.character_records.at("follower").leader == "player");
 	CHECK(read.character_records.at("follower").is_fixed == false);

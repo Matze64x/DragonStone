@@ -241,6 +241,7 @@ void Game::run_command(const PlayerInput::Command& command)
 			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 			const world::ItemPrototype* const prototype = command.number < bag.size() ? item_data.find(bag[command.number].prototype) : nullptr;
 			if (prototype && formats::to_lower(prototype->name) == "it_unique_crystal_skull") call_creature();
+			else if (prototype && formats::to_lower(prototype->name) == "it_unique_dragonstone") use_dragon_stone();
 			else if (prototype && rpg::can_consume(*prototype)) consume(command.number);
 			else if (prototype && !prototype->book.empty())
 			{

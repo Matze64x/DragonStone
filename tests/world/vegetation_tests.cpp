@@ -140,8 +140,10 @@ TEST_CASE("a level has a sun and lamps for a time of the day")
 	CHECK(lighting.sun_direction.z == Approx(1.0f));
 	CHECK(lighting.sun_color.r > 0.0f);
 	CHECK(lighting.sun_color.g == 0.0f);
-	// the other one is switched off
-	REQUIRE(lighting.lamps.size() == 1);
+	// the second one is switched off, but the story may switch it on
+	REQUIRE(lighting.lamps.size() == 2);
+	CHECK(lighting.lamps[0].is_on);
+	CHECK_FALSE(lighting.lamps[1].is_on);
 	CHECK(lighting.lamps[0].position == glm::vec3(1.0f, 2.0f, 3.0f));
 	CHECK(lighting.lamps[0].outer_radius == 8.0f);
 	CHECK(lighting.lamps[0].color.r > lighting.sun_color.r / 10.0f);

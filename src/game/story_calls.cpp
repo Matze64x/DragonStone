@@ -3,6 +3,7 @@
 #include <cmath>
 #include <format>
 #include <utility>
+#include <numbers>
 
 #include "formats/text.hpp"
 #include "game/game.hpp"
@@ -85,6 +86,9 @@ void Game::add_story_calls()
 		{"CharacterSetVitality", &Game::call_character_set_health},
 		{"CharacterSetCanDie", &Game::call_character_set_can_die},
 		{"EngineCreateCharacterPrototypeOnTrigger", &Game::call_create_character},
+		{"CharacterCreateOutOfSight", &Game::call_create_character_unseen},
+		{"CharacterSetCombatModePeace", &Game::call_character_make_peace},
+		{"CharacterEquipItemPrototype", &Game::call_character_equip},
 		{"TriggerKillCharactersOfPrototype", &Game::call_kill_prototype_in_area},
 		{"CharacterSetCanBeAttacked", &Game::call_character_set_can_be_attacked},
 		{"SetCharacterAlignmentToFaction", &Game::call_align_character_to_faction},
@@ -158,6 +162,10 @@ void Game::add_story_calls()
 		{"CharacterSetSkillCap", &Game::call_set_skill_cap},
 		{"TriggerDamageEffectUseRegistered", &Game::call_area_set_choosy},
 		{"EngineCameraShake", &Game::call_camera_shake},
+		{"EngineSetLightOnStage", &Game::call_switch_lamp},
+		{"EngineUpgradeBattletowerPlatform", &Game::call_upgrade_platform},
+		{"EngineEnableDragonStone", &Game::call_enable_dragon_stone},
+		{"CharacterUseItemInInventory", &Game::call_use_own_item},
 		{"SetLightSettings", &Game::call_set_lighting},
 		{"EngineCutsceneStart", &Game::call_cutscene_start},
 		{"EngineCutsceneStop", &Game::call_cutscene_stop},
@@ -198,6 +206,16 @@ void Game::add_story_calls()
 		{"EnginePlatformForceLoad", &Game::call_nothing},
 		{"EnginePlatformForceUnload", &Game::call_nothing},
 		{"CharacterSetMorphInMem", &Game::call_nothing},
+		// the dialogs decide it anyway
+		{"CharacterSetCanTrade", &Game::call_nothing},
+		{"CharacterDisableCulling", &Game::call_nothing},
+		{"CharacterEnableCulling", &Game::call_nothing},
+		{"BuildingDisableCulling", &Game::call_nothing},
+		{"TriggerSetCharacterCulling", &Game::call_nothing},
+		{"TriggerSetSceneryCulled", &Game::call_nothing},
+		{"TriggerSetFFCulled", &Game::call_nothing},
+		{"EngineStopRecording", &Game::call_nothing},
+		{"EngineCompletedAchievement", &Game::call_nothing},
 	};
 }
 
@@ -577,6 +595,59 @@ void Game::call_create_character(Values parameters)
 	simulation->get_characters()->add(std::move(character));
 }
 
+void Game::call_create_character_unseen(Values parameters)
+{
+	const auto prototype = character_prototypes.find(get_name(parameters, 1));
+	if (!simulation || prototype == character_prototypes.end()) return;
+	const sim::PlayerState& player = simulation->get_player(0);
+	const float wanted = std::clamp(get_number(parameters, 2), 1.0f, 20.0f);
+	const glm::vec3 middle = player.position + glm::vec3(0.0f, 0.0f, 1.0f);
+	world::Character character = prototype->second;
+	character.position = player.position;
+	// behind the player if there is room and ground, else further to the sides
+	for (const float turn : {0.0f, 0.4f, -0.4f, 0.8f, -0.8f, 1.2f, -1.2f})
+	{
+		const float yaw = player.yaw + std::numbers::pi_v<float> + turn;
+		const glm::vec3 direction(std::sin(yaw), std::cos(yaw), 0.0f);
+		character.direction = -direction;
+		const glm::vec3 place = middle + direction * wanted;
+		if (collision->cast_ray(middle, direction, wanted + character.radius) || !collision->cast_ray(place, glm::vec3(0.0f, 0.0f, -1.0f), 3.0f)) continue;
+		character.position = place - glm::vec3(0.0f, 0.0f, 0.8f);
+		break;
+	}
+	character.name = std::format("{}_created_{}", character.prototype, ++created_count);
+	character.level_directory = level_name;
+	equip(character);
+	created_characters.insert(formats::to_lower(character.name));
+	simulation->get_characters()->add(std::move(character));
+}
+
+void Game::call_character_make_peace(Values parameters)
+{
+	// players decide for themselves
+	if (const std::optional<std::size_t> character = find_character(get_name(parameters, 0))) simulation->get_characters()->stop_fight(*character);
+}
+
+void Game::call_character_equip(Values parameters)
+{
+	const std::string item = get_name(parameters, 1);
+	if (const std::string character = get_name(parameters, 0); character != player_name)
+	{
+		// it is seen the next time that the players come
+		std::vector<std::string>& outfit = character_records[character].outfit;
+		if (std::ranges::find(outfit, item) == outfit.end()) outfit.push_back(item);
+		return;
+	}
+	rpg::Inventory& inventory = heroes.front().inventory;
+	const auto is_same = [&](const rpg::ItemStack& stack) { return formats::to_lower(stack.prototype) == item; };
+	// it asks for it each time that the players come into the level
+	if (std::ranges::any_of(inventory.get_worn(), [&](const auto& worn) { return is_same(worn.second); })) return;
+	if (std::ranges::none_of(inventory.get_bag(), is_same)) receive({.prototype = item, .name = {}, .amount = 1});
+	const std::vector<rpg::ItemStack>& bag = inventory.get_bag();
+	const auto found = std::ranges::find_if(bag, is_same);
+	if (found != bag.end() && inventory.wear(std::size_t(found - bag.begin()), item_data)) outfit_version++;
+}
+
 void Game::call_kill_prototype_in_area(Values parameters)
 {
 	if (!simulation) return;
@@ -843,18 +914,70 @@ void Game::call_item_move_to_world(Values parameters)
 
 void Game::call_scenery_set_on_stage(Values parameters)
 {
-	const std::string name = formats::to_lower(get_text(parameters, 1));
-	hidden_scenery.erase(name);
-	visibility_version++;
-	if (collision) collision->set_solid("scenery/" + name, true);
+	set_scenery_visible(formats::to_lower(get_text(parameters, 1)), true);
 }
 
 void Game::call_scenery_set_off_stage(Values parameters)
 {
-	const std::string name = formats::to_lower(get_text(parameters, 1));
-	hidden_scenery.insert(name);
+	set_scenery_visible(formats::to_lower(get_text(parameters, 1)), false);
+}
+
+void Game::set_scenery_visible(const std::string& name, bool is_visible)
+{
+	if (is_visible) hidden_scenery.erase(name);
+	else hidden_scenery.insert(name);
 	visibility_version++;
-	if (collision) collision->set_solid("scenery/" + name, false);
+	if (collision) collision->set_solid("scenery/" + name, is_visible);
+}
+
+void Game::call_upgrade_platform(Values parameters)
+{
+	// The others only have what the story shows by itself.
+	const char* const platform = get_integer(parameters, 1) == 4 ? "weapon" : get_integer(parameters, 1) == 5 ? "armor" : get_integer(parameters, 1) == 6 ? "jewel" : nullptr;
+	if (!platform) return;
+	for (int32_t i = 1; i <= 3; i++) set_scenery_visible(std::format("bt_{}_upgrade_{}", platform, i), i == get_integer(parameters, 2));
+}
+
+void Game::call_enable_dragon_stone(Values parameters)
+{
+	can_use_dragon_stone = get_integer(parameters, 1) != 0;
+}
+
+void Game::call_use_own_item(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name && get_name(parameters, 1) == "dragonstone") use_dragon_stone();
+}
+
+void Game::use_dragon_stone()
+{
+	constexpr const char* tower = "world/001_battletower_beach/";
+	const world::Point* const point = find_point("btt_waypoint");
+	if (!point || !simulation || level_request) return;
+	if (!can_use_dragon_stone) return show_notice("The Dragon Stone has no power here.");
+	if (simulation->is_fighting(0)) return show_notice("The Dragon Stone doesn't work in a fight.");
+	if (simulation->get_player(0).is_dragon) return show_notice("The Dragon Stone doesn't work for a dragon.");
+	if (formats::to_lower(level_name).starts_with(tower))
+	{
+		if (dragon_stone_return) level_request = *std::exchange(dragon_stone_return, std::nullopt);
+		else show_notice("The Dragon Stone leads back to where you have used it last.");
+		return;
+	}
+	const sim::PlayerState& player = simulation->get_player(0);
+	dragon_stone_return = LevelRequest{.level_directory = level_name, .position = player.position, .yaw = player.yaw};
+	go_to(*point);
+}
+
+void Game::call_switch_lamp(Values parameters)
+{
+	const std::string directory = world::make_level_directory(get_text(parameters, 3), get_text(parameters, 4));
+	lamps[formats::to_lower(directory + "/" + get_text(parameters, 1))] = get_integer(parameters, 2) != 0;
+	lamp_version++;
+}
+
+std::optional<bool> Game::is_lamp_on(const std::string& name) const
+{
+	const auto lamp = lamps.empty() ? lamps.end() : lamps.find(formats::to_lower(level_name) + "/" + name);
+	return lamp == lamps.end() ? std::nullopt : std::optional(lamp->second);
 }
 
 void Game::call_show_message(Values parameters)

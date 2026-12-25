@@ -708,7 +708,9 @@ void Game::update_character(const std::string& name)
 	{
 		const auto source = all_characters.find(name);
 		if (!record.place || is_elsewhere || source == all_characters.end()) return;
-		character = characters.add(source->second);
+		world::Character added = source->second;
+		equip(added);
+		character = characters.add(std::move(added));
 	}
 	const bool is_body = characters.get_state(*character).is_dead;
 	// whoever died earlier isn't there anymore

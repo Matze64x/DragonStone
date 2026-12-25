@@ -36,16 +36,27 @@ std::string Game::get_weapon_name(std::size_t player) const
 
 void Game::equip(world::Character& character) const
 {
-	const auto entries = item_data.inventories.find(character.inventory);
-	if (entries == item_data.inventories.end()) return;
 	rpg::Inventory inventory;
-	for (const world::InventoryEntry& entry : entries->second)
+	const auto put_on = [&](const std::string& prototype)
 	{
-		const world::ItemPrototype* const prototype = item_data.find(entry.prototype);
-		// the models have their own clothes
-		if (!entry.is_worn || !prototype || prototype->type != "Weapon") continue;
-		inventory.add({.prototype = entry.prototype, .name = {}, .amount = 1}, item_data);
+		inventory.add({.prototype = prototype, .name = {}, .amount = 1}, item_data);
 		inventory.wear(inventory.get_bag().size() - 1, item_data);
+	};
+	if (const auto entries = item_data.inventories.find(character.inventory); entries != item_data.inventories.end())
+	{
+		for (const world::InventoryEntry& entry : entries->second)
+		{
+			const world::ItemPrototype* const prototype = item_data.find(entry.prototype);
+			// the models have their own clothes
+			if (entry.is_worn && prototype && prototype->type == "Weapon") put_on(entry.prototype);
+		}
+	}
+	if (const auto record = character_records.find(formats::to_lower(character.name)); record != character_records.end())
+	{
+		for (const std::string& prototype : record->second.outfit)
+		{
+			if (item_data.find(prototype)) put_on(prototype);
+		}
 	}
 	if (inventory.get_worn().empty()) return;
 	character.weapon = rpg::get_weapon_name(inventory, item_data);

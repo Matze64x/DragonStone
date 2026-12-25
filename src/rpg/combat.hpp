@@ -28,6 +28,8 @@ struct Fighter
 	Armor armor;
 	// in percent
 	float critical_chance = 0.0f;
+	// what a critical hit adds to the damage, on top of doubling it, in percent
+	float critical_bonus = 0.0f;
 	// of not being hit by a weapon in somebody's hand
 	float evasion = 0.0f;
 	// that whoever is hit from afar doesn't notice where it comes from

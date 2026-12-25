@@ -63,6 +63,8 @@ struct CharacterRecord
 	std::optional<bool> is_fixed;
 	// whom the story lets it follow; empty for nobody
 	std::string leader;
+	// weapons and armor that the story gave it to wear, by their prototypes in lower case
+	std::vector<std::string> outfit;
 };
 
 struct ItemRecord
@@ -219,6 +221,11 @@ struct SaveData
 	std::string lighting;
 	// by the name of the point
 	std::map<std::string, EncounterRecord> encounters;
+	// that the story has switched on or off: "<level directory>/<name>", in lower case
+	std::map<std::string, bool> lamps;
+	// the Dragon Stone works, and where it leads back to
+	bool can_use_dragon_stone = true;
+	std::optional<LevelRequest> dragon_stone_return;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

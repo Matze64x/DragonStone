@@ -16,6 +16,7 @@
 #include "model/texture_cache.hpp"
 #include "render/renderer.hpp"
 #include "world/level.hpp"
+#include "world/lighting.hpp"
 
 namespace app
 {
@@ -50,6 +51,9 @@ public:
 	void animate_item(std::size_t item, const std::string& name, float seconds);
 	void move_item(std::size_t item, const glm::mat4& transform);
 
+	// Asks for each lamp with a name whether the story has switched it on or off.
+	void switch_lamps(const std::function<std::optional<bool>(const std::string&)>& is_on);
+
 	// Lets fires burn. Once per frame, after collect_instances().
 	void update_particles(glm::vec3 camera_position, float seconds) { particles.update(std::span(instances).first(lasting_count), camera_position, seconds); }
 	std::span<const render::ParticleBatch> get_particles() const { return particles.get_batches(); }
@@ -64,6 +68,8 @@ private:
 	std::vector<std::string> lighting_names;
 	std::size_t current_lighting = 0;
 	render::Environment environment;
+	// all of them, and those that are on
+	std::vector<world::Lamp> all_lamps;
 	std::vector<render::Lamp> lamps;
 	// by model of the level
 	std::vector<uint32_t> models;

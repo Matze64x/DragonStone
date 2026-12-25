@@ -356,6 +356,10 @@ public:
 	float get_shaking() const;
 	// the name of the light that the level has now; empty for the usual one
 	const std::string& get_lighting() const { return lighting; }
+	// whether the story has switched a lamp of this level on or off; the name is in lower case
+	std::optional<bool> is_lamp_on(const std::string& name) const;
+	// changes with them
+	uint64_t get_lamp_version() const { return lamp_version; }
 	// of the trainer in the workshop
 	std::vector<world::Lesson> get_lessons() const;
 	// those that somebody has explained, and those in the bag; only for potions, or only for enchanting
@@ -537,6 +541,10 @@ private:
 	Fade fade;
 	uint64_t shake_end_tick = 0;
 	std::string lighting;
+	std::map<std::string, bool> lamps;
+	uint64_t lamp_version = 0;
+	bool can_use_dragon_stone = true;
+	std::optional<LevelRequest> dragon_stone_return;
 	std::set<std::string> choosy_areas;
 	// the groups of enemies that can appear, by the zone
 	std::unordered_map<std::string, std::vector<world::Encounter>> encounter_zones;
@@ -718,6 +726,9 @@ private:
 	void call_character_set_can_die(Values parameters);
 	void call_character_set_health(Values parameters);
 	void call_create_character(Values parameters);
+	void call_create_character_unseen(Values parameters);
+	void call_character_make_peace(Values parameters);
+	void call_character_equip(Values parameters);
 	void call_kill_prototype_in_area(Values parameters);
 	void call_character_set_can_be_attacked(Values parameters);
 	void call_align_character_to_faction(Values parameters);
@@ -774,6 +785,13 @@ private:
 	void call_set_skill_cap(Values parameters);
 	void call_item_vanish(Values parameters);
 	void call_camera_shake(Values parameters);
+	void call_switch_lamp(Values parameters);
+	void call_upgrade_platform(Values parameters);
+	void call_enable_dragon_stone(Values parameters);
+	void call_use_own_item(Values parameters);
+	void set_scenery_visible(const std::string& name, bool is_visible);
+	// leads to the Battle Tower, and from there back again
+	void use_dragon_stone();
 	void call_set_lighting(Values parameters);
 	void call_area_set_choosy(Values parameters);
 	// puts everything solid where it was moved to earlier

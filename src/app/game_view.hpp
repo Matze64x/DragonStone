@@ -85,6 +85,7 @@ private:
 	std::string lighting_name;
 	// what the story wanted last
 	std::string story_lighting;
+	std::optional<uint64_t> lamp_version;
 	std::unique_ptr<game::Game> game;
 	MenuContext& context;
 	GameSounds sounds;

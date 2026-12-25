@@ -53,6 +53,7 @@ Fighter make_fighter(const Hero& hero, const world::ItemData& data, const world:
 {
 	const Range damage = get_damage(hero, data);
 	Fighter fighter{.level = hero.level, .max_health = float(get_max_health(hero)), .melee_damage = damage, .ranged_damage = damage, .magic_damage = get_magic_damage(hero, data), .armor = get_armor(hero, data), .critical_chance = hero_critical_chance + hero.bonuses.get_points("critchance")};
+	fighter.critical_bonus = std::max(hero.bonuses.get_points("heightenedreflexesflatmods") + hero.bonuses.get_points("heightenedreflexespercentilemods"), 0.0f);
 	const auto get = [&](const char* name, std::size_t parameter)
 	{
 		const world::Skill::Level* const level = find_skill_level(hero, skills, name);
@@ -91,7 +92,7 @@ Blow roll_blow(const Fighter& attacker, const Fighter& defender, DamageKind kind
 	const Range range = kind == DamageKind::Melee ? attacker.melee_damage : kind == DamageKind::Ranged ? attacker.ranged_damage : attacker.magic_damage;
 	Blow blow{.damage = float(random.next_int(range.min, range.max)) * strength + extra_damage};
 	blow.is_critical = random.next_float() * 100.0f < attacker.critical_chance;
-	if (blow.is_critical) blow.damage *= critical_factor;
+	if (blow.is_critical) blow.damage *= critical_factor + attacker.critical_bonus / 100.0f;
 	// every blow counts at least a bit
 	blow.damage = std::max(blow.damage * (1.0f - get_protection(defender, kind, attacker.level)), 1.0f);
 	return blow;

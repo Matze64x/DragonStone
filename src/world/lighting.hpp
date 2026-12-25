@@ -15,6 +15,9 @@ namespace world
 {
 struct Lamp
 {
+	// for the story, which switches some of them; in lower case
+	std::string name;
+	bool is_on = true;
 	glm::vec3 position{0.0f};
 	glm::vec3 color{0.0f};
 	// in meters: full light up to the first one, none from the second one on

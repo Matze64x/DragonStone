@@ -29,15 +29,16 @@ struct Light
 {
 	glm::vec3 color{0.0f};
 	glm::vec3 position{0.0f};
+	bool is_on = true;
 };
 
-// the part that lamps and the sun have in common; none if it is switched off
+// the part that lamps and the sun have in common; none if it isn't a light for surfaces
 std::optional<Light> read_light(const formats::XmlElement& parent)
 {
 	const std::optional<formats::XmlElement> light = parent.find_child("light");
 	const std::optional<formats::XmlElement> source = light ? light->find_child("GBLight") : std::nullopt;
-	if (!source || light->find_attribute("m_bActive").value_or("1") == "0" || light->find_attribute("m_bSpecularOnly").value_or("0") == "1") return std::nullopt;
-	Light result;
+	if (!source || light->find_attribute("m_bSpecularOnly").value_or("0") == "1") return std::nullopt;
+	Light result{.is_on = light->find_attribute("m_bActive").value_or("1") != "0"};
 	if (const std::optional<formats::XmlElement> color = source->find_child("diffuse_color")) result.color = read_color(*color, light_gamma) * parse_float(source->find_attribute("dimmer").value_or("1"));
 	if (const std::optional<formats::XmlElement> position = source->find_child("translate")) result.position = read_vector(*position);
 	return result;
@@ -47,7 +48,7 @@ void read_sun(const formats::XmlElement& sun, Lighting& lighting)
 {
 	const std::optional<formats::XmlElement> source = sun.find_child("dir_light");
 	const std::optional<Light> light = source ? read_light(*source) : std::nullopt;
-	if (!light) return;
+	if (!light || !light->is_on) return;
 	const float height = -parse_float(get_attribute(*source, "angle_y"));
 	const float direction = parse_float(get_attribute(*source, "angle_z"));
 	lighting.sun_direction = {std::cos(height) * std::cos(direction), std::cos(height) * std::sin(direction), std::sin(height)};
@@ -69,7 +70,7 @@ void collect_lamps(const formats::XmlElement& parent, std::vector<Lamp>& lamps, 
 		const std::optional<Light> light = read_light(child);
 		if (!light) continue;
 		const float outer_radius = parse_float(get_attribute(child, "m_fMaxAttenuationRadius"));
-		if (outer_radius > 0.0f) lamps.push_back({.position = light->position, .color = light->color * lamp_strength, .inner_radius = std::clamp(parse_float(get_attribute(child, "m_fMinAttenuationRadius")), 0.0f, outer_radius), .outer_radius = outer_radius});
+		if (outer_radius > 0.0f) lamps.push_back({.name = formats::to_lower(child.find_attribute("Name").value_or("")), .is_on = light->is_on, .position = light->position, .color = light->color * lamp_strength, .inner_radius = std::clamp(parse_float(get_attribute(child, "m_fMinAttenuationRadius")), 0.0f, outer_radius), .outer_radius = outer_radius});
 	}
 }
 

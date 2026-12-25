@@ -255,6 +255,8 @@ public:
 	void set_attitude(std::size_t character, const std::string& faction, int attitude);
 	void set_attitude(std::size_t character, CharacterId other, int attitude);
 	void set_can_attack(std::size_t character, bool can_attack);
+	// it goes back to where it was, if it is in a fight
+	void stop_fight(std::size_t character);
 	void set_can_be_attacked(std::size_t character, bool can_be_attacked);
 	// others may still fight with it
 	void set_can_be_hurt(std::size_t character, bool can_be_hurt);

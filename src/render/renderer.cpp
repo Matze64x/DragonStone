@@ -91,6 +91,13 @@ Renderer::~Renderer()
 	engine.destruct_components();
 }
 
+uint32_t Renderer::add_model(const model::Model& model)
+{
+	// AMD's driver loses the device now and then if the transfer queue copies buffers while a frame is drawn
+	engine.wait_idle();
+	return model_renderer.add_model(engine, model);
+}
+
 uint64_t Renderer::add_picture(const model::Texture& texture)
 {
 	// the window doesn't convert colors, so these have to stay as they are

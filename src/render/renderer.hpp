@@ -47,7 +47,7 @@ public:
 	// there was nothing to draw into, such as while the window is minimized or its size changes.
 	bool draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window);
 	// returns what ModelInstance::model refers to
-	uint32_t add_model(const model::Model& model) { return model_renderer.add_model(engine, model); }
+	uint32_t add_model(const model::Model& model);
 	// for ParticleBatch::texture; cleared with the models
 	uint32_t add_particle_texture(const model::Texture& texture) { return particle_renderer.add_texture(engine, texture); }
 	void clear_models()

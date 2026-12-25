@@ -84,7 +84,7 @@ To check rendering without watching:
 ```
 
 The game is found in `gamedata/Divinity2`; `--game <directory>` names another one. Validation messages appear on the console as `Vulkan: ...`;
-there must be none. That something loads doesn't mean that it is right: look at a screenshot of what a change affects. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
+there must be none. They don't tell everything: on the AMD GPU, uploading buffers while a frame was drawn lost the device (`ErrorDeviceLost`) without any message, so what loads models in play has to be tried there several times. That something loads doesn't mean that it is right: look at a screenshot of what a change affects. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
 Windows PC: `--gpu NVIDIA` and `--gpu AMD`. Always run the app with a timeout. `--input <file>` plays mouse and keyboard events and takes
 screenshots at given frames (see `input_script.hpp`); add `--user-data <directory>` to stay out of the user's data.
 

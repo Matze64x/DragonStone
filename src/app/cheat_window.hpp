@@ -80,11 +80,17 @@ private:
 	int item_amount = 1;
 	int hero_level = 0;
 	std::array<float, 3> coordinates{};
+	std::array<char, 64> command_filter{};
+	std::string command;
+	// of the game with this story
+	std::vector<std::string> commands;
+	std::optional<world::Episode> command_episode;
 
 	void find_levels();
 	void draw_travel(const game::Game* game, Requests& requests);
 	void draw_hero(game::Game& game);
 	void draw_items(game::Game& game);
+	void draw_story(game::Game& game);
 	void draw_world(game::Game& game, std::span<const std::string> lightings, std::size_t current_lighting, Requests& requests);
 };
 } // namespace app

@@ -1,6 +1,8 @@
 // what the cheats do, for looking at the game without playing it through
 #include <algorithm>
 #include <map>
+#include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -136,6 +138,22 @@ void Game::kill_enemies(float distance)
 	if (!simulation) return;
 	sim::Characters& characters = *simulation->get_characters();
 	for (const sim::CharacterId enemy : characters.find_enemies(0, distance)) characters.kill(std::size_t(enemy - sim::first_character_id), 0);
+}
+
+std::vector<std::string> Game::list_story_commands() const
+{
+	std::set<std::string> commands;
+	for (const auto& [event, parameters] : story::find_expected_events(story))
+	{
+		const std::string* const text = event == "EngineTextEvent" && parameters.size() == 2 ? std::get_if<std::string>(&parameters[1]) : nullptr;
+		if (text && !text->empty()) commands.insert(*text);
+	}
+	return {commands.begin(), commands.end()};
+}
+
+void Game::send_story_command(const std::string& command)
+{
+	raise("EngineTextEvent", {std::string("ENGINE_Divinity"), command});
 }
 
 void Game::show_all_markers()

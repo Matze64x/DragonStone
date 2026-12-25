@@ -1,6 +1,7 @@
 #include "tools/review.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <format>
 #include <limits>
@@ -8,9 +9,11 @@
 #include <memory>
 #include <optional>
 #include <print>
+#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "formats/text.hpp"
@@ -28,6 +31,84 @@ class Reviewer
 {
 public:
 	Reviewer(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), textures(files), library(files, catalog, textures) {}
+
+	void play_scene(const std::string& first_level, std::string_view commands, float seconds)
+	{
+		std::optional<world::Level> level;
+		game::Game game(files, {.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }, .has_interface = true});
+		game::LevelRequest place{.level_directory = first_level};
+		for (const auto& [point_name, point] : triggers.points)
+		{
+			if (point.is_beginning && formats::to_lower(point.level_directory) == formats::to_lower(first_level)) place.position = point.position;
+		}
+		game.start(place);
+		game.get_cheats().is_invulnerable = true;
+		std::vector<std::string> waiting;
+		for (const auto part : std::views::split(commands, ',')) waiting.emplace_back(part.begin(), part.end());
+		std::size_t next = 0;
+		int pause = 3 * sim::ticks_per_second;
+		bool kills = false;
+		std::string last_dialog;
+		std::set<std::string> known_remarks;
+		std::map<std::string, std::string> quests;
+		bool had_countdown = false;
+		const auto tell = [&](int tick, const std::string& text) { std::println("{:7.1f} s  {}", float(tick) * sim::seconds_per_tick, text); };
+		for (int tick = 0; float(tick) * sim::seconds_per_tick < seconds; tick++)
+		{
+			if (game.get_level_request())
+			{
+				const std::string name = game.get_level_request()->level_directory;
+				tell(tick, std::format("LEVEL {}", name));
+				level = world::load_level(files, catalog, episode, name, textures);
+				game.enter(*level);
+				continue;
+			}
+			if (const std::string* const video = game.get_video())
+			{
+				tell(tick, std::format("VIDEO {}", *video));
+				game.end_video();
+			}
+			if (game.get_creation()) game.end_creation();
+			const bool is_busy = game.get_dialog() || game.get_message() || game.is_cutscene() || game.get_camera_shot();
+			if (const game::DialogPlayer* const dialog = game.get_dialog(); dialog && dialog->get_dialog().name != last_dialog)
+			{
+				last_dialog = dialog->get_dialog().name;
+				tell(tick, std::format("DIALOG {}", last_dialog));
+			}
+			else if (!dialog) last_dialog.clear();
+			for (const auto& remark : game.get_remarks())
+			{
+				if (known_remarks.insert(remark->get_dialog().name).second) tell(tick, std::format("REMARK {}", remark->get_dialog().name));
+			}
+			for (const game::Game::QuestEntry& entry : game.get_quests())
+			{
+				const std::string status = entry.status ? entry.status->name + ": " + entry.status->summary : std::string();
+				std::string& known = quests[entry.quest->name];
+				if (known == status) continue;
+				known = status;
+				tell(tick, std::format("QUEST {}: {}", entry.quest->name, status.substr(0, 100)));
+			}
+			if (std::exchange(had_countdown, game.get_countdown().has_value()) != had_countdown) tell(tick, had_countdown ? std::format("COUNTDOWN of {:.0f} s", *game.get_countdown()) : "the countdown is over");
+			if (game.is_story_over()) return tell(tick, "THE END");
+			if (kills && !is_busy && tick % sim::ticks_per_second == 0) game.kill_enemies(150.0f);
+			if (pause > 0 && !is_busy) pause--;
+			else if (next < waiting.size() && !is_busy)
+			{
+				const std::string& command = waiting[next++];
+				tell(tick, std::format("> {}", command));
+				if (command == "kill") kills = true;
+				else if (const int wait = std::atoi(command.c_str()); wait > 0) pause = wait * sim::ticks_per_second;
+				else if (command.starts_with("talk ")) talk_to(game, command.substr(5));
+				else if (command == "who") tell_who(game);
+				else if (command.starts_with("go ")) go_to(game, command.substr(3));
+				else game.send_story_command(command);
+			}
+			const game::PlayerInput input{.skips = true, .choice = 0};
+			game.tick(std::span(&input, 1));
+		}
+		const sim::PlayerState& player = game.get_simulation()->get_player(0);
+		std::println("The time is over at {:.1f},{:.1f},{:.1f} in {}{}", player.position.x, player.position.y, player.position.z, level->name, player.is_dragon ? " as a dragon" : "");
+	}
 
 	void review_level(const std::string& name)
 	{
@@ -71,6 +152,47 @@ private:
 		std::vector<std::string> problems;
 		if (is_new) items->second = world::load_items(files, episode, level_directory, problems);
 		return items->second;
+	}
+
+	static void tell_who(game::Game& game)
+	{
+		constexpr float max_distance = 80.0f;
+		const sim::Characters& characters = *game.get_simulation()->get_characters();
+		for (std::size_t i = 0; i < characters.get_count(); i++)
+		{
+			const sim::CharacterState& state = characters.get_state(i);
+			const float distance = glm::distance(state.position, game.get_simulation()->get_player(0).position);
+			if (!state.is_on_stage || distance > max_distance) continue;
+			std::println("           {} at {:.0f},{:.0f},{:.0f}, {:.0f} m away{}{}{}", characters.get_source(i).name, state.position.x, state.position.y, state.position.z, distance, state.is_dead ? ", dead" : "", characters.are_enemies(0, sim::Characters::to_id(i)) ? ", an enemy" : "", state.is_fighting ? ", fights" : "");
+		}
+	}
+
+	// into an area or to a point of the story
+	void go_to(game::Game& game, const std::string& name) const
+	{
+		const auto point = triggers.points.find(formats::to_lower(name));
+		const auto area = triggers.areas.find(formats::to_lower(name));
+		glm::vec3 place(0.0f);
+		if (point != triggers.points.end()) place = point->second.position;
+		else if (area != triggers.areas.end())
+		{
+			for (const glm::vec2& corner : area->second.corners) place += glm::vec3(corner, 0.0f) / float(area->second.corners.size());
+			place.z = (area->second.bottom + area->second.top) / 2.0f;
+		}
+		else return std::println("           there is no {}", name);
+		game.get_simulation()->move_player(0, place, 0.0f);
+	}
+
+	static void talk_to(game::Game& game, const std::string& name)
+	{
+		sim::Characters& characters = *game.get_simulation()->get_characters();
+		const std::optional<std::size_t> character = characters.find_index(name);
+		if (!character) return std::println("           there is no {}", name);
+		game.get_simulation()->move_player(0, characters.get_state(*character).position + glm::vec3(0.0f, -1.2f, 0.1f), 0.0f);
+		const auto target = game.find_target(0);
+		if (!target || target->kind != game::Target::Kind::Character || target->index != *character) return std::println("           {} can't be talked to ({})", name, game.get_dialog_name(*character));
+		const game::PlayerInput input{.interacts = true};
+		game.tick(std::span(&input, 1));
 	}
 
 	static void finish_talk(game::Game& game)
@@ -178,6 +300,12 @@ private:
 	}
 };
 } // namespace
+
+void play_scene(const formats::GameFiles& files, const std::string& level_name, std::string_view commands, float seconds)
+{
+	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
+	Reviewer(files, catalog, world::get_episode(level_name)).play_scene(level_name, commands, seconds);
+}
 
 void review(const formats::GameFiles& files, std::string_view text)
 {

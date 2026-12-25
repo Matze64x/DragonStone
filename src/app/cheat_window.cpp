@@ -196,6 +196,31 @@ void CheatWindow::draw_items(game::Game& game)
 	if (gives && prototypes.contains(item)) game.give(item, item_amount);
 }
 
+void CheatWindow::draw_story(game::Game& game)
+{
+	if (command_episode != game.get_episode()) commands = game.list_story_commands();
+	command_episode = game.get_episode();
+	ImGui::TextWrapped("What the makers of the original could type to get to a scene. Most only work in the right level, and some leave the story in a mess: save before.");
+	draw_filter("##commands", command_filter);
+	bool sends = false;
+	if (ImGui::BeginListBox("##command", ImVec2(-1.0f, ImGui::GetTextLineHeightWithSpacing() * list_height * 1.5f)))
+	{
+		for (const std::string& name : commands)
+		{
+			if (!matches(name, command_filter)) continue;
+			// some only differ in the case, which ImGui doesn't mind
+			if (!ImGui::Selectable(name.c_str(), name == command, ImGuiSelectableFlags_AllowDoubleClick)) continue;
+			command = name;
+			sends = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+		}
+		ImGui::EndListBox();
+	}
+	ImGui::BeginDisabled(command.empty());
+	sends = ImGui::Button("Do it") || sends;
+	ImGui::EndDisabled();
+	if (sends) game.send_story_command(command);
+}
+
 void CheatWindow::draw_world(game::Game& game, std::span<const std::string> lightings, std::size_t current_lighting, Requests& requests)
 {
 	game::Cheats& cheats = game.get_cheats();
@@ -270,6 +295,11 @@ CheatWindow::Requests CheatWindow::draw(const GameUi& ui, const std::string& key
 				if (ImGui::BeginTabItem("World"))
 				{
 					draw_world(*game, lightings, current_lighting, requests);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Story"))
+				{
+					draw_story(*game);
 					ImGui::EndTabItem();
 				}
 			}

@@ -76,6 +76,7 @@ ctest --preset debug
 ./build/release/src/tools/asset_tool verify-game gamedata/Divinity2      # plays in all levels; run it for parts of the names at once, such as BrokenValley_, DZ1, Exp_
 ./build/release/src/tools/asset_tool review gamedata/Divinity2           # doors that don't lead back, enemies who want to talk, people who can't be reached; read what it says, some of it is meant to be so
 ./build/release/src/tools/asset_tool ways gamedata/Divinity2 World/DZ1/Main   # what players can't get to; up to two minutes for landscapes. Ledges that only a dragon reaches are listed as well
+./build/release/src/tools/asset_tool scene gamedata/Divinity2 World/Exp_DamianFortress/Main zep1,kill 900   # plays a scene without a picture and tells what happens; commands as in "Story" of the cheat window (F2), and more in review.hpp
 ./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim; takes a minute, or with a part of a name only some levels
 ```
 

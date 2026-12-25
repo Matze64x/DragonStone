@@ -253,6 +253,9 @@ public:
 	void equip_hero();
 	void kill_enemies(float distance);
 	void show_all_markers();
+	// What the original's makers could type to get to a scene, such as "zep". Some are the ends of camera shots.
+	std::vector<std::string> list_story_commands() const;
+	void send_story_command(const std::string& command);
 
 	// null before the first level
 	sim::Simulation* get_simulation() { return simulation.get(); }
@@ -531,6 +534,8 @@ private:
 	bool is_breathing = false;
 	std::unique_ptr<DialogPlayer> dialog;
 	std::vector<std::unique_ptr<DialogPlayer>> remarks;
+	// those that have to wait until a scene is over, or a scene that waits for a talk
+	std::deque<std::string> next_dialogs;
 	// speakers of the dialog that are held
 	std::vector<std::size_t> held_characters;
 	std::optional<Message> message;

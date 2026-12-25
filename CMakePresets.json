@@ -19,8 +19,8 @@
 		}
 	],
 	"buildPresets": [
-		{ "name": "debug", "configurePreset": "debug", "targets": ["engine", "asset_tool", "formats_tests", "model_tests", "world_tests", "sim_tests", "story_tests", "game_tests", "rpg_tests", "update_tests", "audio_tests", "net_tests"] },
-		{ "name": "release", "configurePreset": "release", "targets": ["engine", "asset_tool", "formats_tests", "model_tests", "world_tests", "sim_tests", "story_tests", "game_tests", "rpg_tests", "update_tests", "audio_tests", "net_tests"] }
+		{ "name": "debug", "configurePreset": "debug", "targets": ["engine", "asset_tool", "formats_tests", "model_tests", "world_tests", "sim_tests", "story_tests", "game_tests", "rpg_tests", "update_tests", "audio_tests", "net_tests", "coop_tests"] },
+		{ "name": "release", "configurePreset": "release", "targets": ["engine", "asset_tool", "formats_tests", "model_tests", "world_tests", "sim_tests", "story_tests", "game_tests", "rpg_tests", "update_tests", "audio_tests", "net_tests", "coop_tests"] }
 	],
 	"packagePresets": [
 		{ "name": "package", "configurePreset": "release" }

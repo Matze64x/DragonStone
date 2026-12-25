@@ -194,7 +194,7 @@ Snapshot Game::take_snapshot(std::span<const uint32_t> players)
 	for (std::size_t i = 0; i < heroes.size() && i < players.size(); i++)
 	{
 		const sim::PlayerState& state = simulation->get_player(i);
-		snapshot.seats.push_back({.player = players[i], .hero = heroes[i], .position = state.position, .yaw = state.yaw});
+		snapshot.seats.push_back({.player = players[i], .hero = heroes[i], .place = std::pair(state.position, state.yaw)});
 	}
 	return snapshot;
 }
@@ -208,8 +208,10 @@ void Game::load(Snapshot snapshot)
 	returning_places.clear();
 	for (Snapshot::Seat& seat : snapshot.seats)
 	{
+		// whoever has fallen before gets another chance
+		if (seat.hero.health <= 0.0f) seat.hero.health = float(rpg::get_max_health(seat.hero));
 		heroes.push_back(std::move(seat.hero));
-		returning_places.emplace_back(seat.position, seat.yaw);
+		returning_places.push_back(seat.place);
 	}
 	const uint64_t version = sessions.front().outfit_version;
 	sessions.assign(heroes.size(), {});

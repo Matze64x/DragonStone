@@ -279,6 +279,7 @@ public:
 	// Afterwards, a level is requested. Throws a FormatError if it belongs to another story.
 	void load(SaveData data);
 	// The whole game for other machines. Only when it can be shared. The players are those of the network, in the order of the heroes.
+	uint64_t get_seed() const { return setup.seed; }
 	Snapshot take_snapshot(std::span<const uint32_t> players);
 	// Like load(), with all heroes. Every machine has to do it, also the one that it comes from: only then are they really the same.
 	void load(Snapshot snapshot);
@@ -675,7 +676,7 @@ private:
 	std::vector<SaveData::Present> returning_characters;
 	bool returns = false;
 	// where the players were
-	std::vector<std::pair<glm::vec3, float>> returning_places;
+	std::vector<std::optional<std::pair<glm::vec3, float>>> returning_places;
 	bool wants_autosave = false;
 	std::deque<std::string> videos;
 	rpg::Random random;

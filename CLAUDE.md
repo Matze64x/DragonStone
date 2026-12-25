@@ -40,6 +40,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
   describes it once for reading and writing. New state has to be added there, and `save_version` raised. `packets.cpp` does the same for what machines that play together send: inputs, ticks, heroes and `Snapshot`s, from which all of them go on. `verify-game` compares games after loading.
 - `src/net`: the connection between machines that play together, over TCP. Each of them runs the whole `Game` with the inputs of everybody, which the `Host` orders tick by tick; the `Client`s compare
   checksums with it (`Game::get_checksum`). A `World` is a snapshot that all load: that is how somebody joins, and how games that have become different are repaired. It knows nothing about the game.
+- `src/coop`: `SharedGame` joins a `Game` with the network: who sits where, what everybody does in a tick, and from which snapshot all go on when somebody comes, leaves or differs. Without a window; its tests use real connections.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the
   animations of a KFM file or a character with their events.
 - `tests`: Catch2 tests. They build their own data; none of the game's files go in here. Every parser has a test with damaged data.

@@ -61,7 +61,7 @@ void transfer(Archive& archive, PlayerInput& value)
 template<class Archive>
 void transfer(Archive& archive, Tick::Seat& value)
 {
-	transfer_all(archive, value.input, value.used_count);
+	transfer_all(archive, value.input, value.last_number);
 }
 
 template<class Archive>
@@ -73,7 +73,7 @@ void transfer(Archive& archive, Tick& value)
 template<class Archive>
 void transfer(Archive& archive, Snapshot::Seat& value)
 {
-	transfer_all(archive, value.player, value.hero, value.position, value.yaw);
+	transfer_all(archive, value.player, value.hero, value.place);
 }
 
 template<class Archive>
@@ -112,8 +112,8 @@ T read(std::span<const std::byte> data)
 }
 } // namespace
 
-std::vector<std::byte> write_input(const PlayerInput& input) { return write(input); }
-PlayerInput read_input(std::span<const std::byte> data) { return read<PlayerInput>(data); }
+std::vector<std::byte> write_input(uint32_t number, const PlayerInput& input) { return write(std::pair(number, input)); }
+std::pair<uint32_t, PlayerInput> read_input(std::span<const std::byte> data) { return read<std::pair<uint32_t, PlayerInput>>(data); }
 std::vector<std::byte> write_tick(const Tick& tick) { return write(tick); }
 Tick read_tick(std::span<const std::byte> data) { return read<Tick>(data); }
 std::vector<std::byte> write_hero(const rpg::Hero& hero) { return write(hero); }

@@ -114,10 +114,29 @@ add_executable(game_tests
 	formats/xml_writer.hpp
 	game/dialog_player_tests.cpp
 	game/game_tests.cpp
+	game/test_game.hpp
 )
 target_include_directories(game_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(game_tests PRIVATE game libdeflate_static engine_options Catch2::Catch2WithMain)
 catch_discover_tests(game_tests)
+
+add_executable(coop_tests
+	coop/coop_tests.cpp
+	formats/archive_writer.cpp
+	formats/archive_writer.hpp
+	formats/byte_writer.cpp
+	formats/byte_writer.hpp
+	formats/gamebryo_writer.cpp
+	formats/gamebryo_writer.hpp
+	formats/nif_writer.cpp
+	formats/nif_writer.hpp
+	formats/xml_writer.cpp
+	formats/xml_writer.hpp
+	game/test_game.hpp
+)
+target_include_directories(coop_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(coop_tests PRIVATE coop libdeflate_static engine_options Catch2::Catch2WithMain)
+catch_discover_tests(coop_tests)
 
 add_executable(rpg_tests
 	rpg/rpg_tests.cpp

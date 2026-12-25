@@ -148,10 +148,10 @@ void Game::enter(const world::Level& new_level)
 	std::vector<world::Character> characters = new_level.characters;
 	for (world::Character& character : characters) equip(character);
 	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = std::move(characters), .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
-	const std::vector<std::pair<glm::vec3, float>> places = std::exchange(returning_places, {});
+	const std::vector<std::optional<std::pair<glm::vec3, float>>> places = std::exchange(returning_places, {});
 	for (std::size_t i = 0; i < heroes.size(); i++)
 	{
-		if (is_return && i < places.size()) simulation->add_player(places[i].first, places[i].second);
+		if (is_return && i < places.size() && places[i]) simulation->add_player(places[i]->first, places[i]->second);
 		else simulation->add_player(find_place_beside(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw, i), request.yaw);
 	}
 	created_characters.clear();

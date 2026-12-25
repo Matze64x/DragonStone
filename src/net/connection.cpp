@@ -200,8 +200,9 @@ void Connection::split()
 
 void Connection::update()
 {
-	flush();
+	// first what may be the last thing that arrives
 	receive();
+	flush();
 	split();
 }
 
@@ -224,6 +225,15 @@ void Connection::close()
 #else
 	if (is_open()) shutdown(to_native(socket), SHUT_WR);
 #endif
+	// If something came in now, the system would tell the other side at once that the connection is broken, and it would lose what it hasn't read yet. So this waits a moment until it has closed its end as well.
+	constexpr std::chrono::milliseconds max_wait(200);
+	const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + max_wait;
+	while (is_open() && std::chrono::steady_clock::now() < end)
+	{
+		pollfd entry{.fd = to_native(socket), .events = POLLIN, .revents = 0};
+		poll_socket(entry, 10);
+		receive();
+	}
 	socket.close();
 }
 

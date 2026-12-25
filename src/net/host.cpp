@@ -67,12 +67,6 @@ void Host::update()
 	{
 		if (peers.size() < max_peer_count) peers.push_back(Peer{.connection = std::move(*connection)});
 	}
-	seconds_until_ping -= seconds;
-	if (seconds_until_ping <= 0.0f)
-	{
-		seconds_until_ping = ping_interval;
-		send_to_all(Ping());
-	}
 	for (std::size_t i = 0; i < peers.size(); i++)
 	{
 		Peer& peer = peers[i];
@@ -101,6 +95,12 @@ void Host::update()
 		else drop(peer);
 	}
 	std::erase_if(peers, [](const Peer& peer) { return peer.is_gone; });
+	seconds_until_ping -= seconds;
+	if (seconds_until_ping <= 0.0f)
+	{
+		seconds_until_ping = ping_interval;
+		send_to_all(Ping());
+	}
 }
 
 void Host::wait_for(Peer& peer, float seconds)
@@ -290,7 +290,7 @@ std::vector<std::string> Host::get_loading_names() const
 	std::vector<std::string> names;
 	for (const Peer& peer : peers)
 	{
-		if (peer.player && peer.is_playing && !peer.loaded_checksum) names.push_back(peer.name);
+		if (peer.player && peer.is_playing && !peer.loaded_checksum && !peer.away_seconds) names.push_back(peer.name);
 	}
 	return names;
 }
@@ -337,11 +337,12 @@ void Host::add_checksum(uint64_t tick_count, uint64_t checksum)
 	checksums.erase(checksums.begin(), checksums.lower_bound(last));
 }
 
-Host::Lag Host::get_lag() const
+Host::Lag Host::get_lag(bool includes_away) const
 {
 	Lag lag;
 	for (const Peer& peer : peers)
 	{
+		if (peer.away_seconds && !includes_away) continue;
 		if (peer.player && peer.is_playing && sent_ticks - peer.tick_count > lag.ticks) lag = {.ticks = sent_ticks - peer.tick_count, .player = *peer.player, .name = peer.name, .is_away = peer.away_seconds.has_value()};
 	}
 	return lag;

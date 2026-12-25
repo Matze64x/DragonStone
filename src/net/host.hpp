@@ -66,6 +66,7 @@ public:
 	void send_world(Bytes data);
 	// The checksum is that of the own world before its first tick. Whoever has another one can't play.
 	bool are_all_loaded(uint64_t checksum);
+	// without those who have lost the connection, who can do it later
 	std::vector<std::string> get_loading_names() const;
 
 	// The next one of a player, in order; none if it hasn't arrived.
@@ -84,7 +85,8 @@ public:
 		// without a connection
 		bool is_away = false;
 	};
-	Lag get_lag() const;
+	// optionally only of those with a connection, as the others get everything later
+	Lag get_lag(bool includes_away = true) const;
 	// it is an event here as well
 	void send_chat(uint32_t player, const std::string& text);
 

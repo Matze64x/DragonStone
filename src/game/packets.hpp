@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "game/game.hpp"
@@ -18,15 +19,16 @@ struct Tick
 	struct Seat
 	{
 		PlayerInput input;
-		// How many inputs of this player have been used so far, so that its machine knows which ones are still on their way.
-		uint32_t used_count = 0;
+		// of the last input of this player that was used, so that its machine knows which ones are still on their way
+		uint32_t last_number = 0;
 	};
 	// in the order of the heroes
 	std::vector<Seat> seats;
 };
 
-std::vector<std::byte> write_input(const PlayerInput& input);
-PlayerInput read_input(std::span<const std::byte> data);
+// each player numbers its own
+std::vector<std::byte> write_input(uint32_t number, const PlayerInput& input);
+std::pair<uint32_t, PlayerInput> read_input(std::span<const std::byte> data);
 std::vector<std::byte> write_tick(const Tick& tick);
 Tick read_tick(std::span<const std::byte> data);
 std::vector<std::byte> write_hero(const rpg::Hero& hero);

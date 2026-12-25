@@ -325,8 +325,8 @@ struct Snapshot
 		// who it is for the network; the heroes are in the order of the seats
 		uint32_t player = 0;
 		rpg::Hero hero;
-		glm::vec3 position{0.0f};
-		float yaw = 0.0f;
+		// and where it looks; none for next to the first one
+		std::optional<std::pair<glm::vec3, float>> place = std::nullopt;
 	};
 
 	SaveData save;

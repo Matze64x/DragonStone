@@ -660,25 +660,18 @@ private:
 	std::vector<Session> sessions{1};
 	// The player whose deeds are looked at just now: what the story or a rule does to "the player" is meant for this one. The host if it is nobody's.
 	std::size_t acting = 0;
-	// false if the story does something on its own
-	bool is_somebody_acting = false;
 	// lets somebody act as long as it exists
 	class ActingGuard
 	{
 	public:
-		ActingGuard(Game& game, std::size_t player) : game(game), before(std::exchange(game.acting, player)), was_somebody_acting(std::exchange(game.is_somebody_acting, true)) {}
-		~ActingGuard()
-		{
-			game.acting = before;
-			game.is_somebody_acting = was_somebody_acting;
-		}
+		ActingGuard(Game& game, std::size_t player) : game(game), before(std::exchange(game.acting, player)) {}
+		~ActingGuard() { game.acting = before; }
 		ActingGuard(const ActingGuard&) = delete;
 		ActingGuard& operator=(const ActingGuard&) = delete;
 
 	private:
 		Game& game;
 		std::size_t before;
-		bool was_somebody_acting;
 	};
 	// of those that the story let appear, for their names
 	uint64_t created_count = 0;
@@ -806,8 +799,6 @@ private:
 	void raise(std::string_view event, story::Tuple parameters) { story_machine->raise_event(event, std::move(parameters)); }
 	void set_event(const std::string& name, bool value);
 	void begin_dialog(const std::string& name);
-	// who answers in a dialog that nobody has begun: whoever is closest to those who speak
-	std::size_t find_listener(const world::Dialog& source) const;
 	void begin_remark(const std::string& name);
 	// broken off, or because everything has been said
 	void end_dialog(bool is_broken_off);

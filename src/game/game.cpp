@@ -626,27 +626,6 @@ std::optional<Game::Speaker> Game::find_speaker(const DialogPlayer& player, cons
 	return Speaker{.position = simulation->get_characters()->get_state(*character).position, .yaw = simulation->get_characters()->get_wanted_yaw(*character)};
 }
 
-std::size_t Game::find_listener(const world::Dialog& source) const
-{
-	std::size_t listener = 0;
-	if (!simulation) return listener;
-	float distance = std::numeric_limits<float>::max();
-	for (const auto& [speaker, actor] : source.cast)
-	{
-		const std::optional<std::size_t> character = find_character(actor);
-		if (!character) continue;
-		const glm::vec3 position = simulation->get_characters()->get_state(*character).position;
-		for (std::size_t i = 0; i < simulation->get_player_count(); i++)
-		{
-			const float way = glm::distance(simulation->get_player(i).position, position);
-			if (is_dead(i) || way >= distance) continue;
-			distance = way;
-			listener = i;
-		}
-	}
-	return listener;
-}
-
 void Game::begin_dialog(const std::string& name)
 {
 	// scenes tell their characters to talk even if they already do
@@ -670,8 +649,8 @@ void Game::begin_dialog(const std::string& name)
 	end_dialog(true);
 	const bool turns_characters = source->turns_characters;
 	raise("EngineDialogStarts", {std::string(engine_object), name});
-	talker = is_somebody_acting ? acting : find_listener(*source);
-	const ActingGuard guard(*this, talker);
+	// the host if the story begins it on its own
+	talker = acting;
 	for (std::size_t i = 0; i < sessions.size(); i++) close_windows(i);
 	dialog = std::make_unique<DialogPlayer>(std::move(*source), make_flags(name));
 	// those in a scene do what the story tells them

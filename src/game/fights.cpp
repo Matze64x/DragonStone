@@ -144,6 +144,15 @@ void Game::handle_blow(const sim::Characters::Report& report)
 		const std::string object = is_player(report.victim) ? std::string("player") : formats::to_lower(characters.get_source(std::size_t(report.victim - sim::first_character_id)).name);
 		if (!tag.empty()) add_sound({.kind = Sound::Kind::Event, .name = tag + "_Hit", .other_name = is_player(report.victim) ? (heroes.front().is_female ? "HumanFemale_Hit" : "HumanMale_Hit") : "", .object = object});
 		add_blood(report);
+		constexpr std::size_t max_hit_count = 100;
+		constexpr float player_height = 1.9f;
+		const bool is_victim_player = is_player(report.victim);
+		if ((is_victim_player || is_player(report.attacker)) && hits.size() < max_hit_count)
+		{
+			const std::size_t index = is_victim_player ? 0 : std::size_t(report.victim - sim::first_character_id);
+			const glm::vec3 feet = is_victim_player ? simulation->get_player(0).position : characters.get_state(index).position;
+			hits.push_back({.position = feet + glm::vec3(0.0f, 0.0f, is_victim_player ? player_height : characters.get_source(index).height), .damage = report.blow.damage, .is_critical = report.blow.is_critical, .is_player = is_victim_player, .character = index});
+		}
 		if (report.blow.is_critical) add_sound({.kind = Sound::Kind::Event, .name = "CriticalHit", .other_name = {}, .object = object});
 	}
 	if (is_player(report.attacker))

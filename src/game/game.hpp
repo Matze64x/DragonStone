@@ -309,6 +309,20 @@ public:
 	std::optional<glm::vec3> find_place(const Sound& sound) const;
 	// what has begun since the last call and ends by itself
 	std::vector<Effect> take_effects() { return std::exchange(effects, {}); }
+	// a blow, for the number that shows its damage
+	struct Hit
+	{
+		// above whoever was hit
+		glm::vec3 position{0.0f};
+		float damage = 0.0f;
+		bool is_critical = false;
+		// otherwise, it was somebody whom a player has hit
+		bool is_player = false;
+		// among the simulation's characters if it isn't a player
+		std::size_t character = 0;
+	};
+	// since the last call
+	std::vector<Hit> take_hits() { return std::exchange(hits, {}); }
 	const std::vector<LastingEffect>& get_lasting_effects() const { return lasting_effects; }
 	struct EffectPlace
 	{
@@ -653,6 +667,7 @@ private:
 	uint64_t cutscene_tick = 0;
 	std::vector<std::string> problems;
 	std::vector<Sound> sounds;
+	std::vector<Hit> hits;
 	std::set<std::string> unknown_calls;
 
 	// of the story
@@ -667,6 +682,7 @@ private:
 	// broken off, or because everything has been said
 	void end_dialog(bool is_broken_off);
 	void tick_dialogs();
+	void perform_actions(DialogPlayer& player);
 	void show_dialog_animations();
 	DialogPlayer::Flags make_flags(const std::string& dialog_name);
 	const std::string& find_character_name(const DialogPlayer& player, const std::string& speaker) const;
@@ -697,6 +713,7 @@ private:
 	void interact(std::size_t player);
 	void use_item(const world::Item& item);
 
+	void set_character_on_stage(const std::string& name, bool is_on_stage);
 	void move_character(const std::string& name, const std::string& point);
 	// lets it walk there; the story gets the text when it has arrived
 	void follow_leader(std::size_t character, const std::string& leader);

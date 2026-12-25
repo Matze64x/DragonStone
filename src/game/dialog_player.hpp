@@ -48,17 +48,28 @@ public:
 	// where the camera is on its way to, and how far it is; nullptr if it stays
 	std::pair<const world::Dialog::Camera*, float> find_next_camera() const;
 
+	// How black the picture is, from 0 to 1.
+	float get_darkness() const;
+	// What has become due since the last call. If a line is skipped, everything that lasts still happens.
+	std::vector<world::Dialog::Action> take_actions() { return std::exchange(due_actions, {}); }
+
 private:
 	world::Dialog dialog;
 	Flags flags;
 	std::optional<std::size_t> line;
 	float line_seconds = 0.0f;
 	std::vector<std::size_t> choices;
+	std::vector<world::Dialog::Action> due_actions;
+	// of those of the line
+	std::size_t done_action_count = 0;
 
 	bool is_possible(const world::Dialog::Line& candidate) const;
 	// what comes after a line, or what it begins with
 	void go_on(const std::vector<std::size_t>& candidates);
 	void begin(std::size_t next);
+	void collect_actions();
+	// before the line is left
+	void finish_actions();
 };
 
 // how long it takes to say a line

@@ -18,6 +18,10 @@ A `Shot` is a line. Its `id` is its place in the tree, such as `3.0.0`; those wi
   the feet of `baseactor`; `actorx` and so on tell where this one stood, and `actoryaw` in which direction it looked (0 is along the
   second axis, and it grows to the right). `yaw` is relative to that direction, but the place isn't turned. The camera moves from
   each place to the next one; two at almost the same time are a cut.
+- `FadeEffect` among the cameras makes the picture black (`fadetype` is `Fade_Out`) or lets it come back from black (no `fadetype`).
+- `CustomEffect` among the animations shows the effect `action` at a part of the body (`arg0id`: `Root`, `Head`, `Dummy_Cast_Primary`), `z` or `zoffset` meters above it.
+- `Script` among the animations does something with the speaker. What `action` means is only concluded from where it is used: 169869320 looks at the character `arg0id`, 171966472 looks at a point,
+  174063624 turns in the direction of a point, 4194312 goes to a point at once, 46137352 (rare) probably does both, 33554440 shows (`True`) or hides (`False`) the speaker.
 
 `Cast` tells which character a speaker is; `Flags` has names for the flags.
 

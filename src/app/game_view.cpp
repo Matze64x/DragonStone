@@ -15,6 +15,7 @@
 #include <imgui.h>
 #include <spdlog/spdlog.h>
 
+#include "app/stage.hpp"
 #include "formats/text.hpp"
 #include "model/texture_cache.hpp"
 #include "profile/profile.hpp"
@@ -302,6 +303,8 @@ void GameView::change_level()
 		effects.clear();
 	}
 	else effects.stop_all();
+	hit_numbers.clear();
+	last_enemy.reset();
 	carried_effects.clear();
 	{
 		const profile::Scope part("load: characters");
@@ -670,6 +673,7 @@ void GameView::update_effects(float seconds)
 	effects.update(camera.position, seconds);
 	collect_lamps();
 	update_tint(seconds);
+	update_hits(seconds);
 }
 
 void GameView::collect_lamps()
@@ -819,6 +823,11 @@ void GameView::draw_game_overlay()
 	if (creation) return draw_creation();
 	if (game->get_trade()) return draw_trade();
 	if (game->get_workshop()) return draw_workshop();
+	if (const game::DialogPlayer* const dialog = game->get_dialog())
+	{
+		const float darkness = dialog->get_darkness();
+		if (darkness > 0.0f) ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, int(255.0f * darkness)));
+	}
 	draw_dialog();
 	draw_message();
 	if (window != Window::None)
@@ -838,7 +847,7 @@ void GameView::draw_game_overlay()
 	if (game->get_open_shrine()) return draw_shrine();
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
 	draw_text(insert_keys(context.keys, game->get_notice()), 0.6f, true, 0.8f);
-	if (const std::optional<float> countdown = game->get_countdown()) draw_text(std::format("{}:{:02}", int(std::ceil(*countdown)) / 60, int(std::ceil(*countdown)) % 60), 0.12f, false, 1.4f);
+	if (const std::optional<float> countdown = game->get_countdown()) draw_text(std::format("{}:{:02}", int(std::ceil(*countdown)) / 60, int(std::ceil(*countdown)) % 60), 0.17f, false, 1.4f);
 	if (game->get_dialog() || game->get_message()) return;
 	std::string remark;
 	for (const std::unique_ptr<game::DialogPlayer>& player : game->get_remarks())
@@ -880,22 +889,18 @@ void GameView::draw_fight()
 		if (state.is_dead || !state.is_on_stage || !state.is_awake || !all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(i)) || (focus != i && !state.is_fighting && state.health >= state.max_health) || glm::distance(state.position, shown_position) > max_distance) continue;
 		const std::optional<ImVec2> place = project(state.position + glm::vec3(0.0f, 0.0f, source.height + 0.2f));
 		if (!place) continue;
-		const ImVec2 size(unit * 4.0f, unit * 0.3f);
+		const ImVec2 size(unit * 3.2f, unit * 0.22f);
 		draw_bar(ImVec2(place->x - size.x / 2.0f, place->y), size, state.health / state.max_health, health_color);
 		// what is shot now flies to this one
 		constexpr ImU32 focus_color = IM_COL32(255, 205, 90, 255);
 		constexpr float frame = 3.0f;
 		if (focus == i) list->AddRect(ImVec2(place->x - size.x / 2.0f - frame, place->y - frame), ImVec2(place->x + size.x / 2.0f + frame, place->y + size.y + frame), focus_color, 0.0f, 0, 2.0f);
-		const std::string name = std::format("{}{}{}", source.title, source.title.empty() ? "Level " : ", level ", source.combat.level);
-		// buildings have no level
-		if (source.building) continue;
-		const float font_size = unit * 0.6f;
-		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
-		list->AddText(ImGui::GetFont(), font_size, ImVec2(place->x - extent.x / 2.0f, place->y - extent.y - 3.0f), text_color, name.c_str());
 	}
+	draw_enemy_frame();
+	draw_hits();
 	// what has to be protected
 	// below the subtitles
-	float escort_y = screen.y * 0.11f;
+	float escort_y = screen.y * 0.15f;
 	for (const std::size_t escort : game->list_escorts())
 	{
 		const sim::CharacterState& state = all.get_state(escort);
@@ -917,6 +922,81 @@ void GameView::draw_fight()
 	constexpr float shade_ticks = 20.0f;
 	const float age = float(game->get_tick_count() - game->get_last_hit_tick());
 	if (game->get_last_hit_tick() > 0 && age < shade_ticks) list->AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(160, 0, 0, int(35.0f * (1.0f - age / shade_ticks))));
+}
+
+void GameView::draw_enemy_frame()
+{
+	// of the original's stage; the name is between the first two bars of the frame, the health below
+	constexpr float width = 442.0f;
+	constexpr float middle_start = 113.0f;
+	constexpr float middle_y = 20.0f;
+	constexpr ImU32 back_color = IM_COL32(12, 12, 14, 200);
+	constexpr ImU32 health_color = IM_COL32(185, 30, 25, 255);
+	const sim::Characters& all = *game->get_simulation()->get_characters();
+	const std::optional<std::size_t> enemy = focus ? focus : last_enemy_seconds > 0.0f ? last_enemy : std::nullopt;
+	if (!enemy || *enemy >= all.get_count()) return;
+	const sim::CharacterState& state = all.get_state(*enemy);
+	const world::Character& source = all.get_source(*enemy);
+	if (state.is_dead || !state.is_on_stage) return;
+	const GameUi& ui = context.ui;
+	ImDrawList& list = *ImGui::GetBackgroundDrawList();
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const float scale = screen.y / Stage::height;
+	const float left = (screen.x - width * scale) / 2.0f;
+	const auto at = [&](float x, float y) { return ImVec2(left + x * scale, y * scale); };
+	list.AddRectFilled(at(26.0f, 34.0f), at(width - 26.0f, 104.0f), back_color);
+	list.AddRectFilled(at(30.0f, 75.0f), at(30.0f + (width - 60.0f) * std::clamp(state.health / std::max(state.max_health, 1.0f), 0.0f, 1.0f), 100.0f), health_color);
+	if (const GameUi::Picture& middle = ui.find("hud_I47"); middle.id != 0) list.AddImage(ImTextureID(middle.id), at(middle_start, middle_y), at(width - middle_start, middle_y + middle.height));
+	GameUi::draw(list, ui.find("hud_I4A"), at(0.0f, 0.0f), scale);
+	const GameUi::Picture& right = ui.find("hud_I4C");
+	GameUi::draw(list, right, at(width - right.width, 0.0f), scale);
+	constexpr float name_y = 53.0f;
+	constexpr float text_size = 27.0f;
+	const std::string level = source.building ? std::string() : std::to_string(source.combat.level);
+	draw_line(list, *ui.title, text_size * scale, at(42.0f, name_y), text_color, source.title.empty() ? "Enemy" : source.title, Alignment::Left, (level.empty() ? 356.0f : 300.0f) * scale);
+	if (!level.empty()) draw_line(list, *ui.title, text_size * scale, at(width - 42.0f, name_y), text_color, level, Alignment::Right);
+}
+
+void GameView::update_hits(float seconds)
+{
+	constexpr float number_seconds = 1.1f;
+	constexpr float enemy_seconds = 5.0f;
+	last_enemy_seconds -= seconds;
+	for (HitNumber& number : hit_numbers) number.seconds += seconds;
+	std::erase_if(hit_numbers, [&](const HitNumber& number) { return number.seconds > number_seconds; });
+	for (const game::Game::Hit& hit : game->take_hits())
+	{
+		if (!hit.is_player)
+		{
+			last_enemy = hit.character;
+			last_enemy_seconds = enemy_seconds;
+		}
+		// several at once don't lie over each other
+		const float shift = float(hit_numbers.size() % 3) - 1.0f;
+		hit_numbers.push_back({.hit = hit, .shift = shift});
+	}
+}
+
+void GameView::draw_hits()
+{
+	constexpr float rise = 70.0f;
+	constexpr float full_seconds = 0.6f;
+	constexpr float number_seconds = 1.1f;
+	constexpr float shift_width = 44.0f;
+	ImDrawList& list = *ImGui::GetBackgroundDrawList();
+	const float scale = ImGui::GetIO().DisplaySize.y / Stage::height;
+	for (const HitNumber& number : hit_numbers)
+	{
+		const std::optional<ImVec2> place = project(number.hit.position);
+		if (!place) continue;
+		const int alpha = int(255.0f * std::clamp((number_seconds - number.seconds) / (number_seconds - full_seconds), 0.0f, 1.0f));
+		const ImU32 color = number.hit.is_player ? IM_COL32(230, 50, 35, alpha) : number.hit.is_critical ? IM_COL32(255, 190, 50, alpha) : IM_COL32(255, 250, 235, alpha);
+		const float size = (number.hit.is_critical ? 60.0f : 44.0f) * scale;
+		const ImVec2 middle(place->x + number.shift * shift_width * scale, place->y - (38.0f + rise * number.seconds / number_seconds) * scale);
+		const std::string text = std::format("{}{}", std::max(int(std::round(number.hit.damage)), 1), number.hit.is_critical ? "!" : "");
+		draw_line(list, *context.ui.title, size, ImVec2(middle.x + 1.5f, middle.y + 1.5f), IM_COL32(0, 0, 0, alpha), text, Alignment::Middle);
+		draw_line(list, *context.ui.title, size, middle, color, text, Alignment::Middle);
+	}
 }
 
 void GameView::draw_target()
@@ -943,19 +1023,32 @@ void GameView::draw_target()
 		// it begins far below when one stands at the top
 		if (item.type == "Ladder") place.z = std::max(place.z, shown_position.z + 0.9f);
 	}
-	const std::string text = std::format("{}: {}", context.keys.get_name(KeyAction::Interact), name.empty() ? std::string(action) : name);
+	// the name with what the key does below it, as in the original
+	const float scale = ImGui::GetIO().DisplaySize.y / Stage::height;
+	const float name_size = 27.0f * scale;
+	const float action_size = 23.0f * scale;
+	const float margin = 10.0f * scale;
+	const std::string action_text = std::format("[{}] {}", context.keys.get_name(KeyAction::Interact), action);
+	ImFont& name_font = *context.ui.title;
+	ImFont& action_font = *context.ui.text;
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	const float size = get_font_size() * 0.85f;
-	const float margin = size * 0.4f;
-	const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, screen.x, 0.0f, text.c_str());
+	const ImVec2 action_extent = action_font.CalcTextSizeA(action_size, screen.x, 0.0f, action_text.c_str());
+	const ImVec2 name_extent = name.empty() ? ImVec2(0.0f, 0.0f) : name_font.CalcTextSizeA(name_size, screen.x, 0.0f, name.c_str());
+	const ImVec2 extent(std::max(name_extent.x, action_extent.x), name_extent.y + action_extent.y);
 	// what is behind the camera is named at the lower end
 	ImVec2 position((screen.x - extent.x) / 2.0f, screen.y * 0.75f);
 	if (const std::optional<ImVec2> projected = project(place)) position = ImVec2(projected->x - extent.x / 2.0f, projected->y - extent.y);
-	position.x = std::clamp(position.x, margin, std::max(screen.x - extent.x - margin, margin));
-	position.y = std::clamp(position.y, margin, screen.y * 0.85f);
-	ImDrawList* const list = ImGui::GetForegroundDrawList();
-	list->AddRectFilled(ImVec2(position.x - margin, position.y - margin), ImVec2(position.x + extent.x + margin, position.y + extent.y + margin), shade_color, margin);
-	list->AddText(ImGui::GetFont(), size, position, text_color, text.c_str());
+	position.x = std::clamp(position.x, margin * 2.0f, std::max(screen.x - extent.x - margin * 2.0f, margin * 2.0f));
+	position.y = std::clamp(position.y, margin, screen.y * 0.82f);
+	ImDrawList& list = *ImGui::GetForegroundDrawList();
+	const ImVec2 start(position.x - margin * 2.0f, position.y - margin * 0.6f);
+	const ImVec2 end(position.x + extent.x + margin * 2.0f, position.y + extent.y + margin * 0.6f);
+	constexpr ImU32 edge_color = IM_COL32(122, 112, 88, 230);
+	list.AddRectFilled(start, end, IM_COL32(12, 12, 14, 205));
+	list.AddRect(start, end, edge_color, 0.0f, 0, std::max(2.0f * scale, 1.0f));
+	const float middle = position.x + extent.x / 2.0f;
+	if (!name.empty()) draw_line(list, name_font, name_size, ImVec2(middle, position.y + name_extent.y / 2.0f), text_color, name, Alignment::Middle);
+	draw_line(list, action_font, action_size, ImVec2(middle, position.y + name_extent.y + action_extent.y / 2.0f), IM_COL32(205, 180, 120, 255), action_text, Alignment::Middle);
 }
 
 uint64_t GameView::find_icon(const std::string& name)

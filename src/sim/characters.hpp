@@ -264,6 +264,8 @@ public:
 	// can't be pushed then
 	void set_fixed(std::size_t character, bool is_fixed);
 	void cancel_orders(std::size_t character);
+	// besides turning around
+	bool has_order(std::size_t character) const;
 	// since the last call
 	std::vector<Report> take_reports();
 	std::vector<Effect> take_effects() { return std::exchange(effects, {}); }

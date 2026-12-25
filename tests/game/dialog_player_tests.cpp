@@ -39,6 +39,39 @@ Dialog make_dialog()
 }
 } // namespace
 
+TEST_CASE("what lasts happens even if a line is skipped")
+{
+	using Kind = Dialog::Action::Kind;
+	TestFlags flags;
+	Dialog dialog{.name = "Scene"};
+	dialog.lines.push_back({.speaker = "Rose", .text = "Look!", .min_seconds = 4.0f, .next = {1}, .actions = {{.kind = Kind::Teleport, .speaker = "Rose", .target = "Garden"}, {.kind = Kind::Effect, .speaker = "Rose", .target = "Fire", .start = 1.0f}, {.kind = Kind::Hide, .speaker = "Rose", .target = "False", .start = 2.0f}}});
+	dialog.lines.push_back({.is_end = true, .speaker = "Rose", .text = "Gone.", .min_seconds = 4.0f, .fades = {{.start = 0.0f, .length = 0.001f, .is_out = true}, {.start = 1.0f, .length = 2.0f}}});
+	dialog.beginnings = {0};
+	game::DialogPlayer player(dialog, flags.get());
+	std::vector<Dialog::Action> actions = player.take_actions();
+	REQUIRE(actions.size() == 1);
+	CHECK(actions[0].kind == Kind::Teleport);
+	player.tick(0.5f);
+	CHECK(player.take_actions().empty());
+	SECTION("skipped")
+	{
+		player.skip();
+		actions = player.take_actions();
+		REQUIRE(actions.size() == 1);
+		CHECK(actions[0].kind == Kind::Hide);
+		CHECK(player.get_darkness() == 1.0f);
+		player.tick(2.0f);
+		CHECK(player.get_darkness() == 0.5f);
+	}
+	SECTION("until the end")
+	{
+		player.tick(2.0f);
+		CHECK(player.take_actions().size() == 2);
+		player.skip();
+		CHECK(player.take_actions().empty());
+	}
+}
+
 TEST_CASE("a scene without a word takes its time, and the camera moves")
 {
 	TestFlags flags;

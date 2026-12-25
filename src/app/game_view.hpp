@@ -205,6 +205,17 @@ private:
 	std::optional<game::Target> target;
 	// the enemy that is meant, and where the player aims
 	std::optional<std::size_t> focus;
+	// whom the player has hit last, and how long that still matters
+	std::optional<std::size_t> last_enemy;
+	float last_enemy_seconds = 0.0f;
+	// they rise above whoever was hit
+	struct HitNumber
+	{
+		game::Game::Hit hit;
+		float seconds = 0.0f;
+		float shift = 0.0f;
+	};
+	std::vector<HitNumber> hit_numbers;
 	glm::vec3 last_aim{0.0f};
 	uint64_t visibility_version = 0;
 	// around the character
@@ -320,6 +331,10 @@ private:
 	void draw_skill_description(const world::Skill& skill, ImVec2 start, float width, float scale);
 	// the health of the player and of the enemies, and what flies around
 	void draw_fight();
+	// the name, the level and the health of the enemy that the player aims at or has hit last
+	void draw_enemy_frame();
+	void update_hits(float seconds);
+	void draw_hits();
 	// nullopt if it isn't in front of the camera
 	std::optional<ImVec2> project(glm::vec3 place) const;
 	std::vector<std::string> get_player_animation_files(const std::string& weapon) const;

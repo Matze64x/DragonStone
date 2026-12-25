@@ -578,12 +578,14 @@ void Game::tick_dialogs()
 	if (dialog)
 	{
 		dialog->tick(sim::seconds_per_tick);
+		perform_actions(*dialog);
 		if (dialog->is_over()) end_dialog(false);
 		else show_dialog_animations();
 	}
 	for (std::size_t i = 0; i < remarks.size();)
 	{
 		remarks[i]->tick(sim::seconds_per_tick);
+		perform_actions(*remarks[i]);
 		if (!remarks[i]->is_over())
 		{
 			i++;
@@ -595,14 +597,72 @@ void Game::tick_dialogs()
 	}
 }
 
+void Game::perform_actions(DialogPlayer& player)
+{
+	using Kind = world::Dialog::Action::Kind;
+	const std::vector<world::Dialog::Action> actions = player.take_actions();
+	if (!simulation) return;
+	sim::Characters& characters = *simulation->get_characters();
+	for (const world::Dialog::Action& action : actions)
+	{
+		const std::string name = formats::to_lower(find_character_name(player, action.speaker));
+		if (action.kind == Kind::Effect)
+		{
+			add_effect({.name = action.target, .carrier = Effect::Carrier::Character, .object = name, .height = action.height});
+			continue;
+		}
+		if (action.kind == Kind::Show || action.kind == Kind::Hide)
+		{
+			if (name != player_name) set_character_on_stage(name, action.kind == Kind::Show);
+			continue;
+		}
+		const std::optional<std::size_t> character = find_character(name);
+		if (!character && name != player_name) continue;
+		const glm::vec3 position = character ? characters.get_state(*character).position : simulation->get_player(0).position;
+		const auto turn = [&](glm::vec3 way)
+		{
+			if (glm::length(glm::vec2(way)) < 0.01f) return;
+			if (!character) simulation->turn_player(0, to_yaw(way));
+			else if (std::ranges::contains(held_characters, *character)) characters.look_at(*character, position + way);
+			// what the story has told it is more important
+			else if (!characters.has_order(*character)) characters.order_turn(*character, to_yaw(way));
+		};
+		if (action.kind == Kind::LookAtCharacter)
+		{
+			if (const std::optional<Speaker> other = find_speaker(player, action.target)) turn(other->position - position);
+			continue;
+		}
+		const world::Point* const point = find_point(action.target);
+		if (!point || !is_here(point->level_directory)) continue;
+		if (action.kind == Kind::LookAtPoint) turn(point->position - position);
+		else if (action.kind == Kind::TurnLikePoint) turn(point->direction);
+		else move_character(name, action.target);
+	}
+}
+
 void Game::show_dialog_animations()
 {
 	sim::Characters& characters = *simulation->get_characters();
+	const bool is_scene = dialog->get_dialog().is_scene();
 	for (const auto& [speaker, actor] : dialog->get_dialog().cast)
 	{
 		const std::optional<std::size_t> character = find_character(actor);
-		if (!character || !std::ranges::contains(held_characters, *character)) continue;
+		if (!character) continue;
 		const std::string animation = dialog->find_animation(speaker);
+		if (is_scene)
+		{
+			// the story moves them around as well, so they only stand still for an animation
+			const bool is_held = std::ranges::contains(held_characters, *character);
+			const bool should_be_held = !animation.empty() && !characters.has_order(*character);
+			if (should_be_held != is_held)
+			{
+				characters.hold(*character, should_be_held);
+				if (should_be_held) held_characters.push_back(*character);
+				else std::erase(held_characters, *character);
+			}
+			if (!should_be_held) continue;
+		}
+		else if (!std::ranges::contains(held_characters, *character)) continue;
 		if (animation != characters.get_state(*character).animation) characters.show_animation(*character, animation);
 	}
 }

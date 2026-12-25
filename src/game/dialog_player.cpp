@@ -51,14 +51,48 @@ void DialogPlayer::go_on(const std::vector<std::size_t>& candidates)
 	else if (dialog.is_automated) begin(choices.front());
 }
 
+void DialogPlayer::collect_actions()
+{
+	const std::vector<world::Dialog::Action>& actions = get_line().actions;
+	for (; done_action_count < actions.size() && actions[done_action_count].start <= line_seconds; done_action_count++) due_actions.push_back(actions[done_action_count]);
+}
+
+void DialogPlayer::finish_actions()
+{
+	if (!line) return;
+	const std::vector<world::Dialog::Action>& actions = get_line().actions;
+	for (; done_action_count < actions.size(); done_action_count++)
+	{
+		if (actions[done_action_count].kind != world::Dialog::Action::Kind::Effect) due_actions.push_back(actions[done_action_count]);
+	}
+}
+
+float DialogPlayer::get_darkness() const
+{
+	// shorter ones are over at once
+	constexpr float min_length = 0.02f;
+	if (!line || !choices.empty()) return 0.0f;
+	float darkness = 0.0f;
+	for (const world::Dialog::Fade& fade : get_line().fades)
+	{
+		if (fade.start > line_seconds) break;
+		const float part = fade.length < min_length ? 1.0f : std::clamp((line_seconds - fade.start) / fade.length, 0.0f, 1.0f);
+		darkness = fade.is_out ? part : 1.0f - part;
+	}
+	return darkness;
+}
+
 void DialogPlayer::begin(std::size_t next)
 {
+	finish_actions();
+	done_action_count = 0;
 	line = next;
 	line_seconds = 0.0f;
 	choices.clear();
 	// a copy of the flags isn't needed, as the lines never change
 	for (const std::string& flag : dialog.lines[next].set_flags) flags.set(flag, true);
 	for (const std::string& flag : dialog.lines[next].cleared_flags) flags.set(flag, false);
+	collect_actions();
 }
 
 void DialogPlayer::tick(float seconds)
@@ -66,6 +100,7 @@ void DialogPlayer::tick(float seconds)
 	// lines without a text only change flags, and could lead back to each other
 	constexpr int max_lines = 20;
 	line_seconds += seconds;
+	if (line) collect_actions();
 	for (int i = 0; i < max_lines && line && choices.empty() && line_seconds >= get_duration(get_line()); i++) skip();
 }
 
@@ -73,6 +108,7 @@ void DialogPlayer::skip()
 {
 	if (!line || !choices.empty()) return;
 	const world::Dialog::Line& last = get_line();
+	finish_actions();
 	if (last.is_end) line.reset();
 	else go_on(last.next);
 }
@@ -83,6 +119,7 @@ void DialogPlayer::choose(std::size_t choice)
 	const world::Dialog::Line& chosen = dialog.lines[choices[choice]];
 	begin(choices[choice]);
 	// the player has already read it
+	finish_actions();
 	if (chosen.is_end) line.reset();
 	else go_on(chosen.next);
 }

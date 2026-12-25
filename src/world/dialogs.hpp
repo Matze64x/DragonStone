@@ -42,6 +42,38 @@ struct Dialog
 		// across the picture in degrees
 		float field_of_view = 65.0f;
 	};
+	// something that a character does or that happens to it
+	struct Action
+	{
+		enum class Kind
+		{
+			// the target is the name of another speaker or character
+			LookAtCharacter,
+			// the target of these is a point of the level
+			LookAtPoint,
+			TurnLikePoint,
+			Teleport,
+			TeleportAndTurn,
+			Show,
+			Hide,
+			// the target is the name of the effect
+			Effect
+		};
+
+		Kind kind = Kind::Effect;
+		std::string speaker;
+		std::string target;
+		float start = 0.0f;
+		// of an effect, above the feet
+		float height = 0.0f;
+	};
+	// the picture becomes black, or comes back
+	struct Fade
+	{
+		float start = 0.0f;
+		float length = 0.0f;
+		bool is_out = false;
+	};
 	struct Line
 	{
 		// whether the player chooses it
@@ -64,6 +96,8 @@ struct Dialog
 		std::vector<std::size_t> next;
 		std::vector<Animation> animations;
 		std::vector<Camera> cameras;
+		std::vector<Action> actions;
+		std::vector<Fade> fades;
 	};
 
 	std::string name;

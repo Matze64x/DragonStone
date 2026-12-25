@@ -171,6 +171,18 @@ void Characters::hold(std::size_t index, bool is_held)
 	character.is_held = is_held;
 	character.held_yaw.reset();
 	character.state.animation.clear();
+	if (!is_held || !character.order) return;
+	// it still turns to where it was told
+	const Turn* const turn = std::get_if<Turn>(&character.order->action.task);
+	if (!turn) return;
+	character.held_yaw = turn->yaw;
+	character.order.reset();
+}
+
+bool Characters::has_order(std::size_t index) const
+{
+	const Character& character = characters.at(index);
+	return character.order && !std::holds_alternative<Turn>(character.order->action.task);
 }
 
 void Characters::look_at(std::size_t index, glm::vec3 position)

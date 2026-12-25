@@ -1,6 +1,7 @@
 #include "world/dialogs.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <utility>
 
@@ -76,6 +77,37 @@ Dialog::Camera read_camera(const formats::XmlElement& source)
 	return camera;
 }
 
+// nothing if nobody knows what it does
+std::optional<Dialog::Action> read_action(const std::string& speaker, const formats::XmlElement& source)
+{
+	using Kind = Dialog::Action::Kind;
+	constexpr std::array<std::pair<std::string_view, Kind>, 5> kinds{{{"169869320", Kind::LookAtCharacter}, {"171966472", Kind::LookAtPoint}, {"174063624", Kind::TurnLikePoint}, {"4194312", Kind::Teleport}, {"46137352", Kind::TeleportAndTurn}}};
+	constexpr std::string_view visibility = "33554440";
+	const std::string_view action = source.find_attribute("action").value_or("");
+	const std::string_view target = source.find_attribute("arg0id").value_or("");
+	if (target.empty()) return std::nullopt;
+	Dialog::Action result{.speaker = speaker, .target = std::string(target), .start = get_number(source, "start")};
+	if (action == visibility)
+	{
+		result.kind = target == "True" ? Kind::Show : Kind::Hide;
+		return result;
+	}
+	const auto kind = std::ranges::find(kinds, action, &std::pair<std::string_view, Kind>::first);
+	if (kind == kinds.end()) return std::nullopt;
+	result.kind = kind->second;
+	return result;
+}
+
+Dialog::Action read_effect(const std::string& speaker, const formats::XmlElement& source)
+{
+	// where the parts of the body are that it belongs to
+	constexpr float head_height = 1.65f;
+	constexpr float hand_height = 1.2f;
+	const std::string_view part = source.find_attribute("arg0id").value_or("");
+	const float part_height = part == "Head" ? head_height : part == "Dummy_Cast_Primary" ? hand_height : 0.0f;
+	return {.kind = Dialog::Action::Kind::Effect, .speaker = speaker, .target = std::string(source.find_attribute("action").value_or("")), .start = get_number(source, "start"), .height = part_height + get_number(source, "z") + get_number(source, "zoffset")};
+}
+
 Dialog::Line read_line(const formats::XmlElement& source)
 {
 	Dialog::Line line{.is_choice = source.find_attribute("npc").value_or("0") != "1", .is_end = source.find_attribute("end").value_or("0") == "1", .speaker = std::string(get_text(source, "Speaker")), .text = std::string(get_text(source, "Cue")), .sound = std::string(get_text(source, "SoundEvent"))};
@@ -92,14 +124,26 @@ Dialog::Line read_line(const formats::XmlElement& source)
 	}
 	visit_tracks(source.find_child("AnimationData"), [&](const std::string& speaker, const formats::XmlElement& animation)
 	{
-		if (find_kind(animation) == "Animation") line.animations.push_back({.speaker = speaker, .name = std::string(animation.find_attribute("id").value_or("")), .start = get_number(animation, "start"), .length = get_number(animation, "length"), .is_layered = animation.find_attribute("layered").value_or("") == "true"});
+		const std::string_view kind = find_kind(animation);
+		if (kind == "Script")
+		{
+			if (std::optional<Dialog::Action> action = read_action(speaker, animation)) line.actions.push_back(std::move(*action));
+		}
+		else if (kind == "CustomEffect") line.actions.push_back(read_effect(speaker, animation));
+		else if (kind == "Animation") line.animations.push_back({.speaker = speaker, .name = std::string(animation.find_attribute("id").value_or("")), .start = get_number(animation, "start"), .length = get_number(animation, "length"), .is_layered = animation.find_attribute("layered").value_or("") == "true"});
 	});
 	visit_tracks(source.find_child("CameraData"), [&](const std::string&, const formats::XmlElement& animation)
 	{
-		if (find_kind(animation) == "Camera") line.cameras.push_back(read_camera(animation));
+		const std::string_view kind = find_kind(animation);
+		if (kind == "Camera") line.cameras.push_back(read_camera(animation));
+		else if (kind == "FadeEffect") line.fades.push_back({.start = get_number(animation, "start"), .length = get_number(animation, "length"), .is_out = animation.find_attribute("fadetype").value_or("") == "Fade_Out"});
 	});
 	std::ranges::stable_sort(line.animations, {}, &Dialog::Animation::start);
 	std::ranges::stable_sort(line.cameras, {}, &Dialog::Camera::start);
+	// one has to be there before one can look at something
+	const auto get_order = [](const Dialog::Action& action) { return std::pair(action.start, action.kind != Dialog::Action::Kind::Teleport && action.kind != Dialog::Action::Kind::TeleportAndTurn); };
+	std::ranges::stable_sort(line.actions, {}, get_order);
+	std::ranges::stable_sort(line.fades, {}, &Dialog::Fade::start);
 	return line;
 }
 } // namespace

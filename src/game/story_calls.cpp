@@ -380,9 +380,13 @@ void Game::call_character_set_script(Values parameters)
 
 void Game::call_character_set_on_stage(Values parameters)
 {
-	const std::string name = get_name(parameters, 0);
+	set_character_on_stage(get_name(parameters, 0), get_integer(parameters, 1) != 0);
+}
+
+void Game::set_character_on_stage(const std::string& name, bool is_on_stage)
+{
 	CharacterRecord& record = character_records[name];
-	record.is_on_stage = get_integer(parameters, 1) != 0;
+	record.is_on_stage = is_on_stage;
 	const std::optional<std::size_t> character = simulation ? simulation->get_characters()->find_index(name) : std::nullopt;
 	if (character) simulation->get_characters()->set_on_stage(*character, *record.is_on_stage && (!record.place || is_here(record.place->level_directory)));
 }

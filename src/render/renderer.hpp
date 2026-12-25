@@ -136,6 +136,18 @@ private:
 	std::optional<uint32_t> acquire_image(const FrameResources& frame);
 	void draw_shadows(vk::CommandBuffer cb);
 	void draw_scene(vk::CommandBuffer cb, const View& view);
+	// what is measured on the GPU
+	enum class Part : uint8_t
+	{
+		Shadows,
+		Depth,
+		Occlusion,
+		Solid,
+		Transparent,
+		Window
+	};
+	static constexpr std::size_t part_count = 6;
+	void measure(vk::CommandBuffer cb, Part part, bool begins);
 	void record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer, const std::optional<vkte::ResourceHandle>& picture_buffer);
 	// from the image that is drawn into, which is left for being drawn into again or for being shown
 	void copy_image(vk::CommandBuffer cb, vk::Image image, vkte::ResourceHandle buffer, bool is_shown_next);

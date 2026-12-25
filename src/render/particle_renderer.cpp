@@ -39,14 +39,14 @@ struct PushConstants
 static_assert(sizeof(PushConstants) == 36);
 } // namespace
 
-void ParticleRenderer::declare_resources(vkte::ResourceDeclarations& declarations, vkte::MemoryManager&, const vkte::FrameSettings& frame_settings)
+void ParticleRenderer::declare_resources(vkte::ResourceDeclarations& declarations, vkte::MemoryManager&, const vkte::FrameSettings&)
 {
 	using BlendMode = vkte::Pipeline::BlendMode;
 	vkte::Pipeline::GraphicsSettings settings;
 	settings.shaders.emplace_back("particle.vert.slang", vk::ShaderStageFlagBits::eVertex);
 	settings.shaders.emplace_back("particle.frag.slang", vk::ShaderStageFlagBits::eFragment);
 	settings.color_formats = {scene_format};
-	settings.depth_format = frame_settings.depth_format;
+	settings.depth_format = scene_depth_format;
 	settings.pcrs.emplace_back(push_constant_stages, 0, uint32_t(sizeof(PushConstants)));
 	settings.blend_mode = BlendMode::AlphaBlend;
 	alpha_pipeline = declarations.add_pipeline(settings);

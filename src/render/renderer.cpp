@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <fstream>
 #include <stdexcept>
@@ -41,7 +42,26 @@ vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 namespace
 {
 // what is measured on the GPU
-constexpr std::array<const char*, 3> gpu_parts{"gpu: 1 shadows", "gpu: 2 scene", "gpu: 3 window"};
+constexpr std::array<const char*, 6> gpu_parts{"gpu: 1 shadows", "gpu: 2 depth", "gpu: 3 occlusion", "gpu: 4 solid", "gpu: 5 water and transparent", "gpu: 6 window"};
+
+// a number that is another one if something that stands still is at another place
+uint64_t get_still_version(std::span<const ModelInstance> instances)
+{
+	uint64_t version = 14695981039346656037ull;
+	const auto add = [&](uint64_t value) { version = (version ^ value) * 1099511628211ull; };
+	for (const ModelInstance& instance : instances)
+	{
+		if (!instance.is_still || !instance.casts_shadow) continue;
+		add(instance.model);
+		for (int i = 0; i < 4; i++)
+		{
+			const std::array<uint32_t, 4> bits = std::bit_cast<std::array<uint32_t, 4>>(instance.transform[i]);
+			add(uint64_t(bits[0]) << 32u | bits[1]);
+			add(uint64_t(bits[2]) << 32u | bits[3]);
+		}
+	}
+	return version;
+}
 
 // each pixel is the average of those that it stands for
 Renderer::Picture shrink(const Renderer::Picture& source, uint32_t max_width)
@@ -83,6 +103,7 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 	frame_settings.color_format = engine.get_swapchain().get_color_format();
 	frame_settings.depth_format = engine.get_swapchain().get_depth_format();
 	engine.construct_components(frame_settings);
+	static_assert(gpu_parts.size() == part_count);
 	if (profile::is_enabled()) timer = engine.add_device_timer(uint32_t(frames.size() * gpu_parts.size()));
 	shadow_map.construct(engine.get_memory_manager());
 	screen_renderer.resize(engine.get_memory_manager(), engine.get_swapchain().get_extent());
@@ -184,8 +205,10 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 	const FrameResources& frame = frames[engine.get_current_frame()];
 	{
 		const profile::Scope scope("frame: 2 prepare");
-		shadow_map.update(view);
-		model_renderer.prepare(engine, uploads, view, shadow_map.get_cascades());
+		shadow_map.update(view, get_still_version(view.instances));
+		SceneImages images = screen_renderer.get_images();
+		images.shadows = shadow_map.get_image();
+		model_renderer.prepare(engine, uploads, view, shadow_map.get_cascades(), images);
 		particle_renderer.prepare(engine, view);
 		uploads.finish(engine);
 	}
@@ -303,28 +326,26 @@ std::optional<uint32_t> Renderer::acquire_image(const FrameResources& frame)
 
 void Renderer::draw_shadows(vk::CommandBuffer cb)
 {
-	for (std::size_t i = 0; i < cascade_count; i++)
-	{
-		if (!shadow_map.get_cascades()[i].is_due) continue;
-		shadow_map.begin(engine.get_memory_manager(), cb, i);
-		model_renderer.draw_shadows(engine, cb, i);
-		shadow_map.end(engine.get_memory_manager(), cb, i);
-	}
+	shadow_map.draw(engine.get_memory_manager(), cb, [&](std::size_t cascade, bool is_still) { model_renderer.draw_shadows(engine, cb, cascade, is_still); }, model_renderer.get_moving_areas());
 }
 
 void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 {
-	const vkte::Swapchain& swapchain = engine.get_swapchain();
-	vkte::Image& image = screen_renderer.get_scene_image(engine.get_memory_manager());
-	// the previous frame may still read it
-	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
-		.image = image.get_image(),
-		.old_layout = vk::ImageLayout::eUndefined,
-		.new_layout = vk::ImageLayout::eColorAttachmentOptimal,
-		.src_stage = vk::PipelineStageFlagBits2::eFragmentShader,
-		.dst_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-		.dst_access = vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite
-	});
+	using Stage = vk::PipelineStageFlagBits2;
+	using Access = vk::AccessFlagBits2;
+	vkte::MemoryManager& memory_manager = engine.get_memory_manager();
+	vkte::Image& image = screen_renderer.get_scene_image(memory_manager);
+	vkte::Image& depth_image = screen_renderer.get_depth_image(memory_manager);
+	const vk::PipelineStageFlags2 depth_stages = Stage::eEarlyFragmentTests | Stage::eLateFragmentTests;
+	const vk::AccessFlags2 depth_access = Access::eDepthStencilAttachmentRead | Access::eDepthStencilAttachmentWrite;
+	const auto change_layout = [&](vkte::Image& changed, vk::ImageAspectFlagBits aspect, vk::ImageLayout from, vk::ImageLayout to, vk::PipelineStageFlags2 from_stage, vk::AccessFlags2 from_access, vk::PipelineStageFlags2 to_stage, vk::AccessFlags2 to_access)
+	{
+		vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{.image = changed.get_image(), .range = {.aspect = aspect}, .old_layout = from, .new_layout = to, .src_stage = from_stage, .src_access = from_access, .dst_stage = to_stage, .dst_access = to_access});
+	};
+	// the previous frame may still read them
+	change_layout(image, vk::ImageAspectFlagBits::eColor, vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal, Stage::eFragmentShader | Stage::eCopy, {}, Stage::eColorAttachmentOutput, Access::eColorAttachmentRead | Access::eColorAttachmentWrite);
+	change_layout(depth_image, vk::ImageAspectFlagBits::eDepth, vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthStencilAttachmentOptimal, Stage::eFragmentShader | Stage::eCopy | depth_stages, Access::eDepthStencilAttachmentWrite, depth_stages, depth_access);
+
 	vk::RenderingAttachmentInfo color_attachment;
 	color_attachment.imageView = image.get_view();
 	color_attachment.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
@@ -332,78 +353,78 @@ void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 	color_attachment.loadOp = vk::AttachmentLoadOp::eDontCare;
 	color_attachment.storeOp = vk::AttachmentStoreOp::eStore;
 	vk::RenderingAttachmentInfo depth_attachment;
-	depth_attachment.imageView = swapchain.get_depth_view();
+	depth_attachment.imageView = depth_image.get_view();
 	depth_attachment.imageLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
 	depth_attachment.loadOp = vk::AttachmentLoadOp::eClear;
-	depth_attachment.storeOp = vk::AttachmentStoreOp::eDontCare;
+	depth_attachment.storeOp = vk::AttachmentStoreOp::eStore;
 	depth_attachment.clearValue.depthStencil = vk::ClearDepthStencilValue(1.0f, 0);
-	vk::RenderingInfo rendering_info;
-	rendering_info.renderArea = vk::Rect2D(vk::Offset2D(0, 0), swapchain.get_extent());
-	rendering_info.layerCount = 1;
-	rendering_info.setColorAttachments(color_attachment);
-	rendering_info.pDepthAttachment = &depth_attachment;
-	rendering_info.pStencilAttachment = vkte::has_stencil(swapchain.get_depth_format()) ? &depth_attachment : nullptr;
-	const vk::Extent2D resolution = swapchain.get_extent();
-	const auto set_viewport = [&]
+	const vk::Extent2D resolution = engine.get_swapchain().get_extent();
+	const auto begin = [&](bool has_color)
 	{
+		vk::RenderingInfo rendering_info;
+		rendering_info.renderArea = vk::Rect2D(vk::Offset2D(0, 0), resolution);
+		rendering_info.layerCount = 1;
+		if (has_color) rendering_info.setColorAttachments(color_attachment);
+		rendering_info.pDepthAttachment = &depth_attachment;
+		cb.beginRendering(rendering_info);
 		// flipped, so that the second clip space coordinate points up
 		cb.setViewportWithCount(vk::Viewport(0.0f, float(resolution.height), float(resolution.width), -float(resolution.height), 0.0f, 1.0f));
 		cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
 	};
-	vk::RenderingInfo depth_info = rendering_info;
-	depth_info.setColorAttachments({});
-	depth_attachment.storeOp = vk::AttachmentStoreOp::eStore;
-	cb.beginRendering(depth_info);
-	set_viewport();
+	measure(cb, Part::Depth, true);
+	begin(false);
 	model_renderer.draw_depth(engine, cb);
 	cb.endRendering();
-	const vk::PipelineStageFlags2 depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
-	const vk::AccessFlags2 depth_access = vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite;
-	const vk::MemoryBarrier2 depth_barrier(depth_stages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite, depth_stages, depth_access);
-	cb.pipelineBarrier2(vk::DependencyInfo({}, depth_barrier, {}, {}));
+	measure(cb, Part::Depth, false);
+
+	const vkte::BufferHandle scene = model_renderer.get_scene(engine);
+	measure(cb, Part::Occlusion, true);
+	change_layout(depth_image, vk::ImageAspectFlagBits::eDepth, vk::ImageLayout::eDepthStencilAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal, depth_stages, Access::eDepthStencilAttachmentWrite, Stage::eFragmentShader, Access::eShaderSampledRead);
+	screen_renderer.draw_occlusion(engine, memory_manager, cb, view.camera, scene);
+	change_layout(depth_image, vk::ImageAspectFlagBits::eDepth, vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eDepthStencilAttachmentOptimal, Stage::eFragmentShader, {}, depth_stages, depth_access);
+	measure(cb, Part::Occlusion, false);
+
+	measure(cb, Part::Solid, true);
 	depth_attachment.loadOp = vk::AttachmentLoadOp::eLoad;
-	depth_attachment.storeOp = vk::AttachmentStoreOp::eDontCare;
-	cb.beginRendering(rendering_info);
-	set_viewport();
+	begin(true);
 	model_renderer.draw_solid(engine, cb);
-	screen_renderer.draw_sky(engine, cb, view.camera, model_renderer.get_scene(engine));
+	screen_renderer.draw_sky(engine, cb, view.camera, scene);
+	color_attachment.loadOp = vk::AttachmentLoadOp::eLoad;
+	measure(cb, Part::Solid, false);
+	measure(cb, Part::Transparent, true);
+	if (model_renderer.has_water())
+	{
+		cb.endRendering();
+		screen_renderer.copy_scene(memory_manager, cb);
+		begin(true);
+		model_renderer.draw_water(engine, cb);
+	}
 	model_renderer.draw_transparent(engine, cb);
-	particle_renderer.draw(engine, cb, model_renderer.get_scene(engine));
+	particle_renderer.draw(engine, cb, scene);
 	cb.endRendering();
-	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
-		.image = image.get_image(),
-		.old_layout = vk::ImageLayout::eColorAttachmentOptimal,
-		.new_layout = vk::ImageLayout::eShaderReadOnlyOptimal,
-		.src_stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-		.src_access = vk::AccessFlagBits2::eColorAttachmentWrite,
-		.dst_stage = vk::PipelineStageFlagBits2::eFragmentShader,
-		.dst_access = vk::AccessFlagBits2::eShaderSampledRead
-	});
+	measure(cb, Part::Transparent, false);
+	change_layout(image, vk::ImageAspectFlagBits::eColor, vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal, Stage::eColorAttachmentOutput, Access::eColorAttachmentWrite, Stage::eFragmentShader, Access::eShaderSampledRead);
+}
+
+void Renderer::measure(vk::CommandBuffer cb, Part part, bool begins)
+{
+	if (!timer) return;
+	const uint32_t index = uint32_t(engine.get_current_frame() * part_count + std::size_t(part));
+	if (begins) engine.get(*timer).start(cb, index, vk::PipelineStageFlagBits2::eAllCommands);
+	else engine.get(*timer).stop(cb, index, vk::PipelineStageFlagBits2::eAllCommands);
 }
 
 void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view, const std::function<void()>& draw_ui, bool show_debug_window, const std::optional<vkte::ResourceHandle>& screenshot_buffer, const std::optional<vkte::ResourceHandle>& picture_buffer)
 {
 	const vkte::Swapchain& swapchain = engine.get_swapchain();
 	const vk::Image color_image = swapchain.get_image(image_idx);
-	// always, as the images have to be ready to be read
-	const auto measure = [&](std::size_t part, bool begins)
-	{
-		if (!timer) return;
-		const uint32_t index = uint32_t(engine.get_current_frame() * gpu_parts.size() + part);
-		if (begins)
-		{
-			engine.get(*timer).reset(cb, index);
-			engine.get(*timer).start(cb, index, vk::PipelineStageFlagBits2::eAllCommands);
-		}
-		else engine.get(*timer).stop(cb, index, vk::PipelineStageFlagBits2::eAllCommands);
-	};
-	measure(0, true);
+	// not possible between the parts, which may be in the middle of drawing
+	for (std::size_t i = 0; i < part_count && timer; i++) engine.get(*timer).reset(cb, uint32_t(engine.get_current_frame() * part_count + i));
+	measure(cb, Part::Shadows, true);
 	draw_shadows(cb);
-	measure(0, false);
-	measure(1, true);
+	measure(cb, Part::Shadows, false);
 	draw_scene(cb, view);
-	measure(1, false);
-	measure(2, true);
+	measure(cb, Part::Window, true);
 
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
 		.image = color_image,
@@ -452,7 +473,7 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	draw_ui();
 	engine.get_ui().end_frame(cb);
 	cb.endRendering();
-	measure(2, false);
+	measure(cb, Part::Window, false);
 
 	if (screenshot_buffer) return copy_image(cb, color_image, *screenshot_buffer, true);
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{

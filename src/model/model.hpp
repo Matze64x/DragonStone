@@ -114,6 +114,10 @@ struct Material
 	// if there is one, it replaces the textures
 	std::shared_ptr<const Ground> ground;
 	bool is_water = false;
+	// Of a river or a waterfall, whose pictures show the foam: how much of it there is. Nothing for everything else.
+	std::optional<float> foam;
+	// what flowing water gives to what is in it
+	glm::vec3 water_color{0.5f};
 	// a glow in the air instead of the textures, whose color is the emission
 	bool is_force_field = false;
 	std::optional<Texture> color;

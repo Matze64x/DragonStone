@@ -277,6 +277,13 @@ private:
 		return material.color && material.normal && material.color->name.ends_with("/_gray.nif") && material.normal->name.contains("fx_puddle");
 	}
 
+	// rivers and waterfalls, but not the spray in front of them
+	static bool is_flowing_water(const model::Material& material)
+	{
+		constexpr std::array<std::string_view, 3> endings{"/fx_waterfall_d.nif", "/fx_waterfall_e.nif", "/fx_waterfall_f.nif"};
+		return material.color && material.normal && std::ranges::any_of(endings, [&](std::string_view ending) { return material.color->name.ends_with(ending); });
+	}
+
 	void add_object(const formats::NifFile& scene, uint32_t index, const glm::mat4& parent, const std::string& asset, int depth, bool is_water = false)
 	{
 		if (depth > max_depth) throw formats::FormatError("The scene has a node within itself");
@@ -504,6 +511,15 @@ private:
 					if (is_against_dragons) mesh.material.emission = {1.0f, 0.09f, 0.04f};
 					mesh.material.is_two_sided = true;
 				}
+			}
+			// all of them are only used once
+			const std::optional<formats::XmlElement> water = scenery.find_child("WaterFallTypeInfo");
+			const std::optional<formats::XmlElement> water_color = water ? water->find_child("WaterColor") : std::nullopt;
+			for (model::Mesh& mesh : level.models[*model].meshes)
+			{
+				if (!is_flowing_water(mesh.material)) continue;
+				mesh.material.foam = water ? parse_float(get_attribute(*water, "FoamIntensity")) : 1.0f;
+				if (water_color) mesh.material.water_color = {parse_float(get_attribute(*water_color, "r")), parse_float(get_attribute(*water_color, "g")), parse_float(get_attribute(*water_color, "b"))};
 			}
 			// its own distance counts more; 0 is none
 			const float own_distance = parse_float(scenery.find_attribute("CullingDistance").value_or("0"));

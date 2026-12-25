@@ -122,7 +122,7 @@ void LevelScene::show(const std::string& lighting_name)
 void LevelScene::filter(const std::function<bool(const std::string&)>& is_scenery_visible, const std::function<std::optional<glm::mat4>(const world::Item&)>& place_item)
 {
 	instances.clear();
-	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .materials = material_states[model], .max_distance = max_distance}); };
+	const auto add_instance = [&](std::size_t model, const glm::mat4& transform, float max_distance) { instances.push_back({.model = models[model], .transform = transform, .nodes = node_places[model], .materials = material_states[model], .max_distance = max_distance, .is_still = !level.movements.contains(model)}); };
 	for (const world::Placement& placement : level.placements)
 	{
 		if (!placement.is_visible) continue;
@@ -250,6 +250,7 @@ void LevelScene::turn_weapon(std::size_t item, float turn, float pitch)
 		if (pitching && i == *pitching) rotate(places[i], pitch, glm::vec3(std::cos(turn), std::sin(turn), 0.0f));
 	}
 	instances[*item_instances[item]].nodes = places;
+	instances[*item_instances[item]].is_still = false;
 }
 
 void LevelScene::animate_item(std::size_t item, const std::string& name, float seconds)
@@ -262,11 +263,16 @@ void LevelScene::animate_item(std::size_t item, const std::string& name, float s
 	std::vector<glm::mat4>& places = turned_nodes[item];
 	places = model.place_nodes(poses);
 	instances[*item_instances[item]].nodes = places;
+	instances[*item_instances[item]].is_still = false;
 }
 
 void LevelScene::move_item(std::size_t item, const glm::mat4& transform)
 {
-	if (item < item_instances.size() && item_instances[item]) instances[*item_instances[item]].transform = transform;
+	if (item >= item_instances.size() || !item_instances[item]) return;
+	render::ModelInstance& instance = instances[*item_instances[item]];
+	if (instance.transform == transform) return;
+	instance.transform = transform;
+	instance.is_still = false;
 }
 
 void LevelScene::switch_lamps(const std::function<std::optional<bool>(const std::string&)>& is_on)

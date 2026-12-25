@@ -89,6 +89,9 @@ a spell leaves the hands (`Cast`) and how fast the character moves forwards (`v=
 A door with a `TriggerUUID` leads to the point with this name, which may be in another level. The points are in `Triggers/*.xml`, as triggers of type 5. Whoever arrives
 there looks against the second axis of the point's matrix, like all characters look against the second axis of their models.
 
+Rivers and waterfalls are scenery with `SceneryType="1"`. Their `WaterFallTypeInfo` has the look of the water: `UseRefraction`, `FoamIntensity`, `SpecularIntensity`, `SpecularFalloff`, `FresnelStrength` and the `WaterColor`.
+Their pictures (`FX_Waterfall_D`, `E`, `F`) only have the foam.
+
 `NXBFiles` of a scenery prototype are for collisions. Prototypes without them aren't solid. There is one for each of some scales (`NXBScale` in percent), and
 `P_FX_Emptyness` means that one can walk through scenery of this scale, such as ivy.
 

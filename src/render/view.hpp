@@ -24,6 +24,8 @@ struct ModelInstance
 	// it isn't drawn from further away
 	float max_distance = std::numeric_limits<float>::max();
 	bool casts_shadow = true;
+	// it stays where and as it is, so that its shadow doesn't have to be drawn again and again; if it changes nevertheless, all of them are drawn anew
+	bool is_still = false;
 	// how much its edges glow, from 0 to 1, to point it out
 	float highlight = 0.0f;
 };

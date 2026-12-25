@@ -389,6 +389,8 @@ public:
 	// the ticks of the game when a player was hit last
 	uint64_t get_last_hit_tick(std::size_t player) const { return sessions.at(player).last_hit_tick; }
 	uint64_t get_tick_count() const { return tick_count; }
+	// The same for games that are the same. Machines that play together compare it, as each of them runs the whole game with the inputs of everybody.
+	uint64_t get_checksum() const;
 	// changes whenever that does
 	uint64_t get_outfit_version(std::size_t player) const { return sessions.at(player).outfit_version; }
 	// what the player trades with somebody

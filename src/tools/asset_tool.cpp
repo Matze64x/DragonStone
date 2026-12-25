@@ -673,19 +673,27 @@ class Visitor
 {
 public:
 	// a second player goes along, if wanted, and does anything at all
-	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode, bool has_partner) : files(files), catalog(catalog), episode(episode), has_partner(has_partner), triggers(world::load_triggers(files, episode)), model_textures(files), library(files, catalog, model_textures), game(files, {.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }}) {}
+	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode, bool has_partner) : files(files), catalog(catalog), episode(episode), has_partner(has_partner), triggers(world::load_triggers(files, episode)), model_textures(files), library(files, catalog, model_textures), game(files, {.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }})
+	{
+		// the same game on another machine
+		if (has_partner) mirror = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }});
+	}
 
 	std::size_t visit(const std::vector<std::string>& levels)
 	{
 		for (const std::string& name : levels)
 		{
 			const game::LevelRequest place = find_beginning(name);
-			if (!has_started) game.start(place);
+			if (!has_started) do_both([&](game::Game& one) { one.start(place); });
 			has_started = true;
 			// it also goes through fire
-			game.get_cheats().is_invulnerable = true;
+			do_both([](game::Game& one) { one.get_cheats().is_invulnerable = true; });
 			follow(place);
-			if (formats::to_lower(level.name) == formats::to_lower(name)) enemy_count += game.begin_all_encounters();
+			if (formats::to_lower(level.name) == formats::to_lower(name)) 
+			{
+				enemy_count += game.begin_all_encounters();
+				if (mirror) mirror->begin_all_encounters();
+			}
 			std::size_t area_count = 0;
 			for (const auto& [area_name, area] : triggers.areas)
 			{
@@ -725,13 +733,14 @@ public:
 				use_count++;
 				finish_talk();
 			}
-			game.get_cheats().is_invulnerable = false;
+			do_both([](game::Game& one) { one.get_cheats().is_invulnerable = false; });
 			fight(place);
 			dead_end_count += game.is_dead(0);
 			const rpg::Hero& hero = game.get_hero(0);
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		std::println("  {} trades, {} things bought, {} workshops", trade_count, bought_count, workshop_count);
+		if (has_partner) std::println("  the same game twice: {} ticks compared", compared_count);
 		if (has_partner) std::println("  the second player: level {}, {} gold, {} kinds of things, {} times loot, {} times helped", game.get_hero(1).level, game.get_hero(1).gold, game.get_hero(1).inventory.get_bag().size(), partner_loot_count, partner_help_count);
 		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded, {} enemies who weren't there at the beginning, {} levels left dead", fight_count, answer_count, hit_count, death_count, load_count, enemy_count, dead_end_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
@@ -750,6 +759,9 @@ private:
 	model::CharacterLibrary library;
 	std::unordered_map<std::string, std::shared_ptr<const sim::AnimationTimes>> animation_times;
 	game::Game game;
+	std::unique_ptr<game::Game> mirror;
+	uint64_t compared_count = 0;
+	bool has_differed = false;
 	rpg::Random random{1};
 	bool has_started = false;
 	std::size_t line_count = 0;
@@ -782,6 +794,23 @@ private:
 		return times->second;
 	}
 
+	template<class Function>
+	void do_both(const Function& function)
+	{
+		function(game);
+		if (mirror) function(*mirror);
+	}
+
+	void compare()
+	{
+		if (!mirror || has_differed) return;
+		compared_count++;
+		if (game.get_checksum() == mirror->get_checksum()) return;
+		has_differed = true;
+		endless_count++;
+		problems.insert(std::format("Two games with the same inputs aren't the same after {} ticks, in {}", compared_count, level.name));
+	}
+
 	game::LevelRequest find_beginning(const std::string& name) const
 	{
 		game::LevelRequest place{.level_directory = name};
@@ -795,15 +824,18 @@ private:
 	// loads the level that the game wants, or else the given one
 	void follow(const game::LevelRequest& place)
 	{
-		if (!game.get_level_request()) game.request_level(place);
+		if (!game.get_level_request()) do_both([&](game::Game& one) { one.request_level(place); });
 		const std::string directory = game.get_level_request()->level_directory;
 		if (formats::to_lower(directory) != formats::to_lower(level.name))
 		{
 			model::TextureCache textures(files);
 			level = world::load_level(files, catalog, episode, directory, textures);
 		}
-		game.enter(level);
-		if (has_partner && game.get_player_count() == 1) game.add_player(game.get_hero(0));
+		do_both([&](game::Game& one)
+		{
+			one.enter(level);
+			if (has_partner && one.get_player_count() == 1) one.add_player(one.get_hero(0));
+		});
 		finish_talk();
 	}
 
@@ -850,7 +882,12 @@ private:
 
 	void tick(const game::PlayerInput& input)
 	{
-		if (game.get_player_count() > 1) game.tick(std::array{input, find_partner_input()});
+		if (game.get_player_count() > 1)
+		{
+			const std::array inputs{input, find_partner_input()};
+			do_both([&](game::Game& one) { one.tick(inputs); });
+			compare();
+		}
 		else game.tick(std::span(&input, 1));
 		for (std::string& problem : game.take_problems()) problems.insert(std::move(problem));
 	}
@@ -859,8 +896,11 @@ private:
 	{
 		if (formats::to_lower(level.name) != formats::to_lower(name) || game.get_level_request()) follow(find_beginning(name));
 		if (game.get_level_request()) return;
-		game.get_simulation()->move_player(0, position, 0.0f);
-		if (has_partner) game.get_simulation()->move_player(1, position + glm::vec3(0.7f, 0.0f, 0.2f), 0.0f);
+		do_both([&](game::Game& one)
+		{
+			one.get_simulation()->move_player(0, position, 0.0f);
+			if (has_partner) one.get_simulation()->move_player(1, position + glm::vec3(0.7f, 0.0f, 0.2f), 0.0f);
+		});
 		for (int i = 0; i < 5; i++) tick({});
 		finish_talk();
 	}
@@ -902,7 +942,7 @@ private:
 			const sim::Characters& all = *game.get_simulation()->get_characters();
 			death_count += i < all.get_count() && all.get_state(i).is_dead ? 1 : 0;
 			if (!last_save || !game.is_dead(0)) continue;
-			game.load(game::read_save(*last_save));
+			do_both([&](game::Game& one) { one.load(game::read_save(*last_save)); });
 			follow(place);
 			load_count++;
 			// everything has to be as it was

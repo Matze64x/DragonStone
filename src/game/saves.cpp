@@ -1,5 +1,8 @@
 // how a game is saved and continued
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
 #include <utility>
 
 #include "formats/error.hpp"
@@ -20,6 +23,43 @@ bool Game::is_everybody_calm() const
 		if (is_busy(i) || is_dead(i) || simulation->is_fighting(i) || !simulation->get_player(i).is_on_ground) return false;
 	}
 	return true;
+}
+
+uint64_t Game::get_checksum() const
+{
+	// FNV-1a
+	uint64_t checksum = 14695981039346656037ull;
+	const auto add = [&](const auto& value)
+	{
+		for (const std::byte byte : std::as_bytes(std::span(&value, 1))) checksum = (checksum ^ uint64_t(byte)) * 1099511628211ull;
+	};
+	const auto add_place = [&](glm::vec3 position, float yaw)
+	{
+		for (const float number : {position.x, position.y, position.z, yaw}) add(number);
+	};
+	add(tick_count);
+	add(random.get_state());
+	add(uint64_t(global_events.size()));
+	add(uint64_t(quest_log.size()));
+	add(uint64_t(timers.size()));
+	for (const rpg::Hero& hero : heroes)
+	{
+		add(hero.health);
+		add(hero.mana);
+		add(hero.gold);
+		add(hero.experience);
+		add(uint64_t(hero.inventory.get_bag().size()));
+	}
+	if (!simulation) return checksum;
+	for (std::size_t i = 0; i < simulation->get_player_count(); i++) add_place(simulation->get_player(i).position, simulation->get_player(i).yaw);
+	const sim::Characters& characters = *simulation->get_characters();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		const sim::CharacterState& state = characters.get_state(i);
+		add_place(state.position, state.yaw);
+		add(state.health);
+	}
+	return checksum;
 }
 
 bool Game::take_autosave_request()

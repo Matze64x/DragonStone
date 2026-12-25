@@ -514,6 +514,8 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.lighting = "Night";
 	data.countdown = game::Timer{.name = "Rift", .end_tick = 5};
 	data.watchers = {{"tagos", "player"}};
+	data.escorts = {"zeppelin"};
+	data.shown_paths = {{.level_directory = "World/Valley/Main", .end = glm::vec3(9.0f), .spacing = 5.0f, .scenery = "arrow"}};
 	data.lamps = {{"world/valley/main/lantern", false}};
 	data.dragon_stone_return = game::LevelRequest{.level_directory = "World/Cave/Main"};
 	data.encounters["cave_1"] = {.choice = 2, .round = 1, .tick = 9};
@@ -556,6 +558,10 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	REQUIRE(read.countdown);
 	CHECK(read.countdown->name == "Rift");
 	CHECK(read.watchers == data.watchers);
+	CHECK(read.escorts == data.escorts);
+	REQUIRE(read.shown_paths.size() == 1);
+	CHECK(read.shown_paths[0].end == glm::vec3(9.0f));
+	CHECK(read.shown_paths[0].scenery == "arrow");
 	REQUIRE(read.dragon_stone_return);
 	CHECK(read.dragon_stone_return->level_directory == "World/Cave/Main");
 	CHECK(read.encounters.at("cave_1").choice == 2);

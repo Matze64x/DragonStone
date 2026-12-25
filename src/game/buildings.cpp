@@ -31,12 +31,20 @@ void Game::update_buildings()
 	}
 }
 
-void Game::destroy_building(const world::Character& building)
+void Game::destroy_building(const world::Character& building, glm::vec3 position)
 {
-	update_buildings();
-	add_effect({.name = building.building->end_look, .position = building.position});
 	const std::string& name = building.name;
-	raise("BuildingDestroyed", {"BUILDING_" + name.substr(name.find_last_of('/') + 1)});
+	// a wreck doesn't go on
+	std::erase_if(item_moves, [&](const ItemMove& move) { return formats::to_lower(move.item) == formats::to_lower(name); });
+	const std::string story_name = "BUILDING_" + name.substr(name.find_last_of('/') + 1);
+	std::erase_if(later_events, [&](const LaterEvent& event)
+	{
+		const std::string* const building_name = event.name == "BuildingArrived" ? std::get_if<std::string>(&event.parameters.front()) : nullptr;
+		return building_name && formats::to_lower(*building_name) == formats::to_lower(story_name);
+	});
+	update_buildings();
+	add_effect({.name = building.building->end_look, .position = position});
+	raise("BuildingDestroyed", {story_name});
 }
 
 void Game::set_building_on_stage(const std::string& name, bool is_on_stage)
@@ -45,6 +53,41 @@ void Game::set_building_on_stage(const std::string& name, bool is_on_stage)
 	character_records[building].is_on_stage = is_on_stage;
 	update_character(building);
 	if (simulation) update_buildings();
+}
+
+std::vector<std::size_t> Game::list_escorts() const
+{
+	std::vector<std::size_t> found;
+	for (const std::string& name : escorts)
+	{
+		if (const std::optional<std::size_t> character = find_character(std::string(world::building_start) + name)) found.push_back(*character);
+	}
+	return found;
+}
+
+void Game::update_escorts()
+{
+	if (!simulation) return;
+	sim::Characters& characters = *simulation->get_characters();
+	const std::vector<std::size_t> wanted = list_escorts();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		if (characters.get_source(i).building) characters.set_summoned(i, std::ranges::contains(wanted, i));
+	}
+}
+
+std::vector<Game::Waypoint> Game::list_waypoints() const
+{
+	std::vector<Waypoint> found;
+	for (const ShownPath& path : shown_paths)
+	{
+		const float length = glm::distance(path.start, path.end);
+		if (!is_here(path.level_directory) || length < 0.1f) continue;
+		const glm::vec3 direction = (path.end - path.start) / length;
+		// the next path begins with the last one
+		for (float distance = 0.0f; distance < length; distance += path.spacing) found.push_back({.position = path.start + direction * distance, .direction = direction, .scenery = path.scenery});
+	}
+	return found;
 }
 
 void Game::tick_buildings()

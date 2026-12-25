@@ -131,12 +131,32 @@ void Game::use_dragon_skill(const std::string& name, glm::vec3 aim)
 	const auto is_enemy_building = [&] { return characters.get_source(std::size_t(enemy - sim::first_character_id)).building.has_value(); };
 	const auto get = [&](std::size_t parameter) { return learned->get(parameter); };
 	std::string look;
-	if (name == "dragon super fireball")
+	if (name == "dragon super fireball" || name == "island cleaner")
 	{
 		// speed, damage (3), size of the explosion (5) and seconds of burning (11)
 		const float damage = get_dragon_damage(get(3));
-		const sim::Impact impact{.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = damage, .condition = sim::Condition{.kind = sim::Condition::Kind::Burning, .seconds = get(11), .value = damage * 0.03f, .look = "Burning"}, .flight_look = "FlyingAttackTravel8", .end_look = "FF_Destruct_A"};
+		const sim::Impact impact{.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = damage, .condition = sim::Condition{.kind = sim::Condition::Kind::Burning, .seconds = get(11), .value = damage * 0.03f, .look = "Burning"}, .flight_look = "FlyingAttackTravel8", .end_look = name == "island cleaner" ? "IslandCleaner_Impact" : "FF_Destruct_A"};
 		characters.shoot_from(player, find_mouth(aim), aim, std::max(get(1), 1.0f), impact, get(5), enemy);
+	}
+	else if (name == "zeppelin barrage")
+	{
+		// The skill has no values: whatever is protected shoots at what the player points to, with its own weapon.
+		constexpr int shots = 8;
+		constexpr float explosion_radius = 12.0f;
+		constexpr float spread = 0.08f;
+		const std::vector<std::size_t> helpers = list_escorts();
+		const auto helper = std::ranges::find_if(helpers, [&](std::size_t i) { return !characters.get_state(i).is_dead && characters.get_state(i).is_on_stage; });
+		if (enemy == sim::no_character || helper == helpers.end()) return show_notice("There is nothing to bombard.");
+		const world::Character& source = characters.get_source(*helper);
+		const glm::vec3 start = characters.get_state(*helper).position + glm::vec3(0.0f, 0.0f, source.height * 0.5f);
+		const sim::Impact impact{.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = source.flight_weapon.damage, .flight_look = source.effects.shot, .end_look = source.effects.shot_impact};
+		const glm::vec3 way = *characters.find_middle(enemy) - start;
+		for (int i = 0; i < shots; i++)
+		{
+			const auto get_error = [&] { return (random.next_float() * 2.0f - 1.0f) * spread * glm::length(way); };
+			const glm::vec3 direction = way + glm::vec3(get_error(), get_error(), get_error());
+			characters.shoot_from(sim::Characters::to_id(*helper), start, direction, source.flight_weapon.speed * (1.0f + 0.05f * float(i)), impact, explosion_radius, enemy);
+		}
 	}
 	else if (name == "dragon burst")
 	{

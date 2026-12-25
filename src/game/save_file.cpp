@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 17;
+constexpr uint32_t format_version = 18;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -35,6 +35,7 @@ constexpr uint32_t stone_version = 14;
 constexpr uint32_t opinion_version = 15;
 constexpr uint32_t countdown_version = 16;
 constexpr uint32_t destruction_version = 17;
+constexpr uint32_t escort_version = 18;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -313,6 +314,13 @@ void transfer(Archive& archive, ItemMove& value)
 }
 
 template<class Archive>
+void transfer(Archive& archive, ShownPath& value)
+{
+	transfer_all(archive, value.level_directory, value.start, value.end, value.spacing, value.scenery);
+	require(std::isfinite(value.spacing) && value.spacing >= 1.0f);
+}
+
+template<class Archive>
 void transfer(Archive& archive, Timer& value)
 {
 	transfer_all(archive, value.name, value.end_tick);
@@ -386,6 +394,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= encounter_version) transfer(archive, value.encounters);
 	if (archive.version >= stone_version) transfer_all(archive, value.lamps, value.can_use_dragon_stone, value.dragon_stone_return);
 	if (archive.version >= countdown_version) transfer_all(archive, value.countdown, value.crews, value.watchers);
+	if (archive.version >= escort_version) transfer_all(archive, value.escorts, value.shown_paths);
 }
 
 // FNV-1a; against damage, not against cheating

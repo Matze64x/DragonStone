@@ -166,6 +166,17 @@ struct ItemMove
 	bool vanishes = false;
 };
 
+// a row of things that lead the players somewhere
+struct ShownPath
+{
+	std::string level_directory;
+	glm::vec3 start{0.0f};
+	glm::vec3 end{0.0f};
+	// between two of them, in meters
+	float spacing = 0.0f;
+	std::string scenery;
+};
+
 // a point where a group of enemies appears
 struct EncounterRecord
 {
@@ -238,6 +249,9 @@ struct SaveData
 	std::map<std::string, std::string> crews;
 	// the story wants to know when the first one sees the second one
 	std::vector<std::pair<std::string, std::string>> watchers;
+	// the buildings that the players have to protect, as they are called in the story
+	std::set<std::string> escorts;
+	std::vector<ShownPath> shown_paths;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

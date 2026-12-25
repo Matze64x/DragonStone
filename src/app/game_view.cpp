@@ -598,6 +598,16 @@ void GameView::update_effects(float seconds)
 		constexpr float floating_height = 0.5f;
 		if (glm::distance(loot.position, shown_position) < max_distance) effects.show("loot " + loot.id, "Win32/Items/IT_Loot/IT_Loot_Bag_A.item", to_transform(loot.position + glm::vec3(0.0f, 0.0f, floating_height), 0.0f));
 	}
+	for (const game::Game::Waypoint& waypoint : game->list_waypoints())
+	{
+		constexpr float max_distance = 600.0f;
+		if (glm::distance(waypoint.position, shown_position) > max_distance) continue;
+		const float yaw = std::atan2(waypoint.direction.x, waypoint.direction.y);
+		const float pitch = std::asin(std::clamp(waypoint.direction.z, -1.0f, 1.0f));
+		// The arrows stand upright. They lean forwards, but not so far that they can't be seen from behind anymore.
+		constexpr float lean = 0.9f;
+		effects.show(std::format("waypoint {:.0f} {:.0f} {:.0f}", waypoint.position.x, waypoint.position.y, waypoint.position.z), std::format("Win32/Scenery/Scenery/P_Gameplay/{}.item", waypoint.scenery), glm::rotate(to_transform(waypoint.position, yaw), pitch - lean, glm::vec3(1.0f, 0.0f, 0.0f)));
+	}
 	for (const sim::Zone& zone : all.get_zones()) effects.show(std::format("zone {}", zone.number), "Firewall", to_transform(zone.position, 0.0f));
 	for (std::size_t i = 0; i < all.get_count(); i++)
 	{
@@ -798,6 +808,23 @@ void GameView::draw_fight()
 		const float font_size = unit * 0.6f;
 		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
 		list->AddText(ImGui::GetFont(), font_size, ImVec2(place->x - extent.x / 2.0f, place->y - extent.y - 3.0f), text_color, name.c_str());
+	}
+	// what has to be protected
+	// below the subtitles
+	float escort_y = screen.y * 0.11f;
+	for (const std::size_t escort : game->list_escorts())
+	{
+		const sim::CharacterState& state = all.get_state(escort);
+		if (state.is_dead || !state.is_on_stage) continue;
+		constexpr ImU32 escort_color = IM_COL32(215, 150, 45, 255);
+		const ImVec2 size(unit * 14.0f, unit * 0.45f);
+		const std::string& title = all.get_source(escort).title;
+		const std::string name = title.empty() ? "Zeppelin" : title;
+		const float font_size = unit * 0.7f;
+		const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, screen.x, 0.0f, name.c_str());
+		list->AddText(ImGui::GetFont(), font_size, ImVec2((screen.x - extent.x) / 2.0f, escort_y - extent.y - 3.0f), text_color, name.c_str());
+		draw_bar(ImVec2((screen.x - size.x) / 2.0f, escort_y), size, state.health / state.max_health, escort_color);
+		escort_y += unit * 1.8f;
 	}
 	draw_hero_bars();
 	draw_skill_bar();

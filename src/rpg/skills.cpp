@@ -12,11 +12,13 @@ namespace rpg
 namespace
 {
 constexpr const char* cheap_skills = "fatigue consumption";
-constexpr std::array<std::string_view, 59> supported_skills{"dragon fireball", "dragon super fireball", "dragon polymorph", "dragon burst", "dragon summon friend", "dragon shield", "dragon spirit", "summon demon", "summon ghost", "summon undead", "summon mastery", "polymorph", "charm", "blind", "hide in shadows", "jump attack", "ranger stealth", "lockpick", "magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
+constexpr std::array<std::string_view, 61> supported_skills{"island cleaner", "zeppelin barrage", "dragon fireball", "dragon super fireball", "dragon polymorph", "dragon burst", "dragon summon friend", "dragon shield", "dragon spirit", "summon demon", "summon ghost", "summon undead", "summon mastery", "polymorph", "charm", "blind", "hide in shadows", "jump attack", "ranger stealth", "lockpick", "magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
 
 constexpr std::string_view dragon_start = "dragon ";
+// two that the story lends to a dragon for its last flight
+constexpr std::array<std::string_view, 2> lent_skills{"island cleaner", "zeppelin barrage"};
 // in the order of the keys; the fire breath is what a dragon attacks with
-constexpr std::array<const char*, 6> dragon_slots{"dragon super fireball", "dragon burst", "dragon shield", "dragon spirit", "dragon polymorph", "dragon summon friend"};
+constexpr std::array<const char*, 8> dragon_slots{"dragon super fireball", "dragon burst", "dragon shield", "dragon spirit", "dragon polymorph", "dragon summon friend", "island cleaner", "zeppelin barrage"};
 
 // others always work
 bool is_active(const world::Skill::Level& level)
@@ -146,7 +148,8 @@ void tick_cooldowns(Hero& hero, float seconds)
 
 bool is_dragon_skill(const std::string& name)
 {
-	return formats::to_lower(name).starts_with(dragon_start);
+	const std::string key = formats::to_lower(name);
+	return key.starts_with(dragon_start) || std::ranges::contains(lent_skills, std::string_view(key));
 }
 
 int get_dragon_points(const Hero& hero, const world::SkillData& data)
@@ -156,7 +159,7 @@ int get_dragon_points(const Hero& hero, const world::SkillData& data)
 	for (const auto& [name, level] : hero.skills)
 	{
 		const world::Skill* const skill = is_dragon_skill(name) ? data.find(name) : nullptr;
-		if (skill) points -= std::max(level - skill->first_level, 0);
+		if (skill && skill->place) points -= std::max(level - skill->first_level, 0);
 	}
 	return std::max(points, 0);
 }

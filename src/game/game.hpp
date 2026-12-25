@@ -370,6 +370,17 @@ public:
 	float get_shaking() const;
 	// the seconds until something happens that the players should know about
 	std::optional<float> get_countdown() const;
+	struct Waypoint
+	{
+		glm::vec3 position{0.0f};
+		// where it leads to
+		glm::vec3 direction{0.0f, 1.0f, 0.0f};
+		std::string scenery;
+	};
+	// that lead the players somewhere in this level
+	std::vector<Waypoint> list_waypoints() const;
+	// the characters here that the players have to protect
+	std::vector<std::size_t> list_escorts() const;
 	// The last video of the story has been shown.
 	bool is_story_over() const { return has_ended; }
 	// the name of the light that the level has now; empty for the usual one
@@ -569,6 +580,8 @@ private:
 	std::optional<Timer> countdown;
 	std::map<std::string, std::string> crews;
 	std::vector<std::pair<std::string, std::string>> watchers;
+	std::set<std::string> escorts;
+	std::vector<ShownPath> shown_paths;
 	bool has_ended = false;
 	// the story hasn't been told yet
 	bool has_loaded = false;
@@ -696,11 +709,12 @@ private:
 	glm::vec3 find_mouth(glm::vec3 aim) const;
 	// Lets buildings with that create flyers, while a dragon is near.
 	void tick_buildings();
+	void update_escorts();
 	// the item is a building or its ruin
 	bool is_building_visible(const std::string& item_id) const;
 	// after something has changed about them
 	void update_buildings();
-	void destroy_building(const world::Character& building);
+	void destroy_building(const world::Character& building, glm::vec3 position);
 	// the name is that of the story, in lower case
 	void set_building_on_stage(const std::string& name, bool is_on_stage);
 	void tick_dragon(const PlayerInput& input);
@@ -816,6 +830,9 @@ private:
 	void call_building_move(Values parameters);
 	void call_building_link(Values parameters);
 	void call_building_unlink(Values parameters);
+	void call_building_join(Values parameters);
+	void call_building_leave(Values parameters);
+	void call_show_path(Values parameters);
 	void call_game_over(Values parameters);
 	void call_shut_down(Values parameters);
 	void call_watch_for(Values parameters);

@@ -334,6 +334,7 @@ TEST_CASE("a dragon has skills, points and health of its own")
 	CHECK(std::abs(hero.health - float(rpg::get_max_health(hero)) / 2.0f) < 0.01f);
 	CHECK_FALSE(std::ranges::contains(rpg::get_slots(hero), std::string("fireball")));
 	CHECK(std::ranges::contains(rpg::get_slots(hero), std::string("dragon burst")));
+	CHECK(rpg::is_dragon_skill("Island Cleaner"));
 	rpg::set_dragon(hero, std::nullopt, world::ItemData{});
 	CHECK(std::abs(hero.health - health) < 0.01f);
 	CHECK(rpg::get_slots(hero)[0] == "fireball");

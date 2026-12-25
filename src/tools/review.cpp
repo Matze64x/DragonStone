@@ -1,6 +1,7 @@
 #include "tools/review.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <exception>
 #include <format>
@@ -48,6 +49,10 @@ public:
 		std::size_t next = 0;
 		int pause = 3 * sim::ticks_per_second;
 		bool kills = false;
+		std::string followed;
+		bool defends = false;
+		std::string last_message;
+		bool was_dead = false;
 		std::string last_dialog;
 		std::set<std::string> known_remarks;
 		std::map<std::string, std::string> quests;
@@ -100,10 +105,28 @@ public:
 				else if (const int wait = std::atoi(command.c_str()); wait > 0) pause = wait * sim::ticks_per_second;
 				else if (command.starts_with("talk ")) talk_to(game, command.substr(5));
 				else if (command == "who") tell_who(game);
+				else if (command.starts_with("follow ")) followed = command.substr(7);
+				else if (command.starts_with("defend "))
+				{
+					followed = command.substr(7);
+					defends = true;
+				}
+				else if (command.starts_with("level ")) game.set_hero_level(std::atoi(command.c_str() + 6));
 				else if (command.starts_with("go ")) go_to(game, command.substr(3));
 				else game.send_story_command(command);
 			}
-			const game::PlayerInput input{.skips = true, .choice = 0};
+			if (!followed.empty()) follow(game, followed, tick, defends);
+			const std::string message = game.get_message() ? game.get_message()->text : std::string();
+			if (std::exchange(last_message, message) != message && !message.empty()) tell(tick, std::format("MESSAGE {}", message.substr(0, 100)));
+			if (std::exchange(was_dead, game.is_dead(0)) != was_dead) tell(tick, was_dead ? "GAME OVER" : "the player lives again");
+			game::PlayerInput input{.skips = true, .choice = 0};
+			if (defends)
+			{
+				input.movement = defend(game, followed);
+				// the balls of fire and the bombs, in turn
+				constexpr std::array<uint32_t, 4> slots{6, 0, 7, 0};
+				if (input.movement.attacks && tick % 40 == 0) input.skill = slots[std::size_t(tick / 40) % slots.size()];
+			}
 			game.tick(std::span(&input, 1));
 		}
 		const sim::PlayerState& player = game.get_simulation()->get_player(0);
@@ -152,6 +175,63 @@ private:
 		std::vector<std::string> problems;
 		if (is_new) items->second = world::load_items(files, episode, level_directory, problems);
 		return items->second;
+	}
+
+	// stays next to somebody and tells how it is
+	static void follow(game::Game& game, const std::string& name, int tick, bool leads)
+	{
+		constexpr int interval = 20 * sim::ticks_per_second;
+		const sim::Characters& characters = *game.get_simulation()->get_characters();
+		const std::optional<std::size_t> character = characters.find_index(name);
+		if (!character) return;
+		const sim::CharacterState& state = characters.get_state(*character);
+		// whoever defends clears the way before
+		constexpr float lead = 130.0f;
+		glm::vec3 ahead(0.0f);
+		float ahead_distance = std::numeric_limits<float>::max();
+		if (leads)
+		{
+			for (const game::Game::Waypoint& waypoint : game.list_waypoints())
+			{
+				const float distance = glm::distance(waypoint.position, state.position);
+				if (distance >= ahead_distance) continue;
+				ahead_distance = distance;
+				ahead = waypoint.direction * lead;
+			}
+		}
+		game.get_simulation()->move_player(0, state.position + ahead + glm::vec3(0.0f, 0.0f, characters.get_source(*character).height + 10.0f), state.yaw);
+		if (tick % interval != 0) return;
+		int enemies = 0;
+		for (std::size_t i = 0; i < characters.get_count(); i++) enemies += characters.get_state(i).is_fighting && !characters.get_state(i).is_dead && characters.are_enemies(sim::Characters::to_id(*character), sim::Characters::to_id(i));
+		std::println("{:7.1f} s  {} has {:.0f} of {:.0f} at {:.0f},{:.0f},{:.0f}; {} enemies fight{}", float(tick) * sim::seconds_per_tick, name, state.health, state.max_health, state.position.x, state.position.y, state.position.z, enemies, state.is_dead ? "; it is dead" : "");
+		for (std::size_t i = 0; i < characters.get_count(); i++)
+		{
+			const sim::CharacterState& enemy = characters.get_state(i);
+			if (enemy.is_fighting && !enemy.is_dead && characters.are_enemies(sim::Characters::to_id(*character), sim::Characters::to_id(i))) std::println("           {} with {:.0f} of {:.0f}, {:.0f} m away", characters.get_source(i).name, enemy.health, enemy.max_health, glm::distance(enemy.position, state.position));
+		}
+	}
+
+	// shoots at whatever fights and is closest to somebody
+	static sim::PlayerInput defend(game::Game& game, const std::string& name)
+	{
+		const sim::Characters& characters = *game.get_simulation()->get_characters();
+		const std::optional<std::size_t> character = characters.find_index(name);
+		if (!character) return {};
+		const glm::vec3 position = characters.get_state(*character).position;
+		std::optional<glm::vec3> target;
+		constexpr float range = 230.0f;
+		float target_distance = std::numeric_limits<float>::max();
+		const glm::vec3 player = game.get_simulation()->get_player(0).position;
+		for (std::size_t i = 0; i < characters.get_count(); i++)
+		{
+			const sim::CharacterState& state = characters.get_state(i);
+			const float distance = glm::distance(state.position, position);
+			if (state.is_dead || !state.is_on_stage || (!state.is_fighting && !characters.get_source(i).building) || distance >= target_distance || glm::distance(state.position, player) > range || !characters.are_enemies(0, sim::Characters::to_id(i))) continue;
+			target_distance = distance;
+			target = state.position + glm::vec3(0.0f, 0.0f, characters.get_source(i).height * 0.5f);
+		}
+		if (!target) return {};
+		return {.attacks = true, .aim = *target - game.get_simulation()->get_player(0).position};
 	}
 
 	static void tell_who(game::Game& game)

@@ -271,6 +271,8 @@ public:
 	// what everybody of a group thinks of it
 	void set_opinion(std::size_t character, const std::string& faction, int attitude);
 	void set_can_attack(std::size_t character, bool can_attack);
+	// whether it is on the side of the players and has their enemies
+	void set_summoned(std::size_t character, bool is_summoned);
 	// it goes back to where it was, if it is in a fight
 	void stop_fight(std::size_t character);
 	void set_can_be_attacked(std::size_t character, bool can_be_attacked);

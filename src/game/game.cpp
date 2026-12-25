@@ -134,6 +134,7 @@ void Game::enter(const world::Level& new_level)
 	for (const auto& [name, record] : character_records) names.push_back(name);
 	for (const std::string& name : names) update_character(name);
 	bring_back_characters();
+	update_escorts();
 	restore_item_places();
 	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
 	for (const world::Item& item : new_level.items)

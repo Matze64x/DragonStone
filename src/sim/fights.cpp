@@ -97,6 +97,11 @@ void Characters::set_can_attack(std::size_t character, bool can_attack)
 	if (!can_attack && characters.at(character).mood == Mood::Fighting) end_fight(characters.at(character));
 }
 
+void Characters::set_summoned(std::size_t character, bool is_summoned)
+{
+	characters.at(character).is_summoned = is_summoned;
+}
+
 void Characters::set_can_be_attacked(std::size_t character, bool can_be_attacked)
 {
 	characters.at(character).can_be_attacked = can_be_attacked;

@@ -84,6 +84,9 @@ void Game::add_story_calls()
 		{"BuildingMoveToTrigger", &Game::call_building_move},
 		{"BuildingLinkCharacter", &Game::call_building_link},
 		{"BuildingUnlinkCharacter", &Game::call_building_unlink},
+		{"BuildingRegisterAsSummon", &Game::call_building_join},
+		{"BuildingUnregisterAsSummon", &Game::call_building_leave},
+		{"EngineShowPath", &Game::call_show_path},
 		{"EngineGameOver", &Game::call_game_over},
 		{"EngineShutDown", &Game::call_shut_down},
 		{"BuildingSetOnStage", &Game::call_show_building},
@@ -545,6 +548,26 @@ void Game::call_building_link(Values parameters)
 void Game::call_building_unlink(Values parameters)
 {
 	crews.erase(get_name(parameters, 0));
+}
+
+void Game::call_building_join(Values parameters)
+{
+	escorts.insert(get_name(parameters, 0));
+	update_escorts();
+}
+
+void Game::call_building_leave(Values parameters)
+{
+	escorts.erase(get_name(parameters, 0));
+	update_escorts();
+}
+
+void Game::call_show_path(Values parameters)
+{
+	const world::Point* const start = find_point(get_name(parameters, 1));
+	const world::Point* const end = find_point(get_name(parameters, 2));
+	constexpr float min_spacing = 1.0f;
+	if (start && end) shown_paths.push_back({.level_directory = start->level_directory, .start = start->position, .end = end->position, .spacing = std::max(get_number(parameters, 3), min_spacing), .scenery = get_text(parameters, 4)});
 }
 
 void Game::call_game_over(Values parameters)

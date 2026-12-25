@@ -190,7 +190,7 @@ void Game::handle_death(const sim::Characters::Report& report)
 		show_notice(std::format("+ {} experience", source.combat.experience));
 		give_experience(source.combat.experience);
 	}
-	if (source.building) return destroy_building(source);
+	if (source.building) return destroy_building(source, simulation->get_characters()->get_state(report.character).position);
 	ItemRecord& body = item_records[get_body_id(name)];
 	body.has_treasure = true;
 	body.position = simulation->get_characters()->get_state(report.character).position;

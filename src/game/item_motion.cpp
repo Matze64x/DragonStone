@@ -68,6 +68,8 @@ void Game::move_item(const std::string& item, glm::vec3 way, int depth)
 		// it is a character as well, and may have a crew
 		if (const std::optional<std::size_t> building = characters.find_index(item)) characters.shift(*building, way);
 		const auto crew = crews.find(item.substr(std::string_view(world::building_start).size()));
+		// its ruin has to be where it ends
+		move_item(std::string(world::ruin_start) + item.substr(std::string_view(world::building_start).size()), way, depth + 1);
 		if (const std::optional<std::size_t> member = crew == crews.end() ? std::nullopt : find_character(crew->second)) characters.shift(*member, way);
 	}
 	collision->move(body, way);

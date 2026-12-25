@@ -435,6 +435,7 @@ void GameView::change_level()
 
 bool GameView::has_choices() const
 {
+	if (find_chooser()) return false;
 	// several rewards are chosen with the mouse
 	if (const std::optional<game::Message>& message = game->get_message(own_player)) return !message->reward || message->reward->left <= 1;
 	return game->get_dialog() && !game->get_dialog()->get_choices().empty();
@@ -446,6 +447,17 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	constexpr float min_pitch = -1.3f;
 	constexpr float max_pitch = 0.9f;
 	const KeyBindings& keys = context.keys;
+	if (chat)
+	{
+		if (keys.was_pressed(KeyAction::Menu)) chat.reset();
+		input.movement = {.walks = walks};
+		return;
+	}
+	if (shared && keys.was_pressed(KeyAction::Chat))
+	{
+		chat.emplace();
+		return;
+	}
 	// closes what is open first
 	if (keys.was_pressed(KeyAction::Menu))
 	{

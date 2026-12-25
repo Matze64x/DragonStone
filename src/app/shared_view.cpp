@@ -244,6 +244,17 @@ MenuScreen::Together GameView::describe_together() const
 	return together;
 }
 
+std::optional<std::string> GameView::find_chooser() const
+{
+	if (!shared) return std::nullopt;
+	std::size_t chooser = own_player;
+	if (const std::optional<game::Message>& message = game->get_message(own_player)) chooser = message->player;
+	else if (game->get_dialog()) chooser = game->get_talker();
+	if (chooser == own_player) return std::nullopt;
+	const std::vector<std::string>& names = shared->get_hero_names();
+	return chooser < names.size() ? names[chooser] : std::string("Somebody");
+}
+
 void GameView::draw_shared()
 {
 	if (!shared && shared_lines.empty()) return;
@@ -258,12 +269,38 @@ void GameView::draw_shared()
 		y += 36.0f * scale;
 	}
 	if (!shared) return;
+	draw_chat();
 	std::string waiting = shared->get_waiting_text();
 	const bool is_guest = !shared->is_host();
 	if (waiting.empty() && is_guest && game->is_everybody_dead()) waiting = "Everybody has fallen. The host loads a saved game.";
 	if (waiting.empty() && is_guest && game->get_creation()) waiting = "The host changes how the hero looks.";
 	if (waiting.empty() && has_seen_video) waiting = "Waiting until the host has seen the video.";
 	if (!waiting.empty()) draw_shaded(list, *context.ui.title, 38.0f * scale, stage.at(Stage::width / 2.0f, 420.0f), text_color, waiting, Alignment::Middle);
+}
+
+void GameView::draw_chat()
+{
+	if (!chat) return;
+	const float scale = ImGui::GetIO().DisplaySize.y / Stage::height;
+	const float size = 30.0f * scale;
+	ImGui::SetNextWindowPos(ImVec2(40.0f * scale, 540.0f * scale));
+	ImGui::SetNextWindowSize(ImVec2(700.0f * scale, size + 18.0f * scale));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 8.0f * scale));
+	ImGui::Begin("chat", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+	ImGui::PushFont(context.ui.text);
+	ImGui::SetWindowFontScale(size / context.ui.text->FontSize);
+	ImGui::SetNextItemWidth(700.0f * scale);
+	if (!ImGui::IsAnyItemActive()) ImGui::SetKeyboardFocusHere();
+	const bool is_done = ImGui::InputText("##chat", chat->data(), chat->size(), ImGuiInputTextFlags_EnterReturnsTrue);
+	ImGui::PopFont();
+	ImGui::End();
+	ImGui::PopStyleVar(4);
+	if (!is_done) return;
+	shared->send_chat(chat->data());
+	chat.reset();
 }
 
 void GameView::draw_other_players()

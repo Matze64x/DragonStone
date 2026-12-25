@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -140,6 +141,19 @@ TEST_CASE("somebody joins a game, plays in it, is repaired, and leaves")
 		return host.shared->get_share_count() > share_count && guest.shared->get_share_count() == host.shared->get_share_count() && guest.game->get_hero(0).gold == host.game->get_hero(0).gold && guest.game->get_simulation();
 	}));
 	CHECK(host.shared->get_difference_count() > 0);
+
+	host.shared->take_lines();
+	guest.shared->take_lines();
+	guest.shared->send_chat("Over here!");
+	host.shared->send_chat("Coming");
+	std::vector<std::string> heard;
+	CHECK(run_until({&host, &guest}, [&]
+	{
+		for (std::string& line : guest.shared->take_lines()) heard.push_back(std::move(line));
+		return heard.size() >= 2;
+	}));
+	CHECK(std::ranges::contains(heard, "Ben: Over here!"));
+	CHECK(std::ranges::contains(heard, "Anna: Coming"));
 
 	// a connection that comes back
 	guest.shared->lose_connection();

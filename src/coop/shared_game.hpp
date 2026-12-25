@@ -113,6 +113,7 @@ private:
 	uint32_t sent_count = 0;
 
 	std::string get_name(uint32_t player) const;
+	void add_line(const net::Chat& line);
 	void handle(const net::Host::Event& event);
 	bool is_blocked() const;
 	game::PlayerInput take_input(Seat& seat);

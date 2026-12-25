@@ -69,7 +69,7 @@ public:
 	render::View get_view(vk::Extent2D resolution) const override;
 	void draw_debug_ui() override;
 	void draw_overlay() override;
-	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container(own_player) && !game->get_open_shrine(own_player) && !game->get_trade(own_player) && !game->get_workshop(own_player) && !shows_menu && !video.is_playing() && !is_loading(); }
+	bool captures_mouse() const override { return is_mouse_captured && !chat && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container(own_player) && !game->get_open_shrine(own_player) && !game->get_trade(own_player) && !game->get_workshop(own_player) && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave || (game && game->is_story_over()); }
 	// if it isn't what the player wanted; empty otherwise
 	const std::string& get_leaving_reason() const { return leaving_reason; }
@@ -139,6 +139,8 @@ private:
 		float seconds = 0.0f;
 	};
 	std::vector<SharedLine> shared_lines;
+	// while something is typed for the others
+	std::optional<std::array<char, net::max_chat_size + 1>> chat;
 	// only has the own hero, in the level of the game
 	std::unique_ptr<sim::Simulation> predictor;
 	const sim::Simulation* predicted_simulation = nullptr;
@@ -304,6 +306,9 @@ private:
 	void save_guest();
 	MenuScreen::Together describe_together() const;
 	void draw_shared();
+	void draw_chat();
+	// who answers now while the others watch; none if it is up to this player
+	std::optional<std::string> find_chooser() const;
 	void draw_other_players();
 	// one tick
 	void advance(std::span<const game::PlayerInput> inputs);

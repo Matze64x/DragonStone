@@ -698,6 +698,7 @@ void GameView::draw_dialog()
 	const float top = screen.y - frame_height * scale;
 	const world::Dialog::Line& line = dialog->get_line();
 	const std::vector<std::size_t>& choices = dialog->get_choices();
+	const std::optional<std::string> chooser = find_chooser();
 	// there is only something to see
 	if (choices.empty() && line.text.empty()) return;
 	list.AddRectFilled(ImVec2(0.0f, top + 8.0f * scale), screen, back_color);
@@ -709,7 +710,7 @@ void GameView::draw_dialog()
 	const float width = screen.x - (text_x + 70.0f) * scale;
 	const ImVec2 start(text_x * scale, top + 46.0f * scale);
 	const float bottom = screen.y - 14.0f * scale;
-	draw_line(list, *ui.text, 27.0f * scale, ImVec2(146.0f * scale, top + 50.0f * scale), bright_color, choices.empty() ? line.speaker : "Player", Alignment::Middle, 205.0f * scale);
+	draw_line(list, *ui.text, 27.0f * scale, ImVec2(146.0f * scale, top + 50.0f * scale), bright_color, choices.empty() ? line.speaker : chooser ? *chooser + " chooses" : "Player", Alignment::Middle, 205.0f * scale);
 	// long ones become smaller until there is room for them
 	const auto fit = [&](const auto& get_height)
 	{
@@ -741,10 +742,10 @@ void GameView::draw_dialog()
 	{
 		const std::string text = get_text(i);
 		const ImVec2 end(place.x + width, place.y + measure(size, text) + size * gap);
-		const bool is_hovered = is_mouse_in(place, end);
+		const bool is_hovered = !chooser && is_mouse_in(place, end);
 		if (is_hovered) list.AddRectFilled(ImVec2(place.x - 10.0f * scale, place.y), end, IM_COL32(250, 150, 70, 45), 4.0f * scale);
 		if (is_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) input.choice = uint32_t(i);
-		draw_wrapped(list, *ui.text, size, place, width, is_hovered ? bright_color : text_color, text);
+		draw_wrapped(list, *ui.text, size, place, width, is_hovered ? bright_color : chooser ? dark_color : text_color, text);
 		place.y += size * gap;
 	}
 }
@@ -776,6 +777,8 @@ void GameView::draw_message()
 	// two next to each other below, or all of them one below the other
 	const GameUi::Picture& plate = ui.find("animatedWait_I1C");
 	const float below = corner.y + (frame.height + 4.0f) * size;
+	const std::optional<std::string> chooser = find_chooser();
+	if (chooser) return draw_line(list, *ui.title, 30.0f * scale, ImVec2(stage.at(800.0f, 0.0f).x, below + 24.0f * scale), text_color, *chooser + " chooses", Alignment::Middle);
 	const std::size_t count = message->buttons.size();
 	const float plate_scale = scale * (count > 2 ? 2.2f : 1.15f);
 	for (std::size_t i = 0; i < count; i++)

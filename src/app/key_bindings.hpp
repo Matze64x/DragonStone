@@ -43,6 +43,7 @@ enum class KeyAction : uint8_t
 	Quests,
 	TakeAll,
 	Continue,
+	Chat,
 	QuickSave,
 	QuickLoad,
 	Fullscreen,

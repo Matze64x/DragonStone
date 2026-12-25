@@ -38,6 +38,7 @@ const std::array<KeyActionInfo, key_action_count> key_actions{{
 	{"quests", "Quests", nullptr, {SDLK_L}, Playing | WithContainer},
 	{"take_all", "Take everything out of a chest", nullptr, {SDLK_R}, WithContainer},
 	{"continue", "Go on in a dialog, skip a video", nullptr, {SDLK_SPACE}, Talking},
+	{"chat", "Say something to the others", nullptr, {SDLK_RETURN}},
 	{"quick_save", "Quick save", "Program", {SDLK_F5}},
 	{"quick_load", "Load the last game", nullptr, {SDLK_F9}},
 	{"fullscreen", "Full screen or window", nullptr, {SDLK_F11}},

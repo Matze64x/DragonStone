@@ -63,6 +63,12 @@ std::string SharedGame::get_name(uint32_t player) const
 	return player >= names.size() || names[player].empty() ? std::format("Player {}", player + 1) : names[player];
 }
 
+void SharedGame::add_line(const net::Chat& line)
+{
+	// those of the host already have its name, as the game itself also speaks for it
+	lines.push_back(line.player == 0 ? line.text : get_name(line.player) + ": " + line.text);
+}
+
 void SharedGame::handle(const net::Host::Event& event)
 {
 	if (const net::Host::Joined* const joined = std::get_if<net::Host::Joined>(&event))
@@ -102,7 +108,7 @@ void SharedGame::handle(const net::Host::Event& event)
 		difference_count++;
 		wants_to_share = true;
 	}
-	else if (const net::Chat* const line = std::get_if<net::Chat>(&event)) lines.push_back(line->text);
+	else if (const net::Chat* const line = std::get_if<net::Chat>(&event)) add_line(*line);
 }
 
 void SharedGame::update(game::Game* game)
@@ -110,7 +116,7 @@ void SharedGame::update(game::Game* game)
 	if (client)
 	{
 		client->update();
-		for (const net::Chat& line : client->take_chats()) lines.push_back(line.text);
+		for (const net::Chat& line : client->take_chats()) add_line(line);
 		const std::optional<net::Bytes> world = client->take_world();
 		if (!world) return;
 		try
@@ -314,6 +320,6 @@ std::string SharedGame::get_waiting_text() const
 void SharedGame::send_chat(const std::string& text)
 {
 	if (client) client->send_chat(text);
-	else if (const std::string clean = net::clean_text(text, net::max_chat_size); !clean.empty()) host->send_chat(0, clean);
+	else if (const std::string clean = net::clean_text(text, net::max_chat_size); !clean.empty()) host->send_chat(0, get_name(0) + ": " + clean);
 }
 } // namespace coop

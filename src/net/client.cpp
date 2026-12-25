@@ -18,7 +18,7 @@ constexpr float seconds_between_attempts = 1.0f;
 constexpr float max_lost_seconds = 65.0f;
 } // namespace
 
-Client::Client(std::string_view address, Rules rules, std::string name, Bytes hero) : address(address), connector(std::in_place, address), hello{.rules = std::move(rules), .name = clean_text(std::move(name), max_name_size), .hero = std::move(hero)} {}
+Client::Client(std::string_view address, Rules rules, std::string name, Bytes hero, uint64_t key) : address(address), connector(std::in_place, address), hello{.rules = std::move(rules), .name = clean_text(std::move(name), max_name_size), .hero = std::move(hero), .key = key} {}
 
 Client::~Client()
 {

@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "formats/error.hpp"
+#include "game/visitors.hpp"
 #include "sim/simulation.hpp"
 
 namespace coop
@@ -39,6 +40,7 @@ game::PlayerInput merge(const game::PlayerInput& first, game::PlayerInput second
 	second.skips |= first.skips;
 	if (!second.choice) second.choice = first.choice;
 	if (!second.skill) second.skill = first.skill;
+	if (!second.look) second.look = first.look;
 	if (!second.command) second.command = first.command;
 	return second;
 }
@@ -52,9 +54,9 @@ SharedGame::SharedGame(net::Rules rules, const std::string& name, uint16_t port,
 	are_all_loaded = true;
 }
 
-SharedGame::SharedGame(net::Rules rules, const std::string& name, const std::string& address, const rpg::Hero& hero)
+SharedGame::SharedGame(net::Rules rules, const std::string& name, const std::string& address, const rpg::Hero& hero, uint64_t key)
 {
-	client.emplace(address, std::move(rules), name, game::write_hero(hero));
+	client.emplace(address, std::move(rules), name, game::write_hero(hero), key);
 }
 
 std::string SharedGame::get_name(uint32_t player) const
@@ -93,6 +95,13 @@ void SharedGame::handle(const net::Host::Event& event)
 		try
 		{
 			newcomers.emplace_back(joined->player, game::read_hero(joined->hero));
+			keys[joined->player] = joined->key;
+			// it has seen more than the one that was saved
+			if (const auto lost = lost_heroes.find(joined->key); joined->key != 0 && lost != lost_heroes.end())
+			{
+				newcomers.back().second = std::move(lost->second);
+				lost_heroes.erase(lost);
+			}
 			host->send_chat(0, get_name(joined->player) + " joins the game");
 		}
 		catch (const formats::FormatError&)
@@ -100,13 +109,25 @@ void SharedGame::handle(const net::Host::Event& event)
 			host->remove(joined->player, "Your hero can't be read");
 		}
 	}
+	else if (const net::Host::Rejoined* const rejoined = std::get_if<net::Host::Rejoined>(&event))
+	{
+		for (Seat& seat : seats)
+		{
+			if (seat.player != rejoined->player) continue;
+			seat.inputs.clear();
+			seat.is_coming_back = wants_to_share = true;
+		}
+		host->send_chat(0, get_name(rejoined->player) + " is back");
+	}
 	else if (const net::Host::Left* const left = std::get_if<net::Host::Left>(&event))
 	{
 		if (std::erase_if(newcomers, [&](const auto& newcomer) { return newcomer.first == left->player; }) == 0)
 		{
 			for (Seat& seat : seats)
 			{
-				if (seat.player == left->player && !seat.is_gone) seat.is_gone = wants_to_share = true;
+				if (seat.player != left->player || seat.is_gone) continue;
+				seat.is_gone = wants_to_share = true;
+				seat.was_lost = left->was_lost;
 			}
 		}
 		host->send_chat(0, left->name + " has left the game");
@@ -154,7 +175,7 @@ void SharedGame::update(game::Game* game)
 	if (loaded_checksum && !are_all_loaded) are_all_loaded = host->are_all_loaded(*loaded_checksum);
 	if (!game || is_loading || !are_all_loaded || (!wants_to_share && newcomers.empty())) return;
 	uint32_t gone = 0;
-	for (std::size_t i = 0; i < seats.size(); i++) gone |= uint32_t(seats[i].is_gone) << i;
+	for (std::size_t i = 0; i < seats.size(); i++) gone |= uint32_t(seats[i].is_gone || seats[i].is_coming_back) << i;
 	if (!game->can_share(gone)) return;
 	for (auto& [player, hero] : newcomers) game->add_player(hero);
 	std::vector<uint32_t> players;
@@ -167,13 +188,22 @@ void SharedGame::restart(game::Game& game, game::SaveData save)
 {
 	game::Snapshot shared{.save = std::move(save), .seed = game.get_seed(), .seats = {}};
 	for (std::size_t i = 0; i < seats.size(); i++) shared.seats.push_back({.player = seats[i].player, .hero = i == 0 ? shared.save.heroes.at(0) : game.get_hero(i)});
+	for (std::size_t i = 1; i < shared.seats.size(); i++) game::settle_items(shared.seats.front().hero, shared.seats[i].hero);
 	for (const auto& [player, hero] : newcomers) shared.seats.push_back({.player = player, .hero = hero});
 	share(game, std::move(shared));
 }
 
 void SharedGame::share(game::Game& game, game::Snapshot shared)
 {
-	std::erase_if(shared.seats, [&](const game::Snapshot::Seat& seat) { return std::ranges::any_of(seats, [&](const Seat& other) { return other.is_gone && other.player == seat.player; }); });
+	const auto is_gone = [&](const game::Snapshot::Seat& seat) { return std::ranges::any_of(seats, [&](const Seat& other) { return other.is_gone && other.player == seat.player; }); };
+	for (game::Snapshot::Seat& seat : shared.seats)
+	{
+		if (!is_gone(seat)) continue;
+		game::hand_over(seat.hero, shared.seats.front().hero);
+		const auto old = std::ranges::find(seats, seat.player, &Seat::player);
+		if (const uint64_t key = keys[seat.player]; key != 0 && old->was_lost) lost_heroes[key] = seat.hero;
+	}
+	std::erase_if(shared.seats, is_gone);
 	newcomers.clear();
 	seats.clear();
 	for (const game::Snapshot::Seat& seat : shared.seats) seats.push_back(Seat{.player = seat.player});
@@ -223,7 +253,7 @@ bool SharedGame::is_blocked() const
 game::PlayerInput SharedGame::take_input(Seat& seat)
 {
 	// nobody should wait for the answers of somebody who has left
-	if (seat.is_gone) return {.skips = true, .choice = 0, .command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::Agree}};
+	if (seat.is_gone || seat.is_coming_back) return {.skips = true, .choice = 0, .command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::Agree}};
 	try
 	{
 		while (const std::optional<net::Bytes> data = host->take_input(seat.player)) seat.inputs.push_back(game::read_input(*data));

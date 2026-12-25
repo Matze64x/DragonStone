@@ -203,3 +203,63 @@ TEST_CASE("whoever has another game or no hero can't join")
 	CHECK(run_until({&host, &waiting}, [&] { return host.shared->get_newcomer_names() == std::vector<std::string>{"Cleo"}; }));
 	CHECK_FALSE(waiting.shared->is_closed());
 }
+
+TEST_CASE("up to four play, and whoever starts the program again goes on with the same hero")
+{
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({make_two_levels(directory)});
+	Machine host{.files = files, .shared = std::make_unique<coop::SharedGame>(rules, "Anna", uint16_t(0), true), .game = std::make_unique<game::Game>(files, game::Game::Setup{.seed = 5}), .level = {}, .input = {}};
+	host.game->start(game::LevelRequest{.level_directory = "World/Valley/Main", .position = {0.05f, 0.05f, 0.1f}});
+	host.game->set_hero_level(9);
+	host.enter();
+	const std::string address = "127.0.0.1:" + std::to_string(host.shared->get_port());
+	const auto put_back = [&]
+	{
+		for (Machine* const machine : {&host})
+		{
+			sim::Simulation* const simulation = machine->game->get_simulation();
+			for (std::size_t i = 0; simulation && i < simulation->get_player_count(); i++)
+			{
+				if (simulation->get_player(i).position.z < -0.5f) simulation->move_player(i, {0.05f, 0.05f, 0.1f}, 0.0f);
+			}
+		}
+	};
+	rpg::Hero experienced;
+	experienced.level = 4;
+	experienced.experience = rpg::get_needed_experience(4);
+	experienced.gold = 11;
+	const auto join = [&](const std::string& name, const rpg::Hero& hero, uint64_t key) { return Machine{.files = files, .shared = std::make_unique<coop::SharedGame>(rules, name, address, hero, key), .game = {}, .level = {}, .input = {}}; };
+	Machine ben = join("Ben", rpg::Hero(), 1);
+	Machine cleo = join("Cleo", experienced, 2);
+	Machine dora = join("Dora", experienced, 3);
+	const auto wait = [&](std::vector<Machine*> machines, const auto& condition) { return run_until(std::move(machines), [&] { put_back(); return condition(); }); };
+	REQUIRE(wait({&host, &ben, &cleo, &dora}, [&] { return host.game->get_player_count() == 4 && ben.game && cleo.game && dora.game && ben.game->get_simulation() && dora.game->get_player_count() == 4 && cleo.game->get_player_count() == 4 && ben.game->get_player_count() == 4; }));
+	const std::vector<std::string>& names = host.shared->get_hero_names();
+	const std::size_t new_one = std::size_t(std::ranges::find(names, "Ben") - names.begin());
+	const std::size_t old_one = std::size_t(std::ranges::find(names, "Cleo") - names.begin());
+	REQUIRE(new_one < 4);
+	REQUIRE(old_one < 4);
+	// somebody new isn't weaker than the host
+	CHECK(host.game->get_hero(new_one).level == 9);
+	CHECK(host.game->get_hero(old_one).level == 4);
+	// a fifth one can't join
+	Machine emil = join("Emil", experienced, 4);
+	CHECK(wait({&host, &ben, &cleo, &dora, &emil}, [&] { return emil.shared->is_closed(); }));
+
+	// how it looks is its own choice, and everybody sees it
+	const uint64_t count = ben.tick_count;
+	CHECK(wait({&host, &ben, &cleo, &dora}, [&]
+	{
+		ben.input.look = game::HeroLook{.is_female = true, .head = "face", .hair = "hair", .voice = "voice"};
+		return ben.tick_count > count && dora.game->get_hero(new_one).head == "face" && host.game->get_hero(new_one).is_female;
+	}));
+
+	// Cleo's program crashes, and is started again with an older saved game
+	cleo.shared->lose_connection();
+	cleo.shared.reset();
+	experienced.gold = 0;
+	Machine again = join("Cleo", experienced, 2);
+	CHECK(wait({&host, &ben, &dora, &again}, [&] { return again.game && again.game->get_simulation() && again.tick_count > 5; }));
+	CHECK(host.game->get_player_count() == 4);
+	CHECK(again.game->get_hero(again.shared->get_own_hero()).gold == 11);
+}

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -25,8 +26,8 @@ class SharedGame
 public:
 	// Hosts a game; only_here is for trying it out on one machine. Throws a std::runtime_error if the port can't be used.
 	SharedGame(net::Rules rules, const std::string& name, uint16_t port, bool only_here = false);
-	// joins one with a hero
-	SharedGame(net::Rules rules, const std::string& name, const std::string& address, const rpg::Hero& hero);
+	// Joins one with a hero. Whoever comes again with the same key gets the place back that is still there, or at least the hero that was lost with the connection.
+	SharedGame(net::Rules rules, const std::string& name, const std::string& address, const rpg::Hero& hero, uint64_t key = 0);
 
 	bool is_host() const { return host.has_value(); }
 	uint16_t get_port() const { return host ? host->get_port() : uint16_t(0); }
@@ -82,6 +83,10 @@ private:
 		uint32_t player = 0;
 		// has left; the hero stays until the next snapshot
 		bool is_gone = false;
+		// without saying goodbye
+		bool was_lost = false;
+		// has started the program again and waits for the next snapshot
+		bool is_coming_back = false;
 		std::deque<std::pair<uint32_t, game::PlayerInput>> inputs;
 		game::PlayerInput last_input;
 		uint32_t last_number = 0;
@@ -105,6 +110,10 @@ private:
 	// of the host
 	std::vector<Seat> seats{Seat{}};
 	std::vector<std::pair<uint32_t, rpg::Hero>> newcomers;
+	// by player, see net::Hello
+	std::map<uint32_t, uint64_t> keys;
+	// of those whose connection was lost for good, by their keys
+	std::map<uint64_t, rpg::Hero> lost_heroes;
 	bool wants_to_share = false;
 	std::optional<uint64_t> loaded_checksum;
 	bool are_all_loaded = false;

@@ -315,6 +315,8 @@ struct SaveData
 	uint64_t created_count = 0;
 	uint64_t random = 0;
 	uint64_t tick_count = 0;
+	// Of somebody who has only played in the stories of others so far. There is nothing but the hero and the episode then.
+	bool is_only_hero = false;
 };
 
 // Everything that several machines go on from together. A saved game only has the hero of the first player.

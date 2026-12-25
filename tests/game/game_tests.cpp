@@ -4,6 +4,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "formats/game_files.hpp"
 #include "formats/nif_writer.hpp"
 #include "formats/xml_writer.hpp"
+#include "game/visitors.hpp"
 #include "game/game.hpp"
 #include "game/packets.hpp"
 #include "game/test_game.hpp"
@@ -78,7 +80,8 @@ TEST_CASE("players take things, open containers and put on clothes")
 	const Variant variant = GENERATE(Variant::Alone, Variant::Pair, Variant::Joined);
 	if (variant == Variant::Pair)
 	{
-		REQUIRE(game.add_player({}) == 1);
+		// not somebody new, who would get the first things of a hero as well
+		REQUIRE(game.add_player({.experience = 1}) == 1);
 		CHECK(game.get_player_count() == 2);
 		for (std::size_t i = 0; i < 2; i++) game.get_simulation()->move_player(i, {30.0f, float(i), 0.0f}, 0.0f);
 		const std::array both{game::PlayerInput{.interacts = true}, game::PlayerInput{.interacts = true}};
@@ -917,4 +920,41 @@ TEST_CASE("traps shoot at the players until they are broken, and open doors")
 	const float rest = game.get_hero(0).health;
 	wait(150, false);
 	CHECK(game.get_hero(0).health >= rest);
+}
+
+TEST_CASE("the items of different stories stay apart")
+{
+	world::ItemData data;
+	data.prototypes["sword"] = {.name = "sword", .type = "Weapon", .slots = {"handR"}};
+	data.prototypes["letter"] = {.name = "letter", .type = "QuestItem"};
+	data.prototypes["apple"] = {.name = "apple", .type = "Consumable"};
+	const auto list = [](const rpg::Hero& hero)
+	{
+		std::set<std::string> found;
+		for (const rpg::ItemStack& stack : hero.inventory.get_bag()) found.insert(stack.prototype + ":" + stack.name);
+		for (const auto& [slot, stack] : hero.inventory.get_worn()) found.insert(slot + "=" + stack.prototype + ":" + stack.name);
+		return found;
+	};
+	using Items = std::set<std::string>;
+	const rpg::Hero home{.inventory = rpg::Inventory({{.prototype = "letter"}, {.prototype = "letter", .name = "old_letter"}, {.prototype = "apple", .amount = 3}}, {{"handR", {.prototype = "sword", .name = "old_sword"}}})};
+	rpg::Hero guest = game::prepare_visit(home, data);
+	CHECK(list(guest) == Items{"apple:", "handR=sword:guest/old_sword"});
+	// going from one to the next doesn't mark them twice
+	CHECK(list(game::prepare_visit(guest, data)) == list(guest));
+
+	guest.inventory.add({.prototype = "sword", .name = "new_sword"}, data);
+	guest.inventory.add({.prototype = "sword", .name = "later_sword"}, data);
+	const rpg::Hero back = game::return_home(guest, home, data);
+	CHECK(list(back) == Items{"letter:", "letter:old_letter", "apple:", "sword:", "handR=sword:old_sword"});
+	// as often as it is saved
+	CHECK(list(game::return_home(guest, back, data)) == list(back));
+
+	// what was found after the saved game is gone
+	rpg::Hero saved{.inventory = rpg::Inventory({{.prototype = "sword", .name = "new_sword"}}, {})};
+	game::settle_items(saved, guest);
+	CHECK(list(saved).empty());
+	CHECK(list(guest) == Items{"apple:", "sword:new_sword", "handR=sword:guest/old_sword"});
+	game::hand_over(guest, saved);
+	CHECK(list(saved) == Items{"sword:new_sword"});
+	CHECK(list(guest) == Items{"apple:", "handR=sword:guest/old_sword"});
 }

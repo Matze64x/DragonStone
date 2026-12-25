@@ -32,7 +32,7 @@ struct Session
 	std::vector<std::unique_ptr<net::Client>> clients;
 	std::vector<net::Host::Event> events;
 
-	void add_client(const std::string& name, const net::Rules& own_rules = rules) { clients.push_back(std::make_unique<net::Client>("127.0.0.1:" + std::to_string(host.get_port()), own_rules, name, to_bytes("hero of " + name))); }
+	void add_client(const std::string& name, const net::Rules& own_rules = rules, uint64_t key = 0) { clients.push_back(std::make_unique<net::Client>("127.0.0.1:" + std::to_string(host.get_port()), own_rules, name, to_bytes("hero of " + name), key)); }
 	// returns whether it became true
 	bool wait_for(const std::function<bool()>& condition)
 	{
@@ -71,7 +71,7 @@ struct Session
 TEST_CASE("messages can be read again, and damaged ones are rejected")
 {
 	const std::vector<net::Message> messages{
-		net::Hello{.rules = rules, .name = "Anna", .hero = to_bytes("hero")}, net::Refusal{.reason = "full"}, net::Lobby{.names = {"Anna", "", "Ben"}, .player = 3, .token = 0xfedcba9876543210}, net::Chat{.player = 2, .text = "hello"},
+		net::Hello{.rules = rules, .name = "Anna", .hero = to_bytes("hero"), .key = 5}, net::Refusal{.reason = "full"}, net::Lobby{.names = {"Anna", "", "Ben"}, .player = 3, .token = 0xfedcba9876543210}, net::Chat{.player = 2, .text = "hello"},
 		net::World{.number = 3, .data = to_bytes("world")}, net::Loaded{.world = 3, .checksum = 0x123456789abcdef0}, net::Input{.data = to_bytes("walk")}, net::Tick{.data = to_bytes("both walk")},
 		net::Progress{.world = 3, .tick_count = 400, .checksum = 77}, net::Progress{.world = 3, .tick_count = 400, .checksum = std::nullopt}, net::Ping(), net::Resume{.token = 99, .world = 3, .tick_count = 1200}, net::Resumed(), net::Leave()
 	};
@@ -326,4 +326,44 @@ TEST_CASE("somebody without a connection can be removed as well")
 	session.add_client("Ben");
 	CHECK(session.are_all(net::Client::State::Closed));
 	CHECK(session.count<net::Host::Joined>() == 1);
+}
+
+TEST_CASE("whoever starts the program again gets the old place back")
+{
+	constexpr uint64_t bens_key = 77;
+	Session session;
+	session.add_client("Ben", rules, bens_key);
+	REQUIRE(session.are_all(net::Client::State::Waiting));
+	REQUIRE(session.begin("world", 5));
+	SECTION("although the host hasn't noticed anything yet")
+	{
+		// the old one is still there
+		session.add_client("Ben", rules, bens_key);
+		REQUIRE(session.wait_for([&] { return session.count<net::Host::Rejoined>() == 1; }));
+		session.clients.erase(session.clients.begin());
+	}
+	SECTION("after losing the connection")
+	{
+		session.clients[0]->lose_connection();
+		session.clients.clear();
+		REQUIRE(session.wait_for([&] { return session.count<net::Host::Lost>() == 1; }));
+		session.add_client("Ben", rules, bens_key);
+		REQUIRE(session.wait_for([&] { return session.count<net::Host::Rejoined>() == 1; }));
+	}
+	CHECK(session.count<net::Host::Joined>() == 1);
+	CHECK(session.count<net::Host::Left>() == 0);
+	REQUIRE(session.are_all(net::Client::State::Waiting));
+	CHECK(session.clients[0]->get_lobby().player == 1);
+	// nobody waits for it, and it doesn't get ticks of a world that it doesn't have
+	session.host.send_tick(to_bytes("tick"));
+	CHECK(session.host.get_lag().ticks == 0);
+	REQUIRE(session.begin("next world", 6));
+	session.host.send_tick(to_bytes("another tick"));
+	std::optional<net::Bytes> tick;
+	REQUIRE(session.wait_for([&] { return (tick = session.clients[0]->take_tick()).has_value(); }));
+	CHECK(*tick == to_bytes("another tick"));
+
+	// somebody else is somebody else
+	session.add_client("Ben", rules, 78);
+	REQUIRE(session.wait_for([&] { return session.count<net::Host::Joined>() == 2; }));
 }

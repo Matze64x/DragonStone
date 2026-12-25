@@ -430,6 +430,7 @@ public:
 	// Whether anything is on its way. Then get_item_transform() changes all the time.
 	bool has_moving_items() const { return !item_moves.empty(); }
 	// Somebody joins, next to the first player. Returns the number of the new one.
+	// One that has nothing at all yet gets the level of the first player, with everything that belongs to it.
 	std::size_t add_player(rpg::Hero hero);
 	std::size_t get_player_count() const { return heroes.size(); }
 	// who chooses in the dialog

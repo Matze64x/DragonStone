@@ -26,11 +26,19 @@ public:
 	{
 		uint32_t player;
 		Bytes hero;
+		uint64_t key = 0;
+	};
+	// Somebody whose place still exists has started the program again, and waits for the next world.
+	struct Rejoined
+	{
+		uint32_t player;
 	};
 	struct Left
 	{
 		uint32_t player;
 		std::string name;
+		// didn't come back in time
+		bool was_lost = false;
 	};
 	// Somebody's connection is gone. The place is kept for a while.
 	struct Lost
@@ -47,7 +55,7 @@ public:
 		uint32_t player;
 		uint64_t tick_count;
 	};
-	using Event = std::variant<Joined, Left, Lost, Returned, Differed, Chat>;
+	using Event = std::variant<Joined, Rejoined, Left, Lost, Returned, Differed, Chat>;
 
 	// see Listener
 	Host(uint16_t port, Rules rules, std::string name, bool only_here = false);
@@ -102,6 +110,7 @@ private:
 		std::optional<uint32_t> player;
 		std::string name;
 		uint64_t token = 0;
+		uint64_t key = 0;
 		// has got a world; before that, there is nothing to do but to wait
 		bool is_playing = false;
 		std::optional<uint64_t> loaded_checksum;
@@ -144,6 +153,8 @@ private:
 	void leave(Peer& peer);
 	void handle(Peer& peer, Message message);
 	void welcome(Peer& peer, Hello hello);
+	// into the place that it had before it was started again; returns whether there is one
+	bool take_back(Peer& peer, const Hello& hello);
 	void resume(Peer& peer, const Resume& wanted);
 	void wait_for(Peer& peer, float seconds);
 	void check(Peer& peer, const Progress& progress);

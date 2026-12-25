@@ -24,7 +24,7 @@
 namespace game
 {
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 22;
+constexpr uint32_t format_version = 23;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -47,6 +47,7 @@ constexpr uint32_t staging_version = 19;
 constexpr uint32_t weapon_version = 20;
 constexpr uint32_t bag_version = 21;
 constexpr uint32_t voice_version = 22;
+constexpr uint32_t visitor_version = 23;
 
 inline void require(bool is_valid)
 {

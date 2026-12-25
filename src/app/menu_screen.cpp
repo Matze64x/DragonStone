@@ -109,7 +109,7 @@ void MenuScreen::show_page()
 			add("New Game - Divinity 2", Kind::Begin);
 			add("New Game - Flames of Vengeance", Kind::Begin).action.episode = world::Episode::FlamesOfVengeance;
 			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
-			add_page("Join others", Page::Join).is_enabled = !all_saves.empty();
+			add_page("Join others", Page::Join);
 			add_page("Options", Page::Options);
 			add("Exit game", Kind::Quit);
 			if (context.crash_report) add("Show the crash report", Kind::None).shows_report = true;
@@ -127,7 +127,10 @@ void MenuScreen::show_page()
 			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
 			add("Exit to Main menu", Kind::Leave);
 			break;
-		case Page::Join: add("Join", Kind::Join).needs_save = true; break;
+		case Page::Join:
+			add("Join with this hero", Kind::Join).needs_save = true;
+			add("Join with a new hero", Kind::Join);
+			break;
 		case Page::Together:
 			add("Let others join", Kind::Open);
 			add("Play alone again", Kind::Close);
@@ -363,6 +366,7 @@ MenuScreen::Action MenuScreen::draw(bool can_save, const Together& together)
 		const bool saves_game = button.action.kind == Action::Kind::Save || button.page == Page::Save || button.page == Page::Overwrite;
 		if (saves_game) button.is_enabled = can_save;
 		if (button.needs_save) button.is_enabled = saves.get_selected() && (!saves_game || can_save) && ((button.action.kind != Action::Kind::Load && button.action.kind != Action::Kind::Join) || saves.can_load()) && (button.action.kind != Action::Kind::Join || address[0] != 0);
+		if (button.action.kind == Action::Kind::Join && !button.needs_save) button.is_enabled = address[0] != 0;
 		// the story belongs to the host
 		if (together.is_guest && (button.page == Page::Load || button.page == Page::Save)) button.is_enabled = false;
 		if (button.action.kind == Action::Kind::Open) button.is_enabled = !together.is_open;

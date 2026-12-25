@@ -123,7 +123,7 @@ void Host::leave(Peer& peer)
 	peer.is_leaving = true;
 	const std::optional<uint32_t> player = std::exchange(peer.player, std::nullopt);
 	if (!player) return;
-	events.push_back(Left{.player = *player, .name = peer.name});
+	events.push_back(Left{.player = *player, .name = peer.name, .was_lost = peer.away_seconds.has_value()});
 	send_lobby();
 }
 
@@ -182,6 +182,7 @@ void Host::welcome(Peer& peer, Hello hello)
 	if (unwanted_addresses.contains(peer.connection.get_address())) return refuse(peer, "The host has removed you from this game");
 	if (hello.protocol != protocol_version || hello.rules.version != rules.version) return refuse(peer, "The host has another version of the program. Both need the same one.");
 	if (hello.rules.files != rules.files) return refuse(peer, "The host has other game files. Both need the same edition of the game.");
+	if (take_back(peer, hello)) return;
 	uint32_t player = 1;
 	while (player < max_player_count && find_peer(player)) player++;
 	if (player == max_player_count) return refuse(peer, "There is no room for another player");
@@ -189,8 +190,28 @@ void Host::welcome(Peer& peer, Hello hello)
 	peer.player = player;
 	peer.name = hello.name.empty() ? "Player " + std::to_string(player + 1) : std::move(hello.name);
 	peer.token = uint64_t(random()) << 32 | random();
-	events.push_back(Joined{.player = player, .hero = std::move(hello.hero)});
+	peer.key = hello.key;
+	events.push_back(Joined{.player = player, .hero = std::move(hello.hero), .key = hello.key});
 	send_lobby();
+}
+
+bool Host::take_back(Peer& peer, const Hello& hello)
+{
+	const auto old = std::ranges::find_if(peers, [&](const Peer& other) { return other.player && other.key == hello.key; });
+	if (hello.key == 0 || old == peers.end()) return false;
+	// that program doesn't exist anymore, even if nobody has noticed it yet
+	const bool was_playing = old->is_playing;
+	peer.player = std::exchange(old->player, std::nullopt);
+	old->connection.close();
+	old->is_leaving = old->is_gone = true;
+	std::random_device random;
+	peer.name = hello.name.empty() ? "Player " + std::to_string(*peer.player + 1) : hello.name;
+	peer.token = uint64_t(random()) << 32 | random();
+	peer.key = hello.key;
+	// whoever hasn't got a world yet is still expected anyway
+	if (was_playing) events.push_back(Rejoined{.player = *peer.player});
+	send_lobby();
+	return true;
 }
 
 void Host::resume(Peer& peer, const Resume& wanted)

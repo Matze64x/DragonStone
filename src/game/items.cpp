@@ -8,6 +8,7 @@
 
 #include "formats/text.hpp"
 #include "game/game.hpp"
+#include "game/visitors.hpp"
 #include "rpg/equipment.hpp"
 #include "rpg/treasure.hpp"
 
@@ -582,7 +583,7 @@ bool Game::can_be_in_slot(const std::string& prototype) const
 bool Game::can_drop(const rpg::ItemStack& stack) const
 {
 	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
-	return prototype && prototype->type != "QuestItem" && prototype->type != "Key" && !formats::to_lower(prototype->name).starts_with("it_unique_");
+	return prototype && !is_from_elsewhere(stack) && prototype->type != "QuestItem" && prototype->type != "Key" && !formats::to_lower(prototype->name).starts_with("it_unique_");
 }
 
 void Game::drop(std::size_t number)
@@ -645,7 +646,7 @@ void Game::consume(std::size_t number)
 		}
 	}
 	show_notice("- " + get_title({.prototype = stack.prototype, .name = {}, .amount = 1}));
-	if (stack.name.empty())
+	if (stack.name.empty() || is_from_elsewhere(stack))
 	{
 		rpg::ItemStack rest = hero.inventory.take(number);
 		rest.amount--;

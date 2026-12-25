@@ -128,6 +128,8 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 	{
 		shared = std::move(start.joined->shared);
 		guest_save = std::move(start.joined->own_save);
+		guest_save->episode = guest_save->is_only_hero ? episode : guest_save->episode;
+		chooses_own_look = start.joined->is_new_hero;
 		load_snapshot(std::move(start.joined->snapshot));
 		go_on_from_snapshot();
 	}
@@ -244,6 +246,16 @@ void GameView::load_game(const std::filesystem::path& path)
 	try
 	{
 		game::SaveData data = game::read_save(read_file(path));
+		if (data.is_only_hero)
+		{
+			// it begins its own story now
+			if (shared) return game->show_notice("This is only a hero, without a story.");
+			episode = data.episode;
+			first_level.reset();
+			begin_game();
+			game->set_hero(std::move(data.heroes.front()));
+			return;
+		}
 		if (shared && data.episode != game->get_episode()) return game->show_notice("That is another story. The others would have to join again.");
 		if (data.episode != game->get_episode())
 		{
@@ -636,7 +648,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	if (game->get_creation() && !creation && !has_chosen_look && own_player == 0) begin_creation();
 	// a game has been loaded instead
-	if (!game->get_creation())
+	if (!game->get_creation() && !chooses_own_look)
 	{
 		creation.reset();
 		has_chosen_look = false;
@@ -712,7 +724,8 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(players[own_player].view->get_instance(shown_position, shown_yaw));
 	for (std::size_t i = 0; i < players.size(); i++)
 	{
-		if (i != own_player) all.push_back(players[i].view->get_instance(players[i].position, players[i].yaw));
+		// nobody stands in the way while a new hero is looked at
+		if (i != own_player && !creation) all.push_back(players[i].view->get_instance(players[i].position, players[i].yaw));
 	}
 	move_items();
 	{

@@ -13,6 +13,7 @@
 #include "app/game_view.hpp"
 #include "app/save_list.hpp"
 #include "app/stage.hpp"
+#include "game/visitors.hpp"
 #include "net/connection.hpp"
 #include "profile/profile.hpp"
 
@@ -56,6 +57,8 @@ void GameView::close_to_others()
 	shared.reset();
 	// the heroes of the others leave with them
 	game::Snapshot alone = game->take_snapshot(std::array<uint32_t, 1>{0});
+	// with what they carried of the story
+	alone.seats.front().hero = alone.save.heroes.front();
 	game->load(std::move(alone));
 	go_on_from_snapshot();
 }
@@ -74,6 +77,7 @@ void GameView::go_on_from_snapshot()
 	remaining_seconds = input_seconds = dead_seconds = 0.0f;
 	keeps_camera = !players.empty();
 	window = Window::None;
+	if (chooses_own_look) begin_creation();
 }
 
 void GameView::update_shared(float seconds)
@@ -115,7 +119,7 @@ void GameView::save_guest()
 	if (!guest_save || !context.saves.is_usable() || own_player >= game->get_player_count()) return;
 	rpg::Hero hero = game->get_hero(own_player);
 	if (hero.health <= 0.0f) hero.health = float(rpg::get_max_health(hero));
-	guest_save->heroes.at(0) = std::move(hero);
+	guest_save->heroes.at(0) = game::return_home(std::move(hero), guest_save->heroes.at(0), game->get_item_data());
 	try
 	{
 		context.saves.write(context.saves.find_automatic_path(), game::write_save(*guest_save));

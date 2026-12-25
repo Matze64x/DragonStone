@@ -12,7 +12,7 @@
 namespace net
 {
 // raise it whenever the messages change
-constexpr uint32_t protocol_version = 1;
+constexpr uint32_t protocol_version = 2;
 constexpr std::size_t max_player_count = 4;
 constexpr std::size_t max_name_size = 24;
 constexpr std::size_t max_chat_size = 200;
@@ -41,6 +41,8 @@ struct Hello
 	Rules rules;
 	std::string name;
 	Bytes hero;
+	// Of the player's computer, always the same one. Who shows it gets the old place back; 0 for none.
+	uint64_t key = 0;
 	bool operator==(const Hello&) const = default;
 };
 

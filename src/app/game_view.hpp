@@ -181,6 +181,8 @@ private:
 		std::size_t preset = 0;
 	};
 	std::optional<Creation> creation;
+	// of a guest with a new hero, while the game goes on
+	bool chooses_own_look = false;
 	// in the window for skills
 	bool shows_dragon_skills = false;
 	// in the inventory

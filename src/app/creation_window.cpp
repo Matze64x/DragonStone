@@ -55,7 +55,10 @@ void GameView::choose_look()
 {
 	const world::HeroLooks& looks = creation->looks[creation->is_female ? 1 : 0];
 	const auto get_name = [](const std::vector<world::HeroLooks::Choice>& all, std::size_t index) { return index < all.size() ? all[index].name : std::string(); };
-	game->set_hero_look({creation->is_female, get_name(looks.faces, creation->head), creation->hair < looks.hairs.size() ? get_name(looks.hairs[creation->hair].colors, creation->hair_color) : std::string(), get_name(looks.voices, creation->voice)});
+	const game::HeroLook look{creation->is_female, get_name(looks.faces, creation->head), creation->hair < looks.hairs.size() ? get_name(looks.hairs[creation->hair].colors, creation->hair_color) : std::string(), get_name(looks.voices, creation->voice)};
+	// all games of those who play together have to change in the same tick
+	if (chooses_own_look) input.look = look;
+	else game->set_hero_look(look);
 }
 
 void GameView::draw_creation()
@@ -135,6 +138,13 @@ void GameView::draw_creation()
 	if (creation->preset < creation->presets.size()) game->begin_as(creation->presets[creation->preset]);
 	else if (!creation->presets.empty()) game->begin_experienced();
 	context.sounds.unload_bank("TestVoices");
+	if (chooses_own_look)
+	{
+		choose_look();
+		chooses_own_look = false;
+		creation.reset();
+		return;
+	}
 	if (shared)
 	{
 		const rpg::Hero& hero = game->get_hero(own_player);

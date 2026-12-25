@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -27,6 +28,8 @@ struct Settings
 	// for playing with others: how they see this player, and whose game it was
 	std::string player_name = "Player";
 	std::string last_address;
+	// by which a host knows this computer again; 0 if there is none yet
+	uint64_t player_key = 0;
 };
 
 // the usual settings if there is no file yet; unknown lines are ignored

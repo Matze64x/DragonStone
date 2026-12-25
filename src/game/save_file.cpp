@@ -180,6 +180,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= escort_version) transfer_all(archive, value.escorts, value.shown_paths);
 	if (archive.version >= staging_version) transfer(archive, value.staging);
 	if (archive.version >= bag_version) transfer(archive, value.dropped_bags);
+	if (archive.version >= visitor_version) transfer(archive, value.is_only_hero);
 }
 
 namespace

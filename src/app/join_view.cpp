@@ -1,6 +1,7 @@
 #include "app/join_view.hpp"
 
 #include <format>
+#include <random>
 #include <stdexcept>
 #include <utility>
 
@@ -10,6 +11,7 @@
 #include "app/product.hpp"
 #include "app/stage.hpp"
 #include "game/save_version.hpp"
+#include "game/visitors.hpp"
 
 namespace app
 {
@@ -31,8 +33,19 @@ JoinView::JoinView(const formats::GameFiles& files, MenuContext& context, const 
 {
 	try
 	{
-		own_save = game::read_save(read_file(save));
-		shared = std::make_unique<coop::SharedGame>(make_rules(files), context.settings.player_name, address, own_save.heroes.at(0));
+		if (save.empty())
+		{
+			is_new_hero = own_save.is_only_hero = true;
+			own_save.heroes.emplace_back();
+		}
+		else own_save = game::read_save(read_file(save));
+		if (context.settings.player_key == 0)
+		{
+			std::random_device random;
+			context.settings.player_key = uint64_t(random()) << 32 | random();
+			context.save_settings();
+		}
+		shared = std::make_unique<coop::SharedGame>(make_rules(files), context.settings.player_name, address, game::prepare_visit(own_save.heroes.at(0), world::load_item_data(files, own_save.episode)), context.settings.player_key);
 	}
 	catch (const std::exception& e)
 	{
@@ -56,7 +69,7 @@ void JoinView::update(const vkte::EventHandler&, float)
 		error = shared->get_error();
 		has_ended = true;
 	}
-	else if (std::optional<game::Snapshot> snapshot = shared->take_snapshot()) result = std::make_shared<JoinedGame>(JoinedGame{.shared = std::move(shared), .snapshot = std::move(*snapshot), .own_save = std::move(own_save)});
+	else if (std::optional<game::Snapshot> snapshot = shared->take_snapshot()) result = std::make_shared<JoinedGame>(JoinedGame{.shared = std::move(shared), .snapshot = std::move(*snapshot), .own_save = std::move(own_save), .is_new_hero = is_new_hero});
 }
 
 void JoinView::draw_overlay()

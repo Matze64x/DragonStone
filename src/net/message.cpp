@@ -93,6 +93,7 @@ void write(Writer& writer, const Hello& message)
 	writer.add(message.rules.files);
 	writer.add(message.name);
 	writer.add(message.hero);
+	writer.add(message.key);
 }
 void write(Writer& writer, const Refusal& message) { writer.add(message.reason); }
 void write(Writer& writer, const Lobby& message)
@@ -156,6 +157,7 @@ void read(Reader& reader, Hello& message)
 	message.rules.files = reader.read_u64();
 	message.name = clean_text(reader.read_text(max_text_size), max_name_size);
 	message.hero = reader.read_bytes(max_hero_size);
+	message.key = reader.read_u64();
 }
 void read(Reader& reader, Refusal& message) { message.reason = clean_text(reader.read_text(max_text_size), max_reason_size); }
 void read(Reader& reader, Lobby& message)

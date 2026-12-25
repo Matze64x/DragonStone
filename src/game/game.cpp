@@ -232,6 +232,8 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		}
 	};
 	for_all([&](std::size_t i) { if (const PlayerInput input = get_input(i); input.command && !level_request) run_command(*input.command); });
+	// how the others look is up to them; the first one has the creation for that
+	for_all([&](std::size_t i) { if (const PlayerInput input = get_input(i); input.look && i > 0) set_hero_look(*input.look); });
 	tick_departure();
 	// the game only stands still while somebody trades if nobody else plays
 	const bool is_alone = heroes.size() == 1;
@@ -967,12 +969,25 @@ std::unique_ptr<sim::Simulation> Game::make_predictor() const
 
 std::size_t Game::add_player(rpg::Hero hero)
 {
-	// whoever comes is well rested
-	rpg::update_bonuses(hero, item_data);
-	hero.health = float(rpg::get_max_health(hero));
-	hero.mana = float(rpg::get_max_mana(hero));
+	const bool is_new = hero.level == 1 && hero.experience == 0 && hero.inventory.get_bag().empty() && hero.inventory.get_worn().empty();
 	heroes.push_back(std::move(hero));
 	sessions.emplace_back();
+	{
+		const ActingGuard guard(*this, heroes.size() - 1);
+		if (is_new)
+		{
+			begin_hero();
+			if (heroes.front().level > 1)
+			{
+				set_hero_level(heroes.front().level);
+				equip_hero();
+			}
+		}
+		// whoever comes is well rested
+		rpg::update_bonuses(own_hero(), item_data);
+		own_hero().health = float(rpg::get_max_health(own_hero()));
+		own_hero().mana = float(rpg::get_max_mana(own_hero()));
+	}
 	burns.resize(heroes.size());
 	stuns.resize(heroes.size());
 	const std::size_t player = heroes.size() - 1;

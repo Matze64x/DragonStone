@@ -29,7 +29,8 @@ public:
 		Closed
 	};
 
-	Client(std::string_view address, Rules rules, std::string name, Bytes hero);
+	// the key is Hello::key
+	Client(std::string_view address, Rules rules, std::string name, Bytes hero, uint64_t key = 0);
 	~Client();
 	Client(const Client&) = delete;
 	Client& operator=(const Client&) = delete;

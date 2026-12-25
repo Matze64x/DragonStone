@@ -81,7 +81,8 @@ void SaveList::read(Entry& entry)
 		const game::SaveData data = game::read_save(read_file(entry.path));
 		const world::LevelName place = world::split_level(data.place.level_directory);
 		entry.text = std::format("Level {}, {}", data.heroes.front().level, make_readable(place.region));
-		if (place.part != "Main") entry.text += ", " + make_readable(place.part);
+		if (data.is_only_hero) entry.text = std::format("Level {}, only the hero", data.heroes.front().level);
+		else if (place.part != "Main") entry.text += ", " + make_readable(place.part);
 		entry.is_valid = true;
 	}
 	catch (const std::exception&)

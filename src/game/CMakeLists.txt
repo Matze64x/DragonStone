@@ -22,6 +22,8 @@ add_library(game STATIC
 	skills.cpp
 	story_calls.cpp
 	traps.cpp
+	visitors.cpp
+	visitors.hpp
 	workshops.cpp
 )
 target_include_directories(game PUBLIC "${PROJECT_SOURCE_DIR}/src")

@@ -12,6 +12,7 @@
 #include <print>
 #include <ranges>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -113,6 +114,17 @@ public:
 				}
 				else if (command.starts_with("level ")) game.set_hero_level(std::atoi(command.c_str() + 6));
 				else if (command.starts_with("go ")) go_to(game, command.substr(3));
+				else if (command.starts_with("at "))
+				{
+					glm::vec3 position(0.0f);
+					std::istringstream(command.substr(3)) >> position.x >> position.y >> position.z;
+					game.get_simulation()->move_player(0, position, 0.0f);
+				}
+				else if (command == "where")
+				{
+					const sim::PlayerState& state = game.get_simulation()->get_player(0);
+					tell(tick, std::format("the hero {} at {:.1f} {:.1f} {:.1f}", state.is_swimming ? "swims" : state.is_on_ground ? "stands" : "falls", state.position.x, state.position.y, state.position.z));
+				}
 				else game.send_story_command(command);
 			}
 			if (!followed.empty()) follow(game, followed, tick, defends);

@@ -16,4 +16,6 @@ A cooked mesh is `NXS\\1MESH`, a version (1), flags (8: indices with 8 bits, 16:
 Most bodies are at the place of a piece of scenery, or have the shape of a static model. The others can't be seen: walls at cliffs, and ceilings. Those with `Trigger` in their names only tell when somebody is in there; `Water_Trigger...` is water
 in which one swims.
 
+Some rivers and lakes have no such body, though they are deep; the engine takes what is drawn there. The river of Farglow has an invisible floor 0.8 m below its surface, so nobody swims in most of it.
+
 The bodies of water are closed; their upper side is the surface, also of rivers that run downhill. What is drawn there is a mesh of the level, whose node is named like `WaterPlane_Ocean`, `ZBJ_Waterplane_02`, `DZ_water_pond_A` or `Water`.

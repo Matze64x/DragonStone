@@ -77,6 +77,7 @@ public:
 		measure("load: level/static meshes", [&] { for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0); });
 		measure("load: level/scenery", [&] { add_scenery(); });
 		measure("load: level/barriers", [&] { add_barriers(barriers.get()); });
+		add_lakes();
 		measure("load: level/items", [&] { add_items(items.get()); });
 		measure("load: level/characters", [&] { add_part(characters.get()); });
 		measure("load: level/buildings", [&] { add_buildings(); });
@@ -541,6 +542,30 @@ private:
 		catch (const formats::FormatError& e)
 		{
 			return std::unexpected(std::format("The barriers: {}", e.what()));
+		}
+	}
+
+	// The original knows only of some rivers and lakes that one can swim in them. What is drawn of the others is good enough, as long as it is flat and no waterfall.
+	void add_lakes()
+	{
+		constexpr float max_height = 2.0f;
+		for (const Placement& placement : level.placements)
+		{
+			const model::Model& model = level.models[placement.model];
+			if (std::ranges::none_of(model.meshes, [](const model::Mesh& mesh) { return mesh.material.foam.has_value(); })) continue;
+			const std::vector<glm::mat4> node_places = model.place_nodes(model.get_poses());
+			for (const model::Mesh& mesh : model.meshes)
+			{
+				if (!mesh.material.foam || mesh.indices.empty()) continue;
+				Barrier water{.name = placement.name, .vertices = {}, .indices = mesh.indices};
+				model::Bounds bounds;
+				for (const model::Vertex& vertex : mesh.vertices)
+				{
+					water.vertices.emplace_back(placement.transform * node_places[mesh.node] * glm::vec4(vertex.position, 1.0f));
+					bounds.add(water.vertices.back());
+				}
+				if (bounds.max.z - bounds.min.z <= max_height) level.waters.push_back(std::move(water));
+			}
 		}
 	}
 

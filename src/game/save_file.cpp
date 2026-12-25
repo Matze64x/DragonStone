@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 19;
+constexpr uint32_t format_version = 20;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -37,6 +37,7 @@ constexpr uint32_t countdown_version = 16;
 constexpr uint32_t destruction_version = 17;
 constexpr uint32_t escort_version = 18;
 constexpr uint32_t staging_version = 19;
+constexpr uint32_t weapon_version = 20;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -356,6 +357,7 @@ void transfer(Archive& archive, rpg::Hero& value)
 	if (archive.version >= crafting_version) transfer(archive, value.skill_caps);
 	if (archive.version >= creature_version) transfer(archive, value.creature);
 	if (archive.version >= area_version) transfer(archive, value.dragon_points);
+	if (archive.version >= weapon_version) transfer_all(archive, value.other_weapons, value.has_second_weapons);
 }
 
 template<class Archive>

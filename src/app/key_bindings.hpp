@@ -26,6 +26,7 @@ enum class KeyAction : uint8_t
 	Descend,
 	Interact,
 	Attack,
+	SwitchWeapons,
 	Health,
 	Mana,
 	Skill1,

@@ -463,3 +463,53 @@ TEST_CASE("a platform takes along who stands on it")
 	}
 	CHECK(glm::distance(simulation.get_player(0).position, start) < 0.05f);
 }
+
+TEST_CASE("a jump to the side is a roll")
+{
+	const TestLevel level;
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.1f}, 0.0f);
+	run(simulation, 0.5f);
+	const glm::vec3 aim(0.0f, 1.0f, 0.0f);
+	simulation.set_input(0, {.direction = {1.0f, 0.0f}, .jumps = true, .aim = aim});
+	simulation.tick();
+	CHECK(simulation.is_rolling(0));
+	CHECK(simulation.get_player(0).animation == "jump_r");
+	simulation.set_input(0, {.attacks = true, .aim = aim});
+	run(simulation, 0.4f);
+	CHECK(simulation.is_rolling(0));
+	run(simulation, 0.4f);
+	CHECK_FALSE(simulation.is_rolling(0));
+	CHECK(simulation.get_player(0).animation.empty());
+	CHECK(simulation.get_player(0).position.x > 4.0f);
+	CHECK(simulation.get_player(0).position.z == Approx(0.0f).margin(0.05));
+	CHECK(simulation.get_player(0).yaw == Approx(0.0f).margin(0.01));
+	// forwards, it is a usual jump
+	simulation.set_input(0, {.direction = {0.0f, 1.0f}, .jumps = true, .aim = aim});
+	run(simulation, 0.2f);
+	CHECK_FALSE(simulation.is_rolling(0));
+	CHECK(simulation.get_player(0).position.z > 0.5f);
+}
+
+TEST_CASE("swimmers can jump out of the water")
+{
+	TestLevel level;
+	level.meshes.push_back(make_box({40.0f, 40.0f, 4.0f}));
+	level.placements.push_back({.mesh = level.meshes.size() - 1, .is_water = true, .name = {}});
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 2.6f}, 0.0f);
+	run(simulation, 3.0f);
+	REQUIRE(simulation.get_player(0).is_swimming);
+	simulation.set_input(0, {.direction = {0.0f, 1.0f}, .jumps = true});
+	float highest = 0.0f;
+	for (int i = 0; i < 60; i++)
+	{
+		simulation.tick();
+		highest = std::max(highest, simulation.get_player(0).position.z);
+	}
+	CHECK(highest > 4.3f);
+	run(simulation, 3.0f);
+	CHECK(simulation.get_player(0).is_swimming);
+}

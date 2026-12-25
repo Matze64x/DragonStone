@@ -21,6 +21,7 @@ const std::array<KeyActionInfo, key_action_count> key_actions{{
 	{"descend", "Descend as a dragon", nullptr, {SDLK_LCTRL}, Playing},
 	{"interact", "Talk, open and use", nullptr, {SDLK_E}, Playing},
 	{"attack", "Attack", "Fight", {mouse_button_bit | SDL_BUTTON_LEFT}, Playing},
+	{"switch_weapons", "Take your other weapons", nullptr, {SDLK_Q}, Playing},
 	{"health", "Restore health", nullptr, {SDLK_H}, Playing},
 	{"mana", "Restore mana", nullptr, {SDLK_J}, Playing},
 	{"skill_1", "Skill or answer 1", nullptr, {SDLK_1}},

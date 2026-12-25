@@ -298,8 +298,32 @@ void Game::hurt_player(std::size_t player, float damage)
 
 std::vector<std::string> Game::get_burn_looks(std::size_t player) const
 {
-	if (player >= burns.size() || burns[player].end_tick <= tick_count || burns[player].look.empty() || is_dead(player)) return {};
-	return {burns[player].look};
+	std::vector<std::string> looks;
+	if (player < burns.size() && burns[player].end_tick > tick_count && !burns[player].look.empty() && !is_dead(player)) looks.push_back(burns[player].look);
+	if (is_stunned(player) && !is_dead(player)) looks.emplace_back("Stunned");
+	return looks;
+}
+
+void Game::afflict_player(std::size_t player, const sim::Condition& condition)
+{
+	// nobody is held forever
+	constexpr float pause_seconds = 5.0f;
+	if (player >= heroes.size() || is_dead(player) || is_dragon() || dialog || cutscene || camera_shot) return;
+	burns.resize(heroes.size());
+	stuns.resize(heroes.size());
+	const rpg::Hero& hero = heroes[player];
+	const auto to_ticks = [](float seconds) { return uint64_t(std::max(seconds, 0.0f) * float(sim::ticks_per_second)); };
+	if (condition.kind == sim::Condition::Kind::Burning)
+	{
+		// it doesn't get better by being hit again
+		if (burns[player].end_tick > tick_count && burns[player].damage > condition.value) return;
+		burns[player] = {.damage = condition.value, .end_tick = tick_count + to_ticks(condition.seconds * (1.0f - rpg::get_body_resistance(hero))), .look = condition.look};
+	}
+	else if (condition.kind == sim::Condition::Kind::Stunned && stuns[player].next_tick <= tick_count)
+	{
+		stuns[player].end_tick = tick_count + to_ticks(condition.seconds * (1.0f - rpg::get_will_resistance(hero)));
+		stuns[player].next_tick = stuns[player].end_tick + to_ticks(pause_seconds);
+	}
 }
 
 void Game::tick_burns()

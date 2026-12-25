@@ -624,6 +624,13 @@ Impact Characters::make_shot(const Character& character, const Attack& attack)
 	if (attack.kind == Attack::Kind::Spell)
 	{
 		if (attack.power) impact.extra_damage = attack.power->damage;
+		// how much of a usual blow it does in all of its time
+		constexpr float lasting_part = 0.6f;
+		const float damage = float(character.fighter.magic_damage.min + character.fighter.magic_damage.max) / 2.0f * lasting_part;
+		const auto burn = [&](float seconds, float chance, const char* look) { impact.condition = Condition{.kind = Condition::Kind::Burning, .seconds = seconds, .value = damage / seconds, .chance = chance, .look = look}; };
+		if (attack.spell == "fireball" || attack.spell == "creature_fireball" || attack.spell == "firewall") burn(3.0f, 40.0f, "Burning");
+		else if (attack.spell == "poison arrows") burn(6.0f, 100.0f, "Poisoned");
+		else if (attack.spell == "stun arrows") impact.condition = Condition{.kind = Condition::Kind::Stunned, .seconds = 1.5f, .chance = 40.0f, .look = "Stunned"};
 		if (attack.spell == "fireball" || attack.spell == "creature_fireball" || attack.spell == "firewall") set_looks("FireBall_Travel_Low", "FireBall_Impact");
 		else if (attack.spell == "poison arrows") set_looks("Arrow_Poison_Fly", "Arrow_Poison_Impact");
 		else if (attack.spell == "stun arrows") set_looks("Arrow_Stun_Fly", "Arrow_Stun_Impact");
@@ -639,7 +646,7 @@ void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& imp
 {
 	const rpg::Fighter* const attacking = find_fighter(attacker);
 	const rpg::Fighter* const defending = find_fighter(victim);
-	if (!attacking || !defending || !can_be_target(victim)) return;
+	if (!attacking || !defending || !can_be_target(victim) || evades(victim)) return;
 	if (impact.kind == rpg::DamageKind::Melee && random.next_float() * 100.0f < defending->evasion) return;
 	Character* const character = find(victim);
 	// others have no weaker values than their own
@@ -659,7 +666,11 @@ void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& imp
 	const bool is_deadly = character && character->can_be_hurt && character->can_die && character->state.health < character->state.max_health * impact.deadly_part;
 	if (is_deadly) blow = {.damage = std::max(character->state.health, blow.damage), .is_critical = true};
 	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
-	if (!character) return;
+	if (!character)
+	{
+		if (impact.condition && random.next_float() * 100.0f < impact.condition->chance) reports.push_back({.kind = Report::Kind::Condition, .victim = victim, .attacker = attacker, .condition = impact.condition});
+		return;
+	}
 	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage, character->can_die ? 0.0f : 1.0f);
 	if (character->state.health <= 0.0f) return kill(std::size_t(victim - first_character_id), attacker);
 	const bool is_unnoticed = impact.kind == rpg::DamageKind::Ranged && random.next_float() * 100.0f < attacking->stealth;
@@ -988,7 +999,7 @@ void Characters::tick_projectiles()
 		const glm::vec3 end = projectile.position + (wall ? step / length * *wall : step);
 		const auto is_hit = [&](CharacterId id)
 		{
-			if (!can_be_target(id) || (projectile.is_trap ? id >= first_character_id : !are_enemies(projectile.owner, id))) return false;
+			if (!can_be_target(id) || evades(id) || (projectile.is_trap ? id >= first_character_id : !are_enemies(projectile.owner, id))) return false;
 			const float radius = get_radius(id);
 			glm::vec3 middle = *find_position(id);
 			middle.z = std::clamp((projectile.position.z + end.z) / 2.0f, middle.z + std::min(radius, get_height(id) / 2.0f), middle.z + std::max(get_height(id) - radius, get_height(id) / 2.0f));

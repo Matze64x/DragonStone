@@ -159,6 +159,7 @@ void Game::enter(const world::Level& new_level)
 	}
 	camera_shot.reset();
 	burns.clear();
+	stuns.clear();
 	entered_traps.clear();
 	if (is_new) lighting.clear();
 	const world::LevelName name = world::split_level(level_name);
@@ -192,7 +193,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		if (input.choice) dialog->choose(*input.choice);
 		else if (input.skips && dialog->can_skip()) dialog->skip();
 	}
-	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
+	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() || is_stunned(i) ? sim::PlayerInput() : inputs[i].movement);
 	const bool is_dragon_knight = global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed;
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++)
 	{
@@ -204,7 +205,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	constexpr uint64_t patience_ticks = 2 * sim::ticks_per_second;
 	if (input.skill) wanted_skill = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};
 	if (is_watching || (wanted_skill && tick_count > wanted_skill->end_tick)) wanted_skill.reset();
-	if (wanted_skill && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
+	if (wanted_skill && !is_stunned(0) && use_skill(wanted_skill->slot, input.movement.aim)) wanted_skill.reset();
 	tick_jump_attack(is_watching ? PlayerInput() : input);
 	tick_dragon(is_watching ? PlayerInput() : input);
 	tick_item_moves();
@@ -361,6 +362,7 @@ void Game::handle_reports()
 			case sim::Characters::Report::Kind::Event: set_event(formats::to_lower(report.text), report.value); break;
 			case sim::Characters::Report::Kind::Blow: handle_blow(report); break;
 			case sim::Characters::Report::Kind::Death: handle_death(report); break;
+			case sim::Characters::Report::Kind::Condition: afflict_player(std::size_t(report.victim), *report.condition); break;
 			case sim::Characters::Report::Kind::Break: destroy_container(report.text); break;
 			case sim::Characters::Report::Kind::Healing:
 			{

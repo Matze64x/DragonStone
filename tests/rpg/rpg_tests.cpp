@@ -449,3 +449,44 @@ TEST_CASE("a creature is as good as its limbs")
 	CHECK(creature.skill_powers[1].second.level == 1);
 	CHECK(creature.skill_powers[1].second.is_blow);
 }
+
+TEST_CASE("there are two sets of weapons")
+{
+	const world::ItemData data = make_data();
+	rpg::Hero hero;
+	for (const char* const name : {"sword", "shield", "bow"}) hero.inventory.add({.prototype = name}, data);
+	hero.inventory.wear(0, data);
+	hero.inventory.wear(0, data);
+	REQUIRE(hero.inventory.get_worn().size() == 2);
+	// the second one is empty at first
+	rpg::switch_weapons(hero, data);
+	CHECK(hero.has_second_weapons);
+	CHECK(hero.inventory.get_worn().empty());
+	const auto bow = std::ranges::find(hero.inventory.get_bag(), "bow", &rpg::ItemStack::prototype);
+	hero.inventory.wear(std::size_t(bow - hero.inventory.get_bag().begin()), data);
+	rpg::switch_weapons(hero, data);
+	CHECK(hero.inventory.get_worn().at("handR").prototype == "sword");
+	CHECK(hero.inventory.get_worn().at("handL").prototype == "shield");
+	rpg::switch_weapons(hero, data);
+	CHECK(hero.inventory.get_worn().at("handL").prototype == "bow");
+	// one of them has been sold
+	hero.inventory.remove("shield", 1);
+	rpg::switch_weapons(hero, data);
+	CHECK(hero.inventory.get_worn().size() == 1);
+	CHECK(hero.inventory.get_worn().at("handR").prototype == "sword");
+	CHECK(hero.inventory.count("bow") == 1);
+}
+
+TEST_CASE("a strong body and will shorten what is bad")
+{
+	rpg::Hero hero;
+	hero.stats.strength = 10;
+	const float usual = rpg::get_body_resistance(hero);
+	CHECK(usual > 0.0f);
+	hero.bonuses.points["conditionedbodyflatmods"] = 20.0f;
+	CHECK(rpg::get_body_resistance(hero) > usual);
+	hero.bonuses.points["conditionedbodyflatmods"] = 1.0e6f;
+	CHECK(rpg::get_body_resistance(hero) <= 0.75f);
+	hero.bonuses.points["indomitablewillflatmods"] = -1000.0f;
+	CHECK(rpg::get_will_resistance(hero) == 0.0f);
+}

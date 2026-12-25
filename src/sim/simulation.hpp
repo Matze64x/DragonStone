@@ -101,14 +101,16 @@ public:
 	void show_gesture(std::size_t player, const std::string& animation, float seconds);
 	// nobody notices it
 	void set_hidden(std::size_t player, bool is_hidden);
-	// as Dragon Knights can
 	// how fast a dragon flies, compared to the usual speed
 	void set_dragon_speed(std::size_t player, float part);
+	// as Dragon Knights can
 	void set_high_jumps(std::size_t player, bool jumps_high);
 	// Plays an animation for a skill, such as "skill_cast_self". The character may rush forwards until it strikes. Returns false if it can't begin one now.
 	bool begin_cast(std::size_t player, const std::string& animation, float rush_distance = 0.0f);
 	// The moments when a skill works, since the last call: the player, and how many there were before in the same animation.
 	std::vector<std::pair<std::size_t, std::size_t>> take_casts() { return std::exchange(casts, {}); }
+	// rolls to the side, where nobody can hit it
+	bool is_rolling(std::size_t player) const;
 	bool is_fighting(std::size_t player) const { return get_player(player).fight_end_tick > tick_count; }
 	// keeps the weapon in the hands for a while
 	void alert_player(std::size_t player);

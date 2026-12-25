@@ -139,6 +139,49 @@ void set_dragon(Hero& hero, std::optional<world::DragonStats> stats, const world
 	hero.mana = float(get_max_mana(hero)) * mana_part;
 }
 
+namespace
+{
+float get_resistance(const Hero& hero, const std::string& name, int stat)
+{
+	// the original doesn't tell how much it is
+	constexpr float part_of_stat = 0.4f;
+	constexpr float half = 30.0f;
+	constexpr float max_resistance = 0.75f;
+	const float value = std::max(hero.bonuses.apply(name + "percentilemods", float(stat) * part_of_stat) + hero.bonuses.get_points(name + "flatmods"), 0.0f);
+	return std::min(value / (value + half), max_resistance);
+}
+} // namespace
+
+float get_body_resistance(const Hero& hero)
+{
+	return get_resistance(hero, "conditionedbody", get_stats(hero).strength);
+}
+
+float get_will_resistance(const Hero& hero)
+{
+	return get_resistance(hero, "indomitablewill", get_stats(hero).intelligence);
+}
+
+void switch_weapons(Hero& hero, const world::ItemData& data)
+{
+	std::vector<ItemStack> current;
+	for (const char* const slot : {"handR", "handL"})
+	{
+		const auto weapon = hero.inventory.get_worn().find(slot);
+		if (weapon == hero.inventory.get_worn().end()) continue;
+		current.push_back(weapon->second);
+		hero.inventory.take_off(slot, data);
+	}
+	for (const ItemStack& weapon : hero.other_weapons)
+	{
+		const std::vector<ItemStack>& bag = hero.inventory.get_bag();
+		const auto found = std::ranges::find_if(bag, [&](const ItemStack& stack) { return stack.prototype == weapon.prototype && stack.name == weapon.name && stack.enchantments == weapon.enchantments && stack.charms == weapon.charms; });
+		if (found != bag.end()) hero.inventory.wear(std::size_t(found - bag.begin()), data);
+	}
+	hero.other_weapons = std::move(current);
+	hero.has_second_weapons = !hero.has_second_weapons;
+}
+
 Stats get_stats(const Hero& hero)
 {
 	Stats stats = hero.stats;

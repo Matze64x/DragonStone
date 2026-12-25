@@ -90,6 +90,8 @@ struct PlayerInput
 			CloseWorkshop,
 			// gives the creature the limb in the slot's place
 			AttachLimb,
+			// takes the other set of weapons
+			SwitchWeapons,
 			// lets the creature come, or go
 			CallCreature,
 			// to one of the shrines that can be chosen
@@ -625,6 +627,13 @@ private:
 		std::string look = {};
 	};
 	std::vector<Burn> burns;
+	// by player: until when it can't do anything, and until when that can't happen again
+	struct Stun
+	{
+		uint64_t end_tick = 0;
+		uint64_t next_tick = 0;
+	};
+	std::vector<Stun> stuns;
 	bool has_creature = false;
 	std::vector<ItemMove> item_moves;
 	// of the level, by their number: the lower and the upper end
@@ -883,6 +892,9 @@ private:
 	void call_prevent_encounter(Values parameters);
 	void call_repeat_encounter(Values parameters);
 	void hurt_player(std::size_t player, float damage);
+	void afflict_player(std::size_t player, const sim::Condition& condition);
+	bool is_stunned(std::size_t player) const { return player < stuns.size() && stuns[player].end_tick > tick_count; }
+	void switch_weapons();
 	void call_character_move_to(Values parameters);
 	void call_character_follow(Values parameters);
 	void call_character_look_along(Values parameters);

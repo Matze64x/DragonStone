@@ -85,6 +85,15 @@ struct Simulation::Player
 	bool is_hidden = false;
 	bool jumps_high = false;
 	float dragon_speed = 1.0f;
+	// to the side
+	struct Roll
+	{
+		glm::vec2 direction{0.0f};
+		uint64_t start_tick = 0;
+	};
+	std::optional<Roll> roll;
+	// it has jumped, and the water doesn't hold it back
+	bool leaves_water = false;
 	JPH::Ref<JPH::CharacterVirtual> character;
 	PlayerWeapon weapon;
 	// the blow that has begun
@@ -132,6 +141,8 @@ void Simulation::move_player(std::size_t index, glm::vec3 position, float yaw)
 {
 	Player& player = *players.at(index);
 	player.state = {.position = position, .yaw = yaw, .is_dragon = player.state.is_dragon, .safe_position = position};
+	player.roll.reset();
+	player.leaves_water = false;
 	player.character->SetPosition(to_jolt(position));
 	player.character->SetLinearVelocity(JPH::Vec3::sZero());
 }
@@ -168,7 +179,7 @@ void Simulation::tick()
 	tick_count++;
 	if (!characters) return;
 	std::vector<PlayerBody> bodies;
-	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead && !player->is_hidden, .is_dragon = player->state.is_dragon});
+	for (const std::unique_ptr<Player>& player : players) bodies.push_back({.position = player->state.position, .yaw = player->state.yaw, .can_be_attacked = !player->state.is_dead && !player->is_hidden, .is_dragon = player->state.is_dragon, .evades = player->roll.has_value()});
 	characters->tick(tick_count, bodies);
 }
 
@@ -318,6 +329,11 @@ void Simulation::set_hidden(std::size_t player, bool is_hidden)
 	players.at(player)->is_hidden = is_hidden;
 }
 
+bool Simulation::is_rolling(std::size_t player) const
+{
+	return players.at(player)->roll.has_value();
+}
+
 void Simulation::set_dragon_speed(std::size_t player, float part)
 {
 	players.at(player)->dragon_speed = part;
@@ -342,13 +358,26 @@ void Simulation::swim(Player& player, float surface)
 	PlayerState& state = player.state;
 	JPH::CharacterVirtual& character = *player.character;
 	player.attack.reset();
-	const glm::vec2 horizontal = approach(glm::vec2(state.velocity), player.input.direction * (player.input.walks ? slow_speed : speed), acceleration * seconds_per_tick);
+	player.roll.reset();
+	glm::vec2 horizontal = approach(glm::vec2(state.velocity), player.input.direction * (player.input.walks ? slow_speed : speed), acceleration * seconds_per_tick);
 	// whoever falls into it goes down a bit first
 	const float wanted = std::clamp((surface - floating_depth - state.position.z) * 4.0f, -1.0f, rising_speed);
 	const float slowed = state.velocity.z * (1.0f - drag * seconds_per_tick);
 	float vertical = slowed < wanted ? std::min(slowed + brake * seconds_per_tick, wanted) : std::max(slowed - brake * seconds_per_tick, wanted);
-	// out of the water, onto a low bank
-	if (player.input.jumps && surface - state.position.z < floating_depth + 0.2f) vertical = jump_speed;
+	// out of the water, onto a bank or just for fun
+	if (player.leaves_water)
+	{
+		horizontal = glm::vec2(state.velocity);
+		vertical = state.velocity.z - gravity * seconds_per_tick;
+		player.leaves_water = vertical > 0.0f;
+	}
+	else if (player.input.jumps && surface - state.position.z < floating_depth + 0.2f)
+	{
+		constexpr float high_speed = 11.5f;
+		vertical = player.jumps_high ? high_speed : jump_speed;
+		if (glm::length(player.input.direction) > 0.1f) horizontal = player.input.direction * run_speed;
+		player.leaves_water = true;
+	}
 	player.input.jumps = false;
 	character.SetLinearVelocity(to_jolt(glm::vec3(horizontal, vertical)));
 	JPH::CharacterVirtual::ExtendedUpdateSettings settings;
@@ -390,7 +419,7 @@ bool Simulation::begin_cast(std::size_t index, const std::string& animation, flo
 {
 	constexpr float usual_seconds = 0.8f;
 	Player& player = *players.at(index);
-	if (player.attack || player.state.is_dead || !player.state.is_on_ground || !characters) return false;
+	if (player.attack || player.roll || player.state.is_dead || !player.state.is_on_ground || !characters) return false;
 	const std::string name = animation + "_" + player.weapon.name;
 	AnimationFacts facts{.seconds = usual_seconds};
 	if (player.weapon.animation_times)
@@ -450,7 +479,7 @@ void Simulation::fight(std::size_t index)
 		state.animation.clear();
 		state.next_blow = player.input.attacks ? (state.next_blow + 1) % blow_count : 0;
 	}
-	if (!player.input.attacks || !state.is_on_ground) return;
+	if (!player.input.attacks || !state.is_on_ground || player.roll) return;
 	const std::string name = player.weapon.shoots ? "ranged_0_" + player.weapon.name : std::format("melee_01_0{}_{}", state.next_blow + 1, player.weapon.name);
 	AnimationFacts facts{.seconds = usual_seconds};
 	if (player.weapon.animation_times)
@@ -485,8 +514,34 @@ void Simulation::move(Player& player)
 	const bool can_jump = is_supported && state.velocity.z <= 0.1f;
 	// it doesn't get slower before it lands
 	if (!is_supported) target *= std::max(glm::length(glm::vec2(state.velocity)) / run_speed, 1.0f);
+	player.leaves_water = false;
+	// How fast it is after how many seconds; that is how the animations move.
+	constexpr float roll_seconds = 0.6f;
+	constexpr float first_roll_speed = 12.0f;
+	constexpr float last_roll_speed = 5.0f;
+	if (player.roll && (float(tick_count - player.roll->start_tick) * seconds_per_tick >= roll_seconds || state.is_dead || state.air_seconds > 0.3f))
+	{
+		player.roll.reset();
+		if (!state.is_dead) state.animation.clear();
+	}
+	if (const glm::vec2 aim(player.input.aim); can_jump && player.input.jumps && !player.roll && !player.input.walks && glm::length(aim) > 0.01f)
+	{
+		// only if it goes sideways, as seen by whoever plays
+		constexpr float min_side_part = 0.85f;
+		const glm::vec2 view = glm::normalize(aim);
+		const float side = glm::dot(player.input.direction, glm::vec2(view.y, -view.x));
+		if (std::abs(side) > min_side_part)
+		{
+			player.roll = Player::Roll{.direction = glm::normalize(player.input.direction), .start_tick = tick_count};
+			state.yaw = std::atan2(view.x, view.y);
+			state.animation = side > 0.0f ? "jump_r" : "jump_l";
+			state.animation_tick = tick_count;
+		}
+	}
+	if (player.roll) player.input.jumps = false;
 	const bool leaps = can_jump && player.input.jumps && player.jumps_high && !player.input.walks && glm::length(player.input.direction) > 0.1f;
-	const glm::vec2 horizontal = leaps ? glm::normalize(player.input.direction) * leap_speed : avoid_characters(state.position, approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick));
+	const float roll_part = player.roll ? float(tick_count - player.roll->start_tick) * seconds_per_tick / roll_seconds : 0.0f;
+	const glm::vec2 horizontal = player.roll ? player.roll->direction * glm::mix(first_roll_speed, last_roll_speed, roll_part) : leaps ? glm::normalize(player.input.direction) * leap_speed : avoid_characters(state.position, approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick));
 	float vertical = std::max(state.velocity.z - gravity * seconds_per_tick, -max_fall_speed);
 	if (can_jump) vertical = !player.input.jumps ? 0.0f : player.jumps_high ? high_jump_speed : jump_speed;
 	player.input.jumps = false;
@@ -528,7 +583,7 @@ void Simulation::move(Player& player)
 	if (velocity.z > 0.0f && actual.z < velocity.z * 0.5f) velocity.z = 0.0f;
 	if (state.is_on_ground && !jumps) velocity.z = 0.0f;
 	state.velocity = velocity;
-	if (glm::length(player.input.direction) > 0.1f && !player.attack) state.yaw = turn_towards(state.yaw, std::atan2(player.input.direction.x, player.input.direction.y), turn_speed * seconds_per_tick);
+	if (glm::length(player.input.direction) > 0.1f && !player.attack && !player.roll) state.yaw = turn_towards(state.yaw, std::atan2(player.input.direction.x, player.input.direction.y), turn_speed * seconds_per_tick);
 
 	// at an edge, it could slip off again
 	const auto has_firm_ground = [&] { return collision.cast_ray(state.position + glm::vec3(0.0f, 0.0f, max_step_height), glm::vec3(0.0f, 0.0f, -1.0f), max_step_height * 1.2f).has_value(); };

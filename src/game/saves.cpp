@@ -116,6 +116,7 @@ void Game::load(SaveData data)
 	has_loaded = true;
 	awake_encounters.clear();
 	burns.clear();
+	stuns.clear();
 	workshop.reset();
 	heroes = std::move(data.heroes);
 	created_count = data.created_count;

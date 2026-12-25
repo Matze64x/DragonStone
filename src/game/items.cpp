@@ -134,6 +134,25 @@ void Game::use_item(const world::Item& item)
 	receive({.prototype = formats::to_lower(item.prototype), .name = {}, .amount = 1});
 }
 
+void Game::switch_weapons()
+{
+	if (is_dead(0) || is_dragon() || dialog || cutscene || camera_shot || message) return;
+	rpg::Hero& hero = heroes.front();
+	const std::map<std::string, rpg::ItemStack> before = hero.inventory.get_worn();
+	rpg::switch_weapons(hero, item_data);
+	outfit_version++;
+	tell_equipment(before);
+	std::string names;
+	for (const char* const slot : {"handR", "handL"})
+	{
+		const auto weapon = hero.inventory.get_worn().find(slot);
+		if (weapon == hero.inventory.get_worn().end()) continue;
+		names += (names.empty() ? "" : ", ") + get_title(weapon->second);
+		if (std::string(slot) == "handR") add_item_sound(weapon->second.prototype, "ItemEquipSucces");
+	}
+	show_notice(std::format("Weapons {}: {}", hero.has_second_weapons ? "II" : "I", names.empty() ? "none yet, put some on" : names));
+}
+
 bool Game::unlock(const world::Item& item)
 {
 	const auto key = std::ranges::find_if(known_items, [&](const auto& known)
@@ -347,6 +366,7 @@ void Game::run_command(const PlayerInput::Command& command)
 			}
 			break;
 		}
+		case Kind::SwitchWeapons: switch_weapons(); break;
 		case Kind::RestoreHealth:
 		case Kind::RestoreMana:
 		{

@@ -79,6 +79,9 @@ struct Hero
 	std::map<std::string, int> skill_caps;
 	// what the number keys use, by the name; empty for nothing
 	std::array<std::string, 8> slots;
+	// The weapons of the other set, as they are in the bag; and whether the second set is in the hands.
+	std::vector<ItemStack> other_weapons;
+	bool has_second_weapons = false;
 	// the seconds until they can be used again
 	std::map<std::string, float> cooldowns;
 	// the limbs of the hero's creature, by the part of the body: "head", "body", "arms" and "legs"
@@ -110,6 +113,11 @@ void set_dragon(Hero& hero, std::optional<world::DragonStats> stats, const world
 void update_bonuses(Hero& hero, const world::ItemData& data);
 // with what works at the moment
 Stats get_stats(const Hero& hero);
+// Which part of the time burning, poison and bleeding don't last (Conditioned Body), and the same for stuns (Indomitable Will); from 0 to 1.
+float get_body_resistance(const Hero& hero);
+float get_will_resistance(const Hero& hero);
+// Changes between the two sets of weapons. Those that aren't there anymore are left out.
+void switch_weapons(Hero& hero, const world::ItemData& data);
 int get_max_health(const Hero& hero);
 int get_max_mana(const Hero& hero);
 Range get_damage(const Hero& hero, const world::ItemData& data);

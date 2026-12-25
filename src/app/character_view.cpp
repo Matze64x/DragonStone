@@ -71,6 +71,8 @@ float CharacterView::choose(const Motion& motion)
 	was_alive = true;
 	// a blow comes before everything else
 	if (!motion.ending.empty() && !motion.animation.empty() && play(motion.animation, motion.animation_start)) return 1.0f;
+	// to the side
+	if (motion.animation.starts_with("jump_") && play(motion.animation, motion.animation_start)) return 1.0f;
 	const bool is_moving = motion.speed > 0.1f;
 	if (motion.is_dragon)
 	{
@@ -95,7 +97,7 @@ float CharacterView::choose(const Motion& motion)
 	if (!motion.is_on_ground)
 	{
 		const bool jumps = motion.vertical_speed > 1.0f;
-		if (jumps && was_on_ground)
+		if (jumps && (was_on_ground || was_swimming))
 		{
 			constexpr float high_speed = 11.0f;
 			if (motion.vertical_speed > high_speed) play(is_moving ? "Jump_F" : "Jump_Static");
@@ -121,6 +123,7 @@ void CharacterView::update(const Motion& motion, float seconds)
 {
 	const float rate = choose(motion);
 	was_on_ground = motion.is_on_ground;
+	was_swimming = motion.swims;
 	const float last_seconds = current_seconds;
 	current_seconds += seconds * rate;
 	if (const Clip& clip = get_clip(current); clip.animation) add_sounds(*clip.animation, last_seconds, motion.is_dead);

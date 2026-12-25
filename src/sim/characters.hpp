@@ -79,6 +79,8 @@ struct PlayerBody
 	bool can_be_attacked = true;
 	// those on the ground don't fight with it
 	bool is_dragon = false;
+	// everything misses it
+	bool evades = false;
 };
 
 // something bad that lasts for a while
@@ -214,7 +216,9 @@ public:
 			// somebody has healed a player; the damage of the blow is the part of all health
 			Healing,
 			// a player has smashed something, whose name is the text
-			Break
+			Break,
+			// something bad has happened to a player that lasts for a while; the game looks after it
+			Condition
 		};
 
 		Kind kind = Kind::OrderDone;
@@ -224,6 +228,7 @@ public:
 		CharacterId victim = no_character;
 		CharacterId attacker = no_character;
 		rpg::Blow blow;
+		std::optional<sim::Condition> condition = {};
 	};
 
 	std::size_t get_count() const { return characters.size(); }
@@ -584,6 +589,7 @@ private:
 	float get_radius(CharacterId id) const;
 	float get_height(CharacterId id) const;
 	float find_yaw(CharacterId id) const;
+	bool evades(CharacterId id) const { return id >= 0 && std::size_t(id) < players.size() && players[std::size_t(id)].evades; }
 	bool can_be_target(CharacterId id) const;
 	bool can_see(const Character& character, CharacterId other) const;
 	CharacterId find_enemy(const Character& character) const;

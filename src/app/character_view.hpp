@@ -78,6 +78,7 @@ private:
 	std::vector<model::Pose> last_poses;
 	std::vector<model::Pose> fade_poses;
 	float fade_seconds = 0.0f;
+	bool was_swimming = false;
 	bool was_on_ground = true;
 	// whoever was dead from the beginning lies there already
 	bool was_alive = false;

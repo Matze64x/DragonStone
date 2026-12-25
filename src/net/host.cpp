@@ -179,6 +179,7 @@ void Host::handle(Peer& peer, Message message)
 
 void Host::welcome(Peer& peer, Hello hello)
 {
+	if (unwanted_addresses.contains(peer.connection.get_address())) return refuse(peer, "The host has removed you from this game");
 	if (hello.protocol != protocol_version || hello.rules.version != rules.version) return refuse(peer, "The host has another version of the program. Both need the same one.");
 	if (hello.rules.files != rules.files) return refuse(peer, "The host has other game files. Both need the same edition of the game.");
 	uint32_t player = 1;
@@ -253,10 +254,12 @@ std::array<std::string, max_player_count> Host::get_names() const
 	return names;
 }
 
-void Host::remove(uint32_t player, const std::string& reason)
+void Host::remove(uint32_t player, const std::string& reason, bool stays_out)
 {
 	const auto peer = std::ranges::find(peers, std::optional(player), &Peer::player);
-	if (peer != peers.end()) refuse(*peer, reason);
+	if (peer == peers.end()) return;
+	if (stays_out && !peer->connection.get_address().empty()) unwanted_addresses.insert(peer->connection.get_address());
+	refuse(*peer, reason);
 }
 
 void Host::send_world(Bytes data)

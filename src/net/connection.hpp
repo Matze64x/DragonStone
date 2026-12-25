@@ -44,13 +44,15 @@ private:
 class Connection
 {
 public:
-	explicit Connection(Socket socket);
+	// with the address of the other side, if it matters
+	explicit Connection(Socket socket, std::string address = {});
 
 	void send(std::span<const std::byte> message);
 	void update();
 	// what has arrived can still be taken after it was closed
 	std::optional<std::vector<std::byte>> take_message();
 	bool is_open() const { return socket.is_valid(); }
+	const std::string& get_address() const { return address; }
 	// Tries to send the rest first. The other side may still lose the last message if it sends something itself in the meantime.
 	void close();
 	// The same without that, in two steps: nothing is sent after the first one, and the second one waits until the other side has closed its end as well.
@@ -59,6 +61,7 @@ public:
 
 private:
 	Socket socket;
+	std::string address;
 	std::vector<std::byte> outgoing;
 	std::vector<std::byte> incoming;
 	std::deque<std::vector<std::byte>> messages;

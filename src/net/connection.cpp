@@ -128,7 +128,7 @@ void Socket::close()
 	handle = none;
 }
 
-Connection::Connection(Socket new_socket) : socket(std::move(new_socket))
+Connection::Connection(Socket new_socket, std::string new_address) : socket(std::move(new_socket)), address(std::move(new_address))
 {
 	// commands are small and shouldn't wait for more
 	set_option(socket, IPPROTO_TCP, TCP_NODELAY, int(1));
@@ -278,7 +278,9 @@ Listener::Listener(uint16_t wanted_port, bool only_here)
 
 std::optional<Connection> Listener::accept()
 {
-	const NativeSocket native = ::accept(to_native(socket), nullptr, nullptr);
+	sockaddr_storage other{};
+	socklen_t size = sizeof(other);
+	const NativeSocket native = ::accept(to_native(socket), reinterpret_cast<sockaddr*>(&other), &size);
 #ifdef _WIN32
 	if (native == INVALID_SOCKET) return std::nullopt;
 #else
@@ -286,7 +288,9 @@ std::optional<Connection> Listener::accept()
 #endif
 	Socket accepted{Socket::Handle(native)};
 	if (!set_nonblocking(native)) return std::nullopt;
-	return Connection(std::move(accepted));
+	std::array<char, NI_MAXHOST> address{};
+	if (getnameinfo(reinterpret_cast<const sockaddr*>(&other), size, address.data(), socklen_t(address.size()), nullptr, 0, NI_NUMERICHOST) != 0) address[0] = 0;
+	return Connection(std::move(accepted), address.data());
 }
 
 struct Connector::State

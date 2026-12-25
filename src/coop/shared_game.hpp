@@ -65,6 +65,10 @@ public:
 	// whom the others wait for until they can join
 	std::vector<std::string> get_newcomer_names() const;
 	void send_chat(const std::string& text);
+	// For the host: everybody else, also those who still wait, with their numbers.
+	std::vector<std::pair<uint32_t, std::string>> get_guests() const;
+	// For the host: that one can't come back while this game is open. Does nothing if somebody else has the number by now.
+	void remove_guest(uint32_t player, const std::string& name);
 	// what people and the game said since the last time
 	std::vector<std::string> take_lines() { return std::exchange(lines, {}); }
 	// how often everybody went on from a snapshot, and how often that was because of a difference

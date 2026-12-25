@@ -294,3 +294,36 @@ TEST_CASE("the port can be used again at once, but not by two at the same time")
 	}
 	CHECK_NOTHROW(net::Host(port, rules, "Anna", true));
 }
+
+TEST_CASE("whoever the host removes for good can't come back")
+{
+	Session session;
+	session.add_client("Ben");
+	REQUIRE(session.are_all(net::Client::State::Waiting));
+	REQUIRE(session.begin("world", 5));
+	session.host.remove(1, "Go away", true);
+	REQUIRE(session.are_all(net::Client::State::Closed));
+	CHECK(session.clients[0]->get_error() == "Go away");
+	CHECK(session.wait_for([&] { return session.count<net::Host::Left>() == 1; }));
+	session.add_client("Ben");
+	CHECK(session.are_all(net::Client::State::Closed));
+	CHECK(session.count<net::Host::Joined>() == 1);
+	CHECK(session.host.get_names()[1].empty());
+}
+
+TEST_CASE("somebody without a connection can be removed as well")
+{
+	Session session;
+	session.add_client("Ben");
+	REQUIRE(session.are_all(net::Client::State::Waiting));
+	REQUIRE(session.begin("world", 5));
+	session.clients[0]->lose_connection();
+	session.clients.clear();
+	REQUIRE(session.wait_for([&] { return session.count<net::Host::Lost>() == 1; }));
+	CHECK(session.count<net::Host::Left>() == 0);
+	session.host.remove(1, "Go away", true);
+	CHECK(session.wait_for([&] { return session.count<net::Host::Left>() == 1; }));
+	session.add_client("Ben");
+	CHECK(session.are_all(net::Client::State::Closed));
+	CHECK(session.count<net::Host::Joined>() == 1);
+}

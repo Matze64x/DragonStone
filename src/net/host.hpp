@@ -6,6 +6,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -60,7 +61,8 @@ public:
 	uint16_t get_port() const { return listener.get_port(); }
 	// by player; empty where there is nobody
 	std::array<std::string, max_player_count> get_names() const;
-	void remove(uint32_t player, const std::string& reason);
+	// optionally for good: nobody from the same address can join again
+	void remove(uint32_t player, const std::string& reason, bool stays_out = false);
 
 	// Everybody goes on from there. Ticks may only be sent once all have loaded it.
 	void send_world(Bytes data);
@@ -120,6 +122,7 @@ private:
 	Rules rules;
 	std::string name;
 	std::vector<Peer> peers;
+	std::set<std::string> unwanted_addresses;
 	uint32_t world_number = 0;
 	// the message with the last one
 	std::vector<std::byte> world;

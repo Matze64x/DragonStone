@@ -63,6 +63,23 @@ std::string SharedGame::get_name(uint32_t player) const
 	return player >= names.size() || names[player].empty() ? std::format("Player {}", player + 1) : names[player];
 }
 
+std::vector<std::pair<uint32_t, std::string>> SharedGame::get_guests() const
+{
+	std::vector<std::pair<uint32_t, std::string>> guests;
+	if (!host) return guests;
+	const std::array<std::string, net::max_player_count> names = host->get_names();
+	for (std::size_t i = 1; i < names.size(); i++)
+	{
+		if (!names[i].empty()) guests.emplace_back(uint32_t(i), names[i]);
+	}
+	return guests;
+}
+
+void SharedGame::remove_guest(uint32_t player, const std::string& name)
+{
+	if (std::ranges::contains(get_guests(), std::pair(player, name))) host->remove(player, "The host has removed you from this game", true);
+}
+
 void SharedGame::add_line(const net::Chat& line)
 {
 	// those of the host already have its name, as the game itself also speaks for it

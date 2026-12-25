@@ -129,7 +129,9 @@ void MenuScreen::show_page()
 		case Page::Together:
 			add("Let others join", Kind::Open);
 			add("Play alone again", Kind::Close);
+			for (const std::pair<uint32_t, std::string>& guest : guests) add_page("Remove " + guest.second, Page::Remove).action.guest = guest;
 			break;
+		case Page::Remove: add("Yes, remove " + asked_guest.second, Kind::Remove).action.guest = asked_guest; break;
 		case Page::Load:
 			add("Load", Kind::Load).needs_save = true;
 			add_page("Delete", Page::Delete).needs_save = true;
@@ -153,7 +155,7 @@ void MenuScreen::show_page()
 		case Page::Sound: break;
 		case Page::Controls: add("The usual keys", Kind::None).resets_keys = true; break;
 	}
-	if (pages.size() > 1) add(pages.back() == Page::Overwrite || pages.back() == Page::Delete ? "No" : "Back", Kind::None);
+	if (pages.size() > 1) add(pages.back() == Page::Overwrite || pages.back() == Page::Delete || pages.back() == Page::Remove ? "No" : "Back", Kind::None);
 }
 
 MenuScreen::Action MenuScreen::choose(const Button& button)
@@ -169,6 +171,7 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 	{
 		// the questions are about the same list
 		const bool had_saves = shows_saves();
+		if (*button.page == Page::Remove) asked_guest = button.action.guest;
 		pages.push_back(*button.page);
 		if (shows_saves() && !had_saves) saves.open();
 		if (*button.page == Page::Join)
@@ -198,7 +201,7 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 	}
 	Action action = button.action;
 	if (button.needs_save && saves.get_selected()) action.save = *saves.get_selected();
-	if (action.kind == Action::Kind::None) go_back();
+	if (action.kind == Action::Kind::None || action.kind == Action::Kind::Remove) go_back();
 	if (action.kind == Action::Kind::Join)
 	{
 		action.address = address.data();
@@ -339,6 +342,14 @@ MenuScreen::Action MenuScreen::draw(bool can_save, const Together& together)
 {
 	constexpr float max_step = 0.05f;
 	seconds += std::min(ImGui::GetIO().DeltaTime, max_step);
+	if (guests != together.guests)
+	{
+		guests = together.guests;
+		// the bars don't have to slide out again
+		const float shown_seconds = seconds;
+		if (pages.back() == Page::Together) show_page();
+		seconds = shown_seconds;
+	}
 	for (Button& button : buttons)
 	{
 		const bool saves_game = button.action.kind == Action::Kind::Save || button.page == Page::Save || button.page == Page::Overwrite;
@@ -356,7 +367,18 @@ MenuScreen::Action MenuScreen::draw(bool can_save, const Together& together)
 	{
 		const ImVec2 screen = ImGui::GetIO().DisplaySize;
 		const float scale = screen.y / stage_height;
-		ImGui::GetBackgroundDrawList()->AddText(context.ui.text, 34.0f * scale, ImVec2(70.0f * scale, 560.0f * scale), selected_color, notice.c_str(), nullptr, 620.0f * scale);
+		ImDrawList& list = *ImGui::GetBackgroundDrawList();
+		constexpr float width = 620.0f;
+		const ImVec2 start(70.0f * scale, 560.0f * scale);
+		const ImVec2 extent = context.ui.text->CalcTextSizeA(34.0f * scale, 100000.0f, width * scale, notice.c_str());
+		list.AddRectFilled(ImVec2(start.x - 20.0f * scale, start.y - 16.0f * scale), ImVec2(start.x + extent.x + 20.0f * scale, start.y + extent.y + 16.0f * scale), IM_COL32(0, 0, 0, 190), 8.0f * scale);
+		list.AddText(context.ui.text, 34.0f * scale, start, selected_color, notice.c_str(), nullptr, width * scale);
+	}
+	if (pages.back() == Page::Remove)
+	{
+		const float scale = ImGui::GetIO().DisplaySize.y / stage_height;
+		ImGui::GetBackgroundDrawList()->AddText(context.ui.title, 48.0f * scale, ImVec2(90.0f * scale, 190.0f * scale), selected_color, std::format("Remove {} from the game?", asked_guest.second).c_str());
+		ImGui::GetBackgroundDrawList()->AddText(context.ui.text, 30.0f * scale, ImVec2(90.0f * scale, 260.0f * scale), label_color, "That player keeps the hero, but can't join this game again.");
 	}
 	const bool was_choosing_key = options.is_choosing_key();
 	const bool installs_update = draw_version_note(context, pages.front() == Page::Main);

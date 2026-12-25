@@ -1,9 +1,11 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/game_ui.hpp"
@@ -57,6 +59,8 @@ public:
 		Join,
 		// to let others into this one
 		Together,
+		// asks before a guest has to go
+		Remove,
 		Options,
 		// next to these, there is an OptionsPanel
 		Graphics,
@@ -76,6 +80,8 @@ public:
 			Join,
 			Open,
 			Close,
+			// a guest
+			Remove,
 			// back to the main menu
 			Leave,
 			Quit,
@@ -89,6 +95,8 @@ public:
 		// of a new game; the usual one if there is none
 		std::optional<game::LevelRequest> place;
 		std::string address = {};
+		// the number and name of the guest
+		std::pair<uint32_t, std::string> guest = {};
 	};
 	// who plays along
 	struct Together
@@ -97,6 +105,8 @@ public:
 		// in the game of somebody else
 		bool is_guest = false;
 		std::vector<std::string> lines = {};
+		// whom this player can remove, with their numbers
+		std::vector<std::pair<uint32_t, std::string>> guests = {};
 	};
 
 	explicit MenuScreen(MenuContext& context) : context(context), saves(context), options(context) {}
@@ -132,6 +142,9 @@ private:
 	std::vector<Button> buttons;
 	float seconds = 0.0f;
 	std::string notice;
+	// for whom there are buttons, and who is meant by the question
+	std::vector<std::pair<uint32_t, std::string>> guests;
+	std::pair<uint32_t, std::string> asked_guest;
 	// as it is typed
 	std::array<char, 128> address{};
 	std::array<char, 64> player_name{};

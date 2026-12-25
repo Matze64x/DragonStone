@@ -169,13 +169,24 @@ TEST_CASE("somebody joins a game, plays in it, is repaired, and leaves")
 	CHECK(run_until({&host, &guest}, [&] { return guest.level->name == "World/City/Main" && host.level->name == "World/City/Main" && guest.game->get_hero(0).gold == 5000; }));
 	CHECK(host.game->get_hero(1).gold == 123);
 
-	guest.shared.reset();
+	SECTION("by itself") { guest.shared.reset(); }
+	SECTION("because the host doesn't want it anymore")
+	{
+		REQUIRE(host.shared->get_guests() == std::vector<std::pair<uint32_t, std::string>>{{1, "Ben"}});
+		// somebody else is meant
+		host.shared->remove_guest(1, "Cleo");
+		CHECK(host.shared->get_guests().size() == 1);
+		host.shared->remove_guest(1, "Ben");
+		CHECK(host.shared->get_guests().empty());
+		CHECK(run_until({&host, &guest}, [&] { return guest.shared->is_closed(); }));
+		CHECK(guest.shared->get_error() == "The host has removed you from this game");
+		guest.shared.reset();
+	}
 	CHECK(run_until({&host}, [&]
 	{
 		put_back();
 		return host.game->get_player_count() == 1;
 	}));
-
 }
 
 TEST_CASE("whoever has another game or no hero can't join")

@@ -240,6 +240,7 @@ MenuScreen::Together GameView::describe_together() const
 	together.lines.push_back("Playing: " + names);
 	for (const std::string& name : shared->get_newcomer_names()) together.lines.push_back(name + " joins as soon as nobody fights or talks");
 	if (together.is_guest) return together;
+	together.guests = shared->get_guests();
 	together.lines.push_back("Others can join at one of these addresses:");
 	for (const std::string& address : own_addresses) together.lines.push_back("    " + address);
 	return together;
@@ -265,6 +266,8 @@ void GameView::draw_shared()
 	float y = 300.0f * scale;
 	for (const SharedLine& line : shared_lines)
 	{
+		// the menu has its own texts there
+		if (shows_menu) break;
 		const int alpha = int(std::clamp(line.seconds, 0.0f, 1.0f) * 255.0f);
 		draw_shaded(list, *context.ui.text, 28.0f * scale, ImVec2(40.0f * scale, y), IM_COL32(235, 220, 190, alpha), line.text, Alignment::Left);
 		y += 36.0f * scale;

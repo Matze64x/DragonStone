@@ -241,6 +241,9 @@ void GameView::act(const MenuScreen::Action& action)
 			break;
 		case Kind::Open: open_to_others(false); break;
 		case Kind::Close: close_to_others(); break;
+		case Kind::Remove:
+			if (shared) shared->remove_guest(action.guest.first, action.guest.second);
+			break;
 		// these are only in the main menu
 		case Kind::None:
 		case Kind::Begin:

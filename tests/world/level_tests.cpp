@@ -39,9 +39,11 @@ const TestElement quarter_turn{.name = "NiMatrix3", .attributes = {}, .children 
 TEST_CASE("what only blocks the way can't be seen, but what stops dragons glows")
 {
 	const auto make_prototype = [](const std::string& name) { return TestElement{.name = "sceneryitem", .attributes = {{"UUID", name}, {"NIFFile", "Assets\\Scenery\\" + name}}, .children = {{.name = "NXBFiles", .attributes = {}, .children = {{.name = "File", .attributes = {}, .children = {}, .text = {}}}, .text = {}}}, .text = {}}; };
-	const auto make_scenery = [](const std::string& prototype) { return TestElement{.name = "Scenery", .attributes = {{"PrototypeUUID", prototype}, {"UUID", prototype}, {"Scale", "1"}}, .children = {quarter_turn, make_vector("NiPoint3", "5", "6", "7")}, .text = {}}; };
-	const TestElement prototypes{.name = "root", .attributes = {}, .children = {{.name = "scenery", .attributes = {}, .children = {make_prototype("Rock"), make_prototype("P_Gameplay_FloorBlocker"), make_prototype("P_Gameplay_AntiDragonDevice")}, .text = {}}}, .text = {}};
-	const TestElement scenery{.name = "root", .attributes = {}, .children = {{.name = "CRpgStats_V2_SceneryManager", .attributes = {}, .children = {make_scenery("Rock"), make_scenery("P_Gameplay_FloorBlocker"), make_scenery("P_Gameplay_AntiDragonDevice")}, .text = {}}}, .text = {}};
+	const auto make_file = [](const std::string& name, const std::string& scale) { return TestElement{.name = "NXBFile", .attributes = {{"NXBFile", "Assets\\Scenery\\" + name}, {"NXBScale", scale}}, .children = {}, .text = {}}; };
+	const TestElement ivy{.name = "sceneryitem", .attributes = {{"UUID", "Ivy"}, {"NIFFile", "Assets\\Scenery\\Rock"}}, .children = {{.name = "NXBFiles", .attributes = {}, .children = {make_file("Ivy", "50"), make_file("P_FX\\P_FX_Emptyness", "120")}, .text = {}}}, .text = {}};
+	const auto make_scenery = [](const std::string& prototype, const std::string& scale = "1") { return TestElement{.name = "Scenery", .attributes = {{"PrototypeUUID", prototype}, {"UUID", prototype}, {"Scale", scale}}, .children = {quarter_turn, make_vector("NiPoint3", "5", "6", "7")}, .text = {}}; };
+	const TestElement prototypes{.name = "root", .attributes = {}, .children = {{.name = "scenery", .attributes = {}, .children = {make_prototype("Rock"), make_prototype("P_Gameplay_FloorBlocker"), make_prototype("P_Gameplay_AntiDragonDevice"), ivy}, .text = {}}}, .text = {}};
+	const TestElement scenery{.name = "root", .attributes = {}, .children = {{.name = "CRpgStats_V2_SceneryManager", .attributes = {}, .children = {make_scenery("Rock"), make_scenery("P_Gameplay_FloorBlocker"), make_scenery("P_Gameplay_AntiDragonDevice"), make_scenery("Ivy"), make_scenery("Ivy", "0.6")}, .text = {}}}, .text = {}};
 	const TemporaryDirectory directory;
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({
 		{"World\\Test\\Main\\StaticMeshes.nif", make_square_file()},
@@ -53,10 +55,13 @@ TEST_CASE("what only blocks the way can't be seen, but what stops dragons glows"
 	}))});
 	model::TextureCache textures(files);
 	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Test/Main", textures);
-	REQUIRE(level.placements.size() == 4);
+	REQUIRE(level.placements.size() == 6);
 	CHECK((level.placements[1].is_visible && level.placements[1].is_solid));
 	CHECK((!level.placements[2].is_visible && level.placements[2].is_solid));
 	CHECK((level.placements[3].is_visible && !level.placements[3].is_solid));
+	// one can walk through the large one
+	CHECK((level.placements[4].is_visible && !level.placements[4].is_solid));
+	CHECK(level.placements[5].is_solid);
 	CHECK(level.models[level.placements[3].model].meshes.at(0).material.is_force_field);
 }
 

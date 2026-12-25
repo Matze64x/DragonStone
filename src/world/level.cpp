@@ -263,9 +263,20 @@ private:
 		for (model::Mesh& mesh : level.models[model].meshes) mesh.material.ground = ground->second;
 	}
 
-	static bool has_children(const std::optional<formats::XmlElement>& element)
+	// Whether scenery of this scale can be bumped into: there is a file for collisions for some scales, and the closest one counts. An empty one is for what can be walked through.
+	static bool is_solid_at(const std::optional<formats::XmlElement>& collision_files, float scale)
 	{
-		return element && element->get_children().begin() != element->get_children().end();
+		if (!collision_files) return false;
+		bool is_solid = false;
+		float best_error = std::numeric_limits<float>::max();
+		for (const formats::XmlElement file : collision_files->get_children())
+		{
+			const float error = std::abs(parse_float(file.find_attribute("NXBScale").value_or("100")) / 100.0f - scale);
+			if (error >= best_error) continue;
+			best_error = error;
+			is_solid = !formats::to_lower(file.find_attribute("NXBFile").value_or("")).ends_with("p_fx_emptyness");
+		}
+		return is_solid;
 	}
 
 	void add_items()
@@ -331,8 +342,7 @@ private:
 		{
 			std::string file;
 			float max_distance = 0.0f;
-			// only what has a file for collisions
-			bool is_solid = false;
+			std::optional<formats::XmlElement> collision_files;
 		};
 		std::unordered_map<std::string_view, Prototype> prototypes;
 		for (const formats::XmlElement group : prototype_document->get_root().get_children())
@@ -345,7 +355,7 @@ private:
 				constexpr std::string_view source_directory = "assets/";
 				std::string path = formats::normalize_path(*file);
 				if (path.starts_with(source_directory)) path = "win32/scenery/" + path.substr(source_directory.size());
-				prototypes.emplace(*name, Prototype{.file = path + ".item", .max_distance = parse_float(prototype.find_attribute("CullDistance").value_or("0")), .is_solid = has_children(prototype.find_child("NXBFiles"))});
+				prototypes.emplace(*name, Prototype{.file = path + ".item", .max_distance = parse_float(prototype.find_attribute("CullDistance").value_or("0")), .collision_files = prototype.find_child("NXBFiles")});
 			}
 		}
 		for (const formats::XmlElement scenery : list->get_children())
@@ -360,9 +370,10 @@ private:
 			}
 			const std::optional<std::size_t> model = load_model(prototype->second.file);
 			if (!model) continue;
-			glm::mat4 transform(read_rotation(*rotation) * parse_float(get_attribute(scenery, "Scale")));
+			const float scale = parse_float(get_attribute(scenery, "Scale"));
+			glm::mat4 transform(read_rotation(*rotation) * scale);
 			transform[3] = glm::vec4(read_vector(*place), 1.0f);
-			Placement placement{.name = std::string(scenery.find_attribute("UUID").value_or("")), .model = *model, .transform = transform, .is_solid = prototype->second.is_solid};
+			Placement placement{.name = std::string(scenery.find_attribute("UUID").value_or("")), .model = *model, .transform = transform, .is_solid = is_solid_at(prototype->second.collision_files, scale)};
 			// Their textures are only there for the level's makers. Those against dragons glow. The domes don't stop anybody else, but the walls do.
 			const std::string& file = prototype->second.file;
 			const bool is_against_dragons = file.contains("antidragondevice");

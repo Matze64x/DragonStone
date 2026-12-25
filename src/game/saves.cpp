@@ -66,6 +66,11 @@ void Game::load(SaveData data)
 	story_machine->restore(std::move(data.story));
 	character_records = std::move(data.character_records);
 	item_records = std::move(data.item_records);
+	// older versions forgot what the dead had
+	for (const auto& [name, record] : character_records)
+	{
+		if (record.is_dead) leave_belongings(name);
+	}
 	hidden_scenery = std::move(data.hidden_scenery);
 	global_events = std::move(data.global_events);
 	dialog_flags = std::move(data.dialog_flags);

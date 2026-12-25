@@ -49,6 +49,8 @@ struct Item
 	bool is_locked = false;
 	// Whoever takes it, or something out of it, steals it from this one. Only the story knows who that is; may be empty.
 	std::string owner;
+	// What fits this lock, or the lock that this key fits, in lower case. Empty for most.
+	std::string key;
 	// of the lock, for those who can pick it; 0 if nobody can
 	int lock_level = 0;
 	bool can_pick_up = false;
@@ -64,8 +66,15 @@ struct Item
 	std::string pieces_file;
 };
 
-// The kinds of the items that the story knows, by their names; both in lower case.
-std::unordered_map<std::string, std::string> load_story_items(const formats::GameFiles& files, Episode episode);
+// what matters about an item wherever it is, all in lower case
+struct ItemKind
+{
+	std::string prototype;
+	// see Item::key
+	std::string key;
+};
+// of the items that the story knows and of all keys, by their ids
+std::unordered_map<std::string, ItemKind> load_known_items(const formats::GameFiles& files, Episode episode);
 // Those that are in a level at the beginning; the problems get what is missing.
 std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
 } // namespace world

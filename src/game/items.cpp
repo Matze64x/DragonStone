@@ -113,7 +113,7 @@ void Game::use_item(const world::Item& item)
 	if (!is_item_visible(item)) return;
 	const auto record = item_records.find(item.id);
 	const bool is_locked = record != item_records.end() && record->second.is_locked ? *record->second.is_locked : item.is_locked;
-	if (is_locked)
+	if (is_locked && !unlock(item))
 	{
 		if (item.lock_level == 0) return show_notice("It is locked.");
 		if (rpg::get_skill_level(heroes.front(), "lockpick") < item.lock_level) return show_notice(std::format("It is locked. To pick the lock, you need level {} of that skill.", item.lock_level));
@@ -126,10 +126,30 @@ void Game::use_item(const world::Item& item)
 	if (item.type == "Container") return open(item);
 	if (!item.can_pick_up) return;
 	steal_from(item.owner);
-	if (item.belongs_to_story) return give_item(item.id, player_name);
+	// which key it is matters as well
+	if (item.belongs_to_story || !item.key.empty()) return give_item(item.id, player_name);
 	item_records[item.id].owner = player_name;
 	visibility_version++;
 	receive({.prototype = formats::to_lower(item.prototype), .name = {}, .amount = 1});
+}
+
+bool Game::unlock(const world::Item& item)
+{
+	const auto key = std::ranges::find_if(known_items, [&](const auto& known)
+	{
+		if (item.key.empty() || known.second.key != item.key) return false;
+		const auto record = item_records.find(known.first);
+		return record != item_records.end() && record->second.owner == player_name;
+	});
+	if (key == known_items.end()) return false;
+	const std::string title = get_title({.prototype = key->second.prototype, .name = {}, .amount = 1});
+	item_records[item.id].is_locked = false;
+	// those from older saved games have no name
+	rpg::Inventory& inventory = heroes.front().inventory;
+	if (std::ranges::none_of(inventory.get_bag(), [&](const rpg::ItemStack& stack) { return stack.name == key->first; })) inventory.remove(key->second.prototype, 1);
+	give_item(key->first, "nobody");
+	show_notice(std::format("Unlocked with: {}", title));
+	return true;
 }
 
 void Game::use_door(const world::Item& door)
@@ -403,6 +423,14 @@ void Game::consume(std::size_t number)
 CharacterRecord& Game::stock_trader(const std::string& name)
 {
 	CharacterRecord& record = character_records[name];
+	// what the story gave to it
+	for (const auto& [item, item_record] : item_records)
+	{
+		const auto known = item_record.owner == name ? known_items.find(item) : known_items.end();
+		const world::ItemPrototype* const prototype = known == known_items.end() ? nullptr : item_data.find(known->second.prototype);
+		if (!prototype || prototype->type == "QuestItem" || std::ranges::contains(record.goods, item, &rpg::ItemStack::name)) continue;
+		record.goods.push_back({.prototype = known->second.prototype, .name = item, .amount = 1});
+	}
 	const auto source = all_characters.find(name);
 	if (record.has_inventory || source == all_characters.end()) return record;
 	record.has_inventory = true;
@@ -520,17 +548,18 @@ void Game::give_item(const std::string& item, const std::string& owner)
 	if (last_owner == owner) return;
 	visibility_version++;
 	if (collision) collision->set_solid("item/" + item, owner.empty());
-	const auto prototype = story_items.find(item);
-	const rpg::ItemStack stack{.prototype = prototype == story_items.end() ? item : prototype->second, .name = item, .amount = 1};
+	const auto known = known_items.find(item);
+	const rpg::ItemStack stack{.prototype = known == known_items.end() ? item : known->second.prototype, .name = item, .amount = 1};
 	if (last_owner == player_name)
 	{
 		if (heroes.front().inventory.remove_named(item)) outfit_version++;
 		raise("CharacterItemRemovedFromInventory", {std::string(player_object), "ITEM_" + item});
 	}
+	else if (const auto seller = character_records.find(last_owner); seller != character_records.end()) std::erase_if(seller->second.goods, [&](const rpg::ItemStack& other) { return other.name == item; });
 	else if (const auto container = item_records.find(last_owner); container != item_records.end()) std::erase_if(container->second.contents, [&](const rpg::ItemStack& other) { return other.name == item; });
 	if (owner == player_name) receive(stack);
-	// characters have no bags yet
-	else if (story_items.contains(owner)) item_records[owner].contents.push_back(stack);
+	else if (known_items.contains(owner)) item_records[owner].contents.push_back(stack);
+	else if (const auto character = character_records.find(owner); character != character_records.end() && character->second.is_dead) leave_belongings(owner);
 }
 
 void Game::give_experience(int64_t amount)

@@ -55,6 +55,7 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 		item.transform = glm::mat4(read_rotation(*rotation));
 		item.transform[3] = glm::vec4(read_vector(*position), 1.0f);
 		item.is_locked = source.find_attribute("IsLocked").value_or("0") != "0";
+		item.key = formats::to_lower(source.find_attribute("FunctionParameter").value_or(""));
 		item.lock_level = int(parse_float(source.find_attribute("LockpickLevel").value_or("0")));
 		item.can_pick_up = prototype->second.can_pick_up;
 		item.owner = source.find_attribute("ItemOwnerUUID").value_or("");
@@ -85,12 +86,16 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 	return items;
 }
 
-std::unordered_map<std::string, std::string> load_story_items(const formats::GameFiles& files, Episode episode)
+std::unordered_map<std::string, ItemKind> load_known_items(const formats::GameFiles& files, Episode episode)
 {
-	std::unordered_map<std::string, std::string> items;
+	std::unordered_map<std::string, ItemKind> items;
 	visit_all_contents(files, episode, "Items", [&](const formats::XmlElement& source, bool belongs_to_story)
 	{
-		if (belongs_to_story) items.try_emplace(formats::to_lower(get_attribute(source, "UUID")), formats::to_lower(get_attribute(source, "PrototypeUUID")));
+		std::string key = formats::to_lower(source.find_attribute("FunctionParameter").value_or(""));
+		if (!belongs_to_story && key.empty()) return;
+		const std::string name(get_attribute(source, "UUID"));
+		const std::string level = make_level_directory(get_attribute(source, "RegionName"), source.find_attribute("SubRegionName").value_or(""));
+		items.try_emplace(formats::to_lower(belongs_to_story ? name : std::format("{}/{}", level, name)), ItemKind{.prototype = formats::to_lower(get_attribute(source, "PrototypeUUID")), .key = std::move(key)});
 	});
 	return items;
 }

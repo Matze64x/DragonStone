@@ -444,8 +444,8 @@ private:
 	world::Factions factions;
 	world::Factions original_factions;
 	std::map<std::pair<std::string, std::string>, int> faction_changes;
-	// the kinds of those that the story knows
-	std::unordered_map<std::string, std::string> story_items;
+	// those that the story knows, and all keys
+	std::unordered_map<std::string, world::ItemKind> known_items;
 
 	// what is kept; all names are in lower case, items have their ids
 	std::unordered_map<std::string, CharacterRecord> character_records;
@@ -661,6 +661,12 @@ private:
 	// one that the story knows; the owner is a character, a container or nobody
 	void give_item(const std::string& item, const std::string& owner);
 	void use_door(const world::Item& door);
+	// uses up the key for the lock, if the players have it
+	bool unlock(const world::Item& item);
+	// what the dead have, as an item with contents
+	static std::string get_body_id(const std::string& name);
+	// what the story gave to a character is found with its body
+	void leave_belongings(const std::string& name);
 	// returns false if there is no such creature
 	bool begin_summoning(const std::string& creature, int creature_level, float seconds, std::size_t max_count = 1);
 	void dismiss(const Summon& summon);

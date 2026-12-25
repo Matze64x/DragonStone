@@ -711,6 +711,7 @@ void Game::call_character_dies(Values parameters)
 	// the story is told as soon as it is reported
 	if (const std::optional<std::size_t> character = find_character(name)) return simulation->get_characters()->kill(*character, sim::no_character);
 	record.is_dead = true;
+	leave_belongings(name);
 	raise("CharacterIsKilled", {"CHARACTER_" + name});
 }
 

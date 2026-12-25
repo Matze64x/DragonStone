@@ -172,9 +172,17 @@ TEST_CASE("players take things, open containers and put on clothes")
 		make_element("item", {{"UUID", "Apple"}, {"ItemType", "Consumable"}, {"CanPickUp", "1"}, {"CanInteract", "1"}}),
 		make_element("item", {{"UUID", "Coat"}, {"ItemType", "Armor"}, {"CanPickUp", "1"}, {"VisualUUID", "CoatVisual"}}, {make_element("preferredslots", {}, {make_element("preferredslot", {{"PreferredSlot", "torso"}})})}),
 		make_element("item", {{"UUID", "IT_Gold"}, {"ItemType", "Gold"}}),
+		make_element("item", {{"UUID", "Key"}, {"ItemType", "Key"}, {"CanPickUp", "1"}}),
 		make_element("item", {{"UUID", "Chest"}, {"ItemType", "Container"}, {"CanInteract", "1"}, {"InventoryPrototype", "ChestContents"}})
 	});
 	const auto make_slot = [](const std::string& item, const std::string& amount, const std::string& is_worn) { return make_element("prototypeslots", {}, {make_element("prototypeslot", {{"ItemUUID", item}, {"A", amount}, {"E", is_worn}})}); };
+	const auto make_lock = [](const std::string& name, const std::string& prototype, int number, const std::string& lock, const std::string& is_locked)
+	{
+		TestElement item = make_item(name, prototype, number);
+		item.attributes.emplace_back("FunctionParameter", lock);
+		item.attributes.emplace_back("IsLocked", is_locked);
+		return item;
+	};
 	const TemporaryDirectory directory;
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({
 		{episode + "story\\story.div.osi", make_story()},
@@ -182,7 +190,7 @@ TEST_CASE("players take things, open containers and put on clothes")
 		{episode + "rpgstats_itemvisualprototypes.xml", make_xml(make_element("visuals", {}, {make_element("itemvisual", {{"UUID", "CoatVisual"}, {"ModelManagerName", "M_Torso_Coat"}, {"Folder", ""}, {"NifFileName", ""}})}))},
 		{episode + "rpgstats_inventoryprototypes.xml", make_xml(make_element("inventoryprototypes", {}, {make_element("inventory", {{"UUID", "ChestContents"}}, {make_slot("Coat", "1", "0"), make_slot("IT_Gold", "30", "0")}), make_element("inventory", {{"UUID", "Player"}}, {make_slot("Coat", "1", "1")})}))},
 		{episode + "Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("GoldenApple", "Apple", 1)}))},
-		{episode + "Regions\\Valley\\Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("Apple_01", "Apple", 2), make_item("Chest_01", "Chest", 3)}))},
+		{episode + "Regions\\Valley\\Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("Apple_01", "Apple", 2), make_item("Chest_01", "Chest", 3), make_lock("Chest_02", "Chest", 4, "Secret", "1"), make_lock("Chest_03", "Chest", 5, "Other", "1"), make_lock("Key_01", "Key", 6, "secret", "0")}))},
 		{"Scripts\\CoreLibrary.lua", "--"},
 		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
 	}))});
@@ -205,7 +213,7 @@ TEST_CASE("players take things, open containers and put on clothes")
 	use(1);
 	use(2);
 	CHECK(hero.inventory.count("apple") == 2);
-	REQUIRE(level.items.size() == 3);
+	REQUIRE(level.items.size() == 6);
 	CHECK_FALSE(game.is_item_visible(level.items[0]));
 	CHECK_FALSE(game.is_item_visible(level.items[1]));
 	// there is nothing left
@@ -224,6 +232,18 @@ TEST_CASE("players take things, open containers and put on clothes")
 	// one doesn't look into it again
 	use(3);
 	CHECK_FALSE(game.find_target(0));
+
+	// a key opens one lock
+	use(4);
+	CHECK_FALSE(game.get_open_container());
+	use(6);
+	CHECK(hero.inventory.count("key") == 1);
+	use(5);
+	CHECK_FALSE(game.get_open_container());
+	use(4);
+	CHECK(game.get_open_container());
+	CHECK(hero.inventory.count("key") == 0);
+	tick({.command = game::PlayerInput::Command{.kind = Kind::CloseContainer}});
 
 	const uint64_t version = game.get_outfit_version();
 	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeOff, .slot = "torso"}});
@@ -285,6 +305,7 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({
 		{episode + "story\\story.div.osi", make_story()},
 		{episode + "rpgstats_characterprototypes.xml", make_xml(make_element("Characters", {}, {make_prototype("Weak", "1"), make_prototype("Strong", "1000")}))},
+		{episode + "Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {make_item("Locket", "Jewel", 9)}))},
 		{episode + "rpgstats_alignments.xml", make_xml(make_element("Alignments", {}, {make_element("Rules", {}, {make_element("Rule", {{"First", "Evil"}, {"Second", "Player"}, {"Value", "0"}})}), make_element("Groups", {}, {make_element("Group", {{"GroupName", "Trolls"}}, {make_element("Parent", {{"ParentName", "Evil"}})})})}))},
 		{episode + "Regions\\Valley\\Characters\\a.xml", make_xml(make_element("CRpgStats_V2_CharacterManager", {}, {make_character("Troll_1", "Weak", 1), make_character("Troll_2", "Strong", 5)}))},
 		{"Scripts\\CoreLibrary.lua", "--"},
@@ -356,6 +377,18 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	CHECK_FALSE(other.get_message());
 	CHECK_FALSE(other.take_autosave_request());
 	CHECK(game::write_save(other.save()) == save);
+
+	// what the story gave to it is still there later
+	game::SaveData data = game::read_save(save);
+	data.item_records["locket"].owner = "troll_1";
+	other.load(std::move(data));
+	other.enter(level);
+	other.request_level({.level_directory = "World/Valley/Main"});
+	other.enter(level);
+	CHECK(other.get_simulation()->get_characters()->get_state(0).is_on_stage);
+	CHECK(other.get_simulation()->get_characters()->get_state(0).is_dead);
+	for (int i = 0; i < 600 && !other.has_loot(0); i++) other.tick({});
+	CHECK(other.has_loot(0));
 }
 
 TEST_CASE("groups of enemies appear near the players and stay dead")

@@ -23,10 +23,6 @@ bool is_player(sim::CharacterId id)
 	return id >= 0 && id < sim::first_character_id;
 }
 
-std::string get_body_id(const std::string& name)
-{
-	return "body/" + formats::to_lower(name);
-}
 } // namespace
 
 std::string Game::get_weapon_name(std::size_t player) const
@@ -197,7 +193,9 @@ void Game::handle_death(const sim::Characters::Report& report)
 	if (source.building) return destroy_building(source);
 	ItemRecord& body = item_records[get_body_id(name)];
 	body.has_treasure = true;
+	body.position = simulation->get_characters()->get_state(report.character).position;
 	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
+	leave_belongings(name);
 	const std::string victim = "CHARACTER_" + source.name;
 	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
 	if (const std::string attacker = get_object(report.attacker); !attacker.empty())
@@ -207,6 +205,25 @@ void Game::handle_death(const sim::Characters::Report& report)
 	}
 	raise("CharacterIsKilled", {victim});
 	raise("CharacterPrototypeIsKilled", {prototype});
+}
+
+std::string Game::get_body_id(const std::string& name)
+{
+	return "body/" + formats::to_lower(name);
+}
+
+void Game::leave_belongings(const std::string& name)
+{
+	const std::string body = get_body_id(name);
+	std::vector<rpg::ItemStack> belongings;
+	for (auto& [item, record] : item_records)
+	{
+		const auto known = record.owner == name ? known_items.find(item) : known_items.end();
+		if (known == known_items.end()) continue;
+		belongings.push_back({.prototype = known->second.prototype, .name = item, .amount = 1});
+		record.owner = body;
+	}
+	if (!belongings.empty()) item_records[body].contents.append_range(std::move(belongings));
 }
 
 bool Game::has_loot(std::size_t character) const

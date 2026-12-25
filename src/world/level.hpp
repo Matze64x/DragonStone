@@ -76,6 +76,9 @@ struct Level
 	// by model, for those that can move, such as doors and levers
 	std::unordered_map<std::size_t, std::vector<model::Animation>> model_animations;
 
+	// by model, for those that move all the time, such as fish and mills
+	std::unordered_map<std::size_t, std::vector<model::Animation>> movements;
+
 	// ignores the case; null if the item can't do it
 	const model::Animation* find_animation(std::size_t item, std::string_view animation_name) const;
 	// what couldn't be loaded and is left out, for the log

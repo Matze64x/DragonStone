@@ -395,6 +395,8 @@ struct NifController
 		Emitter,
 		ModifierActive,
 		GravityStrength,
+		// where a node is
+		Transform,
 		MaterialColor,
 		Alpha,
 		TextureTransform,

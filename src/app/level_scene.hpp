@@ -87,5 +87,13 @@ private:
 	std::vector<std::optional<std::size_t>> item_instances;
 	// of those that turn, by item
 	std::unordered_map<std::size_t, std::vector<glm::mat4>> turned_nodes;
+	// a model that moves all the time
+	struct Movement
+	{
+		std::size_t model = 0;
+		// with the nodes of their tracks
+		std::vector<std::pair<const model::Animation*, std::vector<std::optional<uint32_t>>>> animations;
+	};
+	std::vector<Movement> movements;
 };
 } // namespace app

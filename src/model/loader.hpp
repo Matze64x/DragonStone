@@ -21,6 +21,8 @@ struct AnimatedModel
 {
 	Model model;
 	std::vector<Animation> animations;
+	// what goes on all the time, see read_own_movements()
+	std::vector<Animation> movements;
 	// KFM files with more of them, which others with the same skeleton use as well
 	std::vector<std::string> animation_files;
 };

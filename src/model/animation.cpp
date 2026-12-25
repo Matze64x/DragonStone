@@ -234,4 +234,25 @@ std::vector<Animation> read_animations(const formats::NifFile& file)
 	}
 	return animations;
 }
+
+std::vector<Animation> read_own_movements(const formats::NifFile& file)
+{
+	std::vector<formats::NifSequence> sequences;
+	for (const formats::NifBlock& block : file.blocks)
+	{
+		const formats::NifNode* const node = std::get_if<formats::NifNode>(&block);
+		const formats::NifController* const controller = node ? file.find<formats::NifController>(node->controller) : nullptr;
+		if (!controller || controller->kind != formats::NifController::Kind::Transform || node->name.empty() || !(controller->stop_time > controller->start_time)) continue;
+		// those that a sequence moves have the pose only
+		const formats::NifTransformInterpolator* const interpolator = file.find<formats::NifTransformInterpolator>(controller->interpolator);
+		if (interpolator ? !file.find<formats::NifTransformKeys>(interpolator->keys) : !file.find<formats::NifTransformSpline>(controller->interpolator)) continue;
+		const auto fits = [&](const formats::NifSequence& sequence) { return sequence.cycle == controller->get_cycle() && sequence.frequency == controller->frequency && sequence.start_time == controller->start_time && sequence.stop_time == controller->stop_time; };
+		auto sequence = std::ranges::find_if(sequences, fits);
+		if (sequence == sequences.end()) sequence = sequences.insert(sequences.end(), formats::NifSequence{.name = "own movement", .cycle = controller->get_cycle(), .frequency = controller->frequency, .start_time = controller->start_time, .stop_time = controller->stop_time});
+		sequence->tracks.push_back({.interpolator = controller->interpolator, .node = node->name});
+	}
+	std::vector<Animation> movements;
+	for (const formats::NifSequence& sequence : sequences) movements.emplace_back(file, sequence);
+	return movements;
+}
 } // namespace model

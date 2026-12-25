@@ -661,6 +661,7 @@ NifController read_controller(BlockReader& reader, NifController::Kind kind)
 		case Kind::ModifierActive:
 		case Kind::GravityStrength: controller.modifier = reader.read_string(); break;
 		case Kind::MaterialColor: controller.target = reader.read_u16(); break;
+		case Kind::Transform:
 		case Kind::Alpha: break;
 		case Kind::TextureTransform:
 			// whether it is one of the shader's
@@ -916,6 +917,7 @@ const std::unordered_map<std::string_view, ReadBlock> block_readers{
 	{"NiPSysEmitterCtlr", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::Emitter); }},
 	{"NiPSysModifierActiveCtlr", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::ModifierActive); }},
 	{"NiPSysGravityStrengthCtlr", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::GravityStrength); }},
+	{"NiTransformController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::Transform); }},
 	{"NiMaterialColorController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::MaterialColor); }},
 	{"NiAlphaController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::Alpha); }},
 	{"NiTextureTransformController", [](BlockReader& reader) -> NifBlock { return read_controller(reader, NifController::Kind::TextureTransform); }},

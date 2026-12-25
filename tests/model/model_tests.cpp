@@ -239,6 +239,38 @@ TEST_CASE("an animation follows its curve from the first to the last point")
 	}
 }
 
+TEST_CASE("nodes move on their own, each group with the same length together")
+{
+	NifWriter writer;
+	const uint32_t spline = writer.add_spline({-32767, -32767, 0, 32767, 32767}, 2.0f);
+	const uint32_t first = writer.add_transform_controller(spline, 2.0f);
+	const uint32_t second = writer.add_transform_controller(spline, 1.0f);
+	const uint32_t still = writer.add_transform_controller(nothing, 2.0f);
+	writer.add_node("Fish", {}, {0.0f, 0.0f, 0.0f}, 0, first);
+	writer.add_node("Shoal", {}, {0.0f, 0.0f, 0.0f}, 0, first);
+	writer.add_node("Bird", {}, {0.0f, 0.0f, 0.0f}, 0, second);
+	writer.add_node("Stone", {}, {0.0f, 0.0f, 0.0f}, 0, still);
+	writer.add_node("Tree", {});
+	const std::vector<model::Animation> movements = model::read_own_movements(formats::read_nif(writer.finish()));
+	REQUIRE(movements.size() == 2);
+	CHECK(movements[0].get_duration() == 2.0f);
+	CHECK(movements[1].get_duration() == 1.0f);
+
+	model::Model model;
+	model.nodes = {{.name = "Fish", .parent = std::nullopt, .pose = {}}, {.name = "Shoal", .parent = std::nullopt, .pose = {}}, {.name = "Bird", .parent = std::nullopt, .pose = {}}, {.name = "Stone", .parent = std::nullopt, .pose = {}}};
+	const std::vector<std::optional<uint32_t>> nodes = movements[0].find_nodes(model);
+	CHECK(nodes == std::vector<std::optional<uint32_t>>{0, 1});
+	std::vector<model::Pose> poses = model.get_poses();
+	movements[0].apply(1.0f, nodes, poses);
+	CHECK(poses[0].translation.x == Approx(50.0f));
+	CHECK(poses[3].translation.x == 0.0f);
+	// the file may refer to itself
+	NifWriter damaged;
+	const uint32_t loop = damaged.add_transform_controller(0, 1.0f);
+	damaged.add_node("Loop", {}, {0.0f, 0.0f, 0.0f}, 0, loop);
+	CHECK(model::read_own_movements(formats::read_nif(damaged.finish())).empty());
+}
+
 TEST_CASE("an animation whose curve has too few points is rejected")
 {
 	NifWriter writer;

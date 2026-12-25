@@ -69,6 +69,7 @@ std::optional<std::string> LevelScene::read(world::Episode episode, const std::s
 	item_instances.clear();
 	turned_nodes.clear();
 	node_places.clear();
+	movements.clear();
 	material_states.clear();
 	models.clear();
 	particles.clear();
@@ -103,6 +104,11 @@ void LevelScene::show(const std::string& lighting_name)
 		particles.add_model(models[i], model);
 		node_places.push_back(model.place_nodes(model.get_poses()));
 		material_states.emplace_back(std::ranges::all_of(model.meshes, [](const model::Mesh& mesh) { return mesh.material.is_constant(); }) ? 0 : model.meshes.size());
+	}
+	for (const auto& [number, animations] : level.movements)
+	{
+		Movement& movement = movements.emplace_back(Movement{.model = number, .animations = {}});
+		for (const model::Animation& animation : animations) movement.animations.emplace_back(&animation, animation.find_nodes(level.models[number]));
 	}
 	filter([](const std::string&) { return true; }, [](const world::Item& item) { return std::optional(item.transform); });
 
@@ -190,6 +196,14 @@ std::vector<render::ModelInstance>& LevelScene::collect_instances(glm::vec3 came
 	for (std::size_t i = 0; i < material_states.size(); i++)
 	{
 		for (std::size_t j = 0; j < material_states[i].size(); j++) material_states[i][j] = model::get_state(level.models[i].meshes[j].material, environment.seconds);
+	}
+	for (const Movement& movement : movements)
+	{
+		const model::Model& model = level.models[movement.model];
+		std::vector<model::Pose> poses = model.get_poses();
+		for (const auto& [animation, nodes] : movement.animations) animation->apply(environment.seconds, nodes, poses);
+		// the instances refer to these
+		std::ranges::copy(model.place_nodes(poses), node_places[movement.model].begin());
 	}
 	for (std::size_t i = 0; i < item_instances.size(); i++)
 	{

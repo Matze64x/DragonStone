@@ -173,6 +173,7 @@ private:
 		if (loaded)
 		{
 			found->second = add_model(std::move(loaded->model));
+			if (!loaded->movements.empty()) level.movements.emplace(*found->second, std::move(loaded->movements));
 			if (!loaded->animations.empty()) level.model_animations.emplace(*found->second, std::move(loaded->animations));
 		}
 		else level.problems.push_back(std::format("{}: {}", name, loaded.error()));

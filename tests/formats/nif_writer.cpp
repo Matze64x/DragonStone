@@ -43,11 +43,11 @@ std::vector<std::byte> NifWriter::finish() const
 	return make_gamebryo_file(blocks, strings);
 }
 
-void NifWriter::append_placed(std::vector<std::byte>& data, const std::string& name, uint32_t flags, const std::vector<float>& translation, const std::vector<uint32_t>& properties)
+void NifWriter::append_placed(std::vector<std::byte>& data, const std::string& name, uint32_t flags, const std::vector<float>& translation, const std::vector<uint32_t>& properties, uint32_t controller)
 {
 	append_u32(data, add_string(name));
 	append_references(data, {});
-	append_u32(data, nothing);
+	append_u32(data, controller);
 	append_u16(data, flags);
 	append_floats(data, translation);
 	append_floats(data, {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f});
@@ -55,13 +55,25 @@ void NifWriter::append_placed(std::vector<std::byte>& data, const std::string& n
 	append_u32(data, nothing);
 }
 
-uint32_t NifWriter::add_node(const std::string& name, const std::vector<uint32_t>& children, std::vector<float> translation, uint32_t flags)
+uint32_t NifWriter::add_node(const std::string& name, const std::vector<uint32_t>& children, std::vector<float> translation, uint32_t flags, uint32_t controller)
 {
 	std::vector<std::byte> data;
-	append_placed(data, name, flags, translation, {});
+	append_placed(data, name, flags, translation, {}, controller);
 	append_references(data, children);
 	append_references(data, {});
 	return add("NiNode", data);
+}
+
+uint32_t NifWriter::add_transform_controller(uint32_t interpolator, float stop_time)
+{
+	std::vector<std::byte> data;
+	append_u32(data, nothing);
+	// active, from the beginning again and again
+	append_u16(data, 8);
+	append_floats(data, {1.0f, 0.0f, 0.0f, stop_time});
+	append_u32(data, nothing);
+	append_u32(data, interpolator);
+	return add("NiTransformController", data);
 }
 
 uint32_t NifWriter::add_square_data(bool has_colors)

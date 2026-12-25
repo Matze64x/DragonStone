@@ -75,4 +75,6 @@ private:
 
 // all animations of a file, in their order
 std::vector<Animation> read_animations(const formats::NifFile& file);
+// How the nodes of a file move all the time without being told to, such as the sails of a mill. One for each length, as they are repeated on their own.
+std::vector<Animation> read_own_movements(const formats::NifFile& file);
 } // namespace model

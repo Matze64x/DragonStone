@@ -863,6 +863,7 @@ AnimatedModel load_model_alone(const formats::GameFiles& files, const formats::C
 	}
 	add_roots(builder, file, key);
 	result.animations = read_animations(file);
+	result.movements = read_own_movements(file);
 	return result;
 }
 

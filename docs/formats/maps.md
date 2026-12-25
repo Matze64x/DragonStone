@@ -40,3 +40,4 @@ of them; that of the markers is `SaveLoadPreMisc - CGameLogic_MapMarker_Manager`
 | u32 | 0xffffffff |
 
 A string is its length (u32) and its characters. The original adds the markers of the waypoint shrines when the player finds them; `waypoints.xml` has their titles and the names of the points in front of them. Each has the item that players use there (`ItemUUID`) and the trigger where they arrive (`DestinationTrigger`).
+It also makes markers for doors that lead to another level, with the kind `Entrance` and the title of the door (`AutoMarker_RegionSwapDoor_<door>`); the story shows them with `ItemActivateDoorMarker`. We do so for doors that somebody has used as well.

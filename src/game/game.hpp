@@ -679,6 +679,7 @@ private:
 	// one that the story knows; the owner is a character, a container or nobody
 	void give_item(const std::string& item, const std::string& owner);
 	void use_door(const world::Item& door);
+	void show_door_marker(const std::string& door);
 	// uses up the key for the lock, if the players have it
 	bool unlock(const world::Item& item);
 	// what the dead have, as an item with contents
@@ -942,6 +943,7 @@ private:
 	void call_item_effect(Values parameters);
 	void call_item_stop_effect(Values parameters);
 	void call_hide_marker(Values parameters);
+	void call_show_door_marker(Values parameters);
 	void call_forget_markers(Values parameters);
 	void call_unload_sound_bank(Values parameters);
 	void call_stop_sound_point(Values parameters);

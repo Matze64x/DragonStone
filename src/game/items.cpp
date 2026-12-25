@@ -167,8 +167,14 @@ void Game::use_door(const world::Item& door)
 	const world::Point* const point = find_point(door.destination);
 	// a few lead nowhere in the original's files
 	if (!point) return show_notice("The way is blocked.");
+	if (!is_here(point->level_directory)) show_door_marker(door.id);
 	// the story may have sent the player elsewhere already
 	go_to(*point);
+}
+
+void Game::show_door_marker(const std::string& door)
+{
+	if (const world::Marker* const marker = map_data.find_marker(world::get_marker_name(door))) known_markers.insert(marker->name);
 }
 
 void Game::go_to(const world::Point& point)

@@ -39,3 +39,18 @@ TEST_CASE("a map needs two different places")
 	CHECK_FALSE(world::make_map("Valley", 0.0f, {{50.0f, 50.0f}, {60.0f, 50.0f}}, {{10.0f, 10.0f}, {20.0f, 10.0f}}));
 	CHECK_FALSE(world::make_map("", 100.0f, {{50.0f, 50.0f}, {60.0f, 50.0f}}, {{10.0f, 10.0f}, {20.0f, 10.0f}}));
 }
+
+TEST_CASE("doors get a marker unless there is one already")
+{
+	world::MapData data;
+	data.maps["world/town/main"] = {.name = "Town"};
+	data.markers.push_back({.name = "gate", .level_directory = "World/Town/Main", .position = {5.0f, 5.0f}, .kind = "Entrance"});
+	const std::vector<world::Entrance> entrances{{.door = "inn", .title = "Inn", .level_directory = "World/Town/Main", .position = {50.0f, 0.0f, 3.0f}}, {.door = "gate_o", .title = "Gate", .level_directory = "World/Town/Main", .position = {6.0f, 5.0f, 0.0f}}, {.door = "hole", .title = "Hole", .level_directory = "World/Cave/Main"}};
+	data.add_entrances(entrances);
+	REQUIRE(data.markers.size() == 2);
+	const world::Marker* const inn = data.find_marker(world::get_marker_name("Inn"));
+	REQUIRE(inn);
+	CHECK(inn->title == "Inn");
+	CHECK(inn->belongs_to_story);
+	CHECK_FALSE(inn->is_known);
+}

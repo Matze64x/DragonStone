@@ -73,8 +73,23 @@ struct ItemKind
 	// see Item::key
 	std::string key;
 };
-// of the items that the story knows and of all keys, by their ids
-std::unordered_map<std::string, ItemKind> load_known_items(const formats::GameFiles& files, Episode episode);
+// something that leads elsewhere
+struct Entrance
+{
+	// see Item::id
+	std::string door;
+	std::string title;
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+};
+struct KnownItems
+{
+	// of the items that the story knows and of all keys, by their ids
+	std::unordered_map<std::string, ItemKind> kinds;
+	// of all levels; only those with a title of their own
+	std::vector<Entrance> entrances;
+};
+KnownItems load_known_items(const formats::GameFiles& files, Episode episode);
 // Those that are in a level at the beginning; the problems get what is missing.
 std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, std::string_view level_directory, std::vector<std::string>& problems);
 } // namespace world

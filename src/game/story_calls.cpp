@@ -209,6 +209,7 @@ void Game::add_story_calls()
 		{"ItemPlayEffect", &Game::call_item_effect},
 		{"ItemStopEffect", &Game::call_item_stop_effect},
 		{"HideMarker", &Game::call_hide_marker},
+		{"ItemActivateDoorMarker", &Game::call_show_door_marker},
 		{"RemoveDiscoveredMarkers", &Game::call_forget_markers},
 		{"RemoveMainRegionDiscoveredMarkers", &Game::call_forget_markers},
 		{"EngineUnloadSoundBank", &Game::call_unload_sound_bank},
@@ -1314,6 +1315,11 @@ void Game::call_show_marker(Values parameters)
 {
 	const world::Marker* const marker = map_data.find_marker(get_text(skip_engine(parameters), 0));
 	if (marker) known_markers.insert(marker->name);
+}
+
+void Game::call_show_door_marker(Values parameters)
+{
+	show_door_marker(get_name(parameters, 0));
 }
 
 void Game::call_hide_marker(Values parameters)

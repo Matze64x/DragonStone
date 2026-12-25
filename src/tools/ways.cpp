@@ -293,7 +293,7 @@ private:
 class Surveyor
 {
 public:
-	Surveyor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), map_data(world::load_map_data(files, episode)), textures(files), known_items(world::load_known_items(files, episode))
+	Surveyor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), map_data(world::load_map_data(files, episode)), textures(files), known_items(world::load_known_items(files, episode).kinds)
 	{
 		const formats::GameFiles::Entry* const entry = files.find(world::get_episode_directory(episode) + "/story/story.div.osi");
 		if (entry) names = read_names(formats::read_osiris(files.read(*entry)));

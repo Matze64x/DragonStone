@@ -113,6 +113,25 @@ const Marker* MapData::find_marker(std::string_view name) const
 	return marker == markers.end() ? nullptr : &*marker;
 }
 
+std::string get_marker_name(std::string_view door)
+{
+	return std::format("door/{}", formats::to_lower(door));
+}
+
+void MapData::add_entrances(std::span<const Entrance> entrances)
+{
+	constexpr float same_distance = 12.0f;
+	constexpr const char* kind = "Entrance";
+	const std::size_t count = markers.size();
+	for (const Entrance& entrance : entrances)
+	{
+		if (!find_map(entrance.level_directory)) continue;
+		const glm::vec2 position(entrance.position);
+		const bool is_there = std::any_of(markers.begin(), markers.begin() + std::ptrdiff_t(count), [&](const Marker& marker) { return marker.kind == kind && glm::distance(marker.position, position) < same_distance && formats::to_lower(marker.level_directory) == formats::to_lower(entrance.level_directory); });
+		if (!is_there) markers.push_back({.name = get_marker_name(entrance.door), .level_directory = entrance.level_directory, .position = position, .kind = kind, .title = entrance.title, .belongs_to_story = true});
+	}
+}
+
 std::optional<Map> make_map(std::string name, float size, const glm::vec2 (&places)[2], const glm::vec2 (&positions)[2])
 {
 	constexpr float min_distance = 0.01f;

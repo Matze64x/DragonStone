@@ -86,16 +86,21 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 	return items;
 }
 
-std::unordered_map<std::string, ItemKind> load_known_items(const formats::GameFiles& files, Episode episode)
+KnownItems load_known_items(const formats::GameFiles& files, Episode episode)
 {
-	std::unordered_map<std::string, ItemKind> items;
+	KnownItems items;
 	visit_all_contents(files, episode, "Items", [&](const formats::XmlElement& source, bool belongs_to_story)
 	{
 		std::string key = formats::to_lower(source.find_attribute("FunctionParameter").value_or(""));
-		if (!belongs_to_story && key.empty()) return;
+		const std::string title(source.find_attribute("ItemName").value_or(""));
+		const std::optional<formats::XmlElement> position = source.find_child("NiPoint3");
+		const bool is_entrance = !source.find_attribute("TriggerUUID").value_or("").empty() && !title.empty() && position;
+		if (!belongs_to_story && key.empty() && !is_entrance) return;
 		const std::string name(get_attribute(source, "UUID"));
 		const std::string level = make_level_directory(get_attribute(source, "RegionName"), source.find_attribute("SubRegionName").value_or(""));
-		items.try_emplace(formats::to_lower(belongs_to_story ? name : std::format("{}/{}", level, name)), ItemKind{.prototype = formats::to_lower(get_attribute(source, "PrototypeUUID")), .key = std::move(key)});
+		std::string id = formats::to_lower(belongs_to_story ? name : std::format("{}/{}", level, name));
+		if (is_entrance) items.entrances.push_back({.door = id, .title = title, .level_directory = level, .position = read_vector(*position)});
+		if (belongs_to_story || !key.empty()) items.kinds.try_emplace(std::move(id), ItemKind{.prototype = formats::to_lower(get_attribute(source, "PrototypeUUID")), .key = std::move(key)});
 	});
 	return items;
 }

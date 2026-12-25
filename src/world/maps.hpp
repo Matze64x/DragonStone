@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -10,6 +11,7 @@
 
 #include "formats/game_files.hpp"
 #include "world/episode.hpp"
+#include "world/items.hpp"
 
 namespace world
 {
@@ -67,10 +69,14 @@ struct MapData
 
 	const Map* find_map(std::string_view level_directory) const;
 	const Marker* find_marker(std::string_view name) const;
+	// Adds a marker for each that is on a map, which nobody knows yet. Those that the map has already are left out.
+	void add_entrances(std::span<const Entrance> entrances);
 };
 
 // two places on the map, in its pixels, and where these are in the level; nullopt if they don't tell enough
 std::optional<Map> make_map(std::string name, float size, const glm::vec2 (&places)[2], const glm::vec2 (&positions)[2]);
+// what the marker of a door is called
+std::string get_marker_name(std::string_view door);
 // All of an episode. What isn't valid is left out.
 MapData load_map_data(const formats::GameFiles& files, Episode episode);
 } // namespace world

@@ -46,8 +46,11 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), dragon_stats(world::load_dragon_stats(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), effect_data(world::load_effect_data(files)), factions(world::load_factions(files, setup.episode)), original_factions(factions), known_items(world::load_known_items(files, setup.episode)), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), dragon_stats(world::load_dragon_stats(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), effect_data(world::load_effect_data(files)), factions(world::load_factions(files, setup.episode)), original_factions(factions), random(setup.seed)
 {
+	world::KnownItems known = world::load_known_items(files, setup.episode);
+	known_items = std::move(known.kinds);
+	map_data.add_entrances(known.entrances);
 	encounter_zones = world::load_encounters(files, setup.episode);
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);

@@ -95,7 +95,12 @@ float CharacterView::choose(const Motion& motion)
 	if (!motion.is_on_ground)
 	{
 		const bool jumps = motion.vertical_speed > 1.0f;
-		if (jumps && was_on_ground) play(is_moving ? "Jump_Low_F" : "Jump_Low_Static");
+		if (jumps && was_on_ground)
+		{
+			constexpr float high_speed = 11.0f;
+			if (motion.vertical_speed > high_speed) play(is_moving ? "Jump_F" : "Jump_Static");
+			else play(is_moving ? "Jump_Low_F" : "Jump_Low_Static");
+		}
 		else if (motion.air_seconds > fall_delay && !(current.starts_with("Jump") && !is_over())) play("Fall");
 		return 1.0f;
 	}

@@ -35,9 +35,12 @@ constexpr float run_speed = 6.0f;
 constexpr float walk_speed = 1.8f;
 constexpr float ground_acceleration = 45.0f;
 constexpr float air_acceleration = 12.0f;
-// both are more than in reality, as jumps feel sluggish otherwise
+// More than in reality. With it, both jumps are about as high and take as long as the original's animations, and the levels are built for that.
 constexpr float gravity = 20.0f;
-constexpr float jump_speed = 7.6f;
+constexpr float jump_speed = 9.4f;
+constexpr float high_jump_speed = 13.4f;
+// of a run that ends in a high jump
+constexpr float leap_speed = 8.0f;
 constexpr float max_fall_speed = 45.0f;
 constexpr float turn_speed = 14.0f;
 // whoever falls out of the level comes back
@@ -80,6 +83,7 @@ struct Simulation::Player
 	PlayerInput input;
 	bool is_flying = false;
 	bool is_hidden = false;
+	bool jumps_high = false;
 	JPH::Ref<JPH::CharacterVirtual> character;
 	PlayerWeapon weapon;
 	// the blow that has begun
@@ -313,6 +317,11 @@ void Simulation::set_hidden(std::size_t player, bool is_hidden)
 	players.at(player)->is_hidden = is_hidden;
 }
 
+void Simulation::set_high_jumps(std::size_t player, bool jumps_high)
+{
+	players.at(player)->jumps_high = jumps_high;
+}
+
 void Simulation::swim(Player& player, float surface)
 {
 	constexpr float speed = 3.6f;
@@ -467,9 +476,13 @@ void Simulation::move(Player& player)
 		player.input.jumps = false;
 	}
 	const bool is_supported = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
-	const glm::vec2 horizontal = avoid_characters(state.position, approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick));
+	const bool can_jump = is_supported && state.velocity.z <= 0.1f;
+	// it doesn't get slower before it lands
+	if (!is_supported) target *= std::max(glm::length(glm::vec2(state.velocity)) / run_speed, 1.0f);
+	const bool leaps = can_jump && player.input.jumps && player.jumps_high && !player.input.walks && glm::length(player.input.direction) > 0.1f;
+	const glm::vec2 horizontal = leaps ? glm::normalize(player.input.direction) * leap_speed : avoid_characters(state.position, approach(glm::vec2(state.velocity), target, (is_supported ? ground_acceleration : air_acceleration) * seconds_per_tick));
 	float vertical = std::max(state.velocity.z - gravity * seconds_per_tick, -max_fall_speed);
-	if (is_supported && state.velocity.z <= 0.1f) vertical = player.input.jumps ? jump_speed : 0.0f;
+	if (can_jump) vertical = !player.input.jumps ? 0.0f : player.jumps_high ? high_jump_speed : jump_speed;
 	player.input.jumps = false;
 	glm::vec3 velocity(horizontal, vertical);
 	const bool jumps = vertical > 0.1f;

@@ -116,10 +116,31 @@ TEST_CASE("a jump goes over something low, and lands again")
 		simulation.tick();
 		height = std::max(height, simulation.get_player(player).position.z);
 	}
-	CHECK(height > 1.2f);
-	CHECK(height < 1.7f);
+	CHECK(height > 2.0f);
+	CHECK(height < 2.4f);
 	CHECK(simulation.get_player(player).position.y > 6.0f);
 	CHECK(simulation.get_player(player).is_on_ground);
+}
+
+TEST_CASE("Dragon Knights jump higher and further")
+{
+	const TestLevel level;
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	const std::size_t player = simulation.add_player({0.0f, -15.0f, 0.0f}, 0.0f);
+	simulation.set_high_jumps(player, true);
+	run(simulation, 0.1f);
+	simulation.set_input(player, {.direction = {0.0f, 1.0f}, .jumps = true});
+	float height = 0.0f;
+	for (int i = 0; i < 100 && (i < 5 || !simulation.get_player(player).is_on_ground); i++)
+	{
+		simulation.tick();
+		height = std::max(height, simulation.get_player(player).position.z);
+	}
+	CHECK(height > 4.2f);
+	CHECK(height < 4.8f);
+	CHECK(simulation.get_player(player).is_on_ground);
+	CHECK(simulation.get_player(player).position.y == Approx(-15.0f + 10.7f).margin(0.5));
 }
 
 TEST_CASE("whoever falls out of the level comes back")

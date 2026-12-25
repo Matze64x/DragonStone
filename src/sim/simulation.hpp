@@ -101,6 +101,8 @@ public:
 	void show_gesture(std::size_t player, const std::string& animation, float seconds);
 	// nobody notices it
 	void set_hidden(std::size_t player, bool is_hidden);
+	// as Dragon Knights can
+	void set_high_jumps(std::size_t player, bool jumps_high);
 	// Plays an animation for a skill, such as "skill_cast_self". The character may rush forwards until it strikes. Returns false if it can't begin one now.
 	bool begin_cast(std::size_t player, const std::string& animation, float rush_distance = 0.0f);
 	// The moments when a skill works, since the last call: the player, and how many there were before in the same animation.

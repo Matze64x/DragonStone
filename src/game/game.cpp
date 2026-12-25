@@ -180,6 +180,8 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		else if (input.skips) dialog->skip();
 	}
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
+	const bool is_dragon_knight = global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed;
+	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_high_jumps(i, is_dragon_knight);
 	tick_heroes();
 	constexpr uint64_t patience_ticks = 2 * sim::ticks_per_second;
 	if (input.skill) wanted_skill = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};

@@ -225,6 +225,8 @@ void Game::add_story_calls()
 		{"EnginePlatformForceLoad", &Game::call_nothing},
 		{"EnginePlatformForceUnload", &Game::call_nothing},
 		{"CharacterSetMorphInMem", &Game::call_nothing},
+		// comes with the event that the player is a Dragon Knight, which decides it
+		{"CharacterSetLowJump", &Game::call_nothing},
 		// the dialogs decide it anyway
 		{"CharacterSetCanTrade", &Game::call_nothing},
 		{"CharacterDisableCulling", &Game::call_nothing},

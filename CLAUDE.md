@@ -47,7 +47,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
   the loudspeakers. `asset_tool play` writes an event into a WAV file; `SDL_AUDIO_DRIVER=disk` with `SDL_AUDIO_DISK_OUTPUT_FILE` writes everything that would be heard (raw, 48 kHz, two floats).
   `src/app/game_sounds` decides what is heard in a game; the simulation and the story only tell what happens (`Game::take_sounds`).
 - `src/render`: draws into an image without a limit for the brightness, then into the window (`screen_renderer`). Structures for shaders are declared twice, in the `.slang`
-  modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. It owns the window and draws the frames. Only this and `src/app` may use vkte.
+  modules and in the `.cpp` files, whose `static_assert`s have to be kept in step. The depth is drawn first, then what can be seen; meshes have coarser levels for far away (`mesh_data`), and the far
+  shadows aren't drawn in every frame. In shaders, never index an array within a copied structure with a number that isn't constant: on the AMD GPU, that made the picture three times slower. It owns the window and draws the frames. Only this and `src/app` may use vkte.
 - `src/app`: the executable. It begins with the main menu (`main_menu`, `menu_screen`, with the pictures and fonts of the original from `game_ui`), then comes the game (`game_view`), before a new one the choice of the hero (`creation_window`). With
   `--level`, it goes there without the menu. The windows of the game are in `windows.cpp`, `skill_window.cpp` and `map_window.cpp`, which also has the tabs above them: they use the pictures of the original's Flash files (`GameUi`) at their places on its stage of 1600 x 1200 (`Stage`). Everything that a key does is a `KeyAction`, never a fixed key. What is ours, such as the version and updates (`version_note`), stays apart from the menus of the original. So does `cheat_window` (F2, also in the main menu), which goes to any level and changes the hero; `src/game/cheats.cpp` does it. It flies through the levels with `--fly` (`level_viewer`), both with `--level <part of a name>`,
   `--at <x>,<y>,<z>`, `--look <yaw>,<pitch>` and `--light night`, or shows models (`model_viewer`: `--model <part of a name>`, `--animation <part of a name>`, `--time <seconds>`).
@@ -88,7 +89,7 @@ To check rendering without watching:
 ```
 
 The game is found in `gamedata/Divinity2`; `--game <directory>` names another one. Validation messages appear on the console as `Vulkan: ...`;
-there must be none. They don't tell everything: on the AMD GPU, uploading buffers while a frame was drawn lost the device (`ErrorDeviceLost`) without any message, so what loads models in play has to be tried there several times. That something loads doesn't mean that it is right: look at a screenshot of what a change affects. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
+there must be none. They don't tell everything: on the AMD GPU, uploading buffers on the transfer queue while a frame was drawn lost the device (`ErrorDeviceLost`) without any message. `render::Uploads` uses the graphics queue instead; what loads models in play still has to be tried there several times. That something loads doesn't mean that it is right: look at a screenshot of what a change affects. Without the Vulkan SDK, `VK_ADD_LAYER_PATH` must point to a directory with the validation layer. Test on both GPUs of the
 Windows PC: `--gpu NVIDIA` and `--gpu AMD`. Always run the app with a timeout. `--input <file>` plays mouse and keyboard events and takes
 screenshots at given frames (see `input_script.hpp`); add `--user-data <directory>` to stay out of the user's data.
 

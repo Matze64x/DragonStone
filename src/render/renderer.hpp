@@ -49,12 +49,15 @@ public:
 	bool draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window);
 	// returns what ModelInstance::model refers to
 	uint32_t add_model(const model::Model& model);
+	// the same for several of them, which is a lot faster than one after the other
+	std::vector<uint32_t> add_models(std::span<const model::Model* const> models);
 	// for ParticleBatch::texture; cleared with the models
 	uint32_t add_particle_texture(const model::Texture& texture) { return particle_renderer.add_texture(engine, uploads, texture); }
 	void clear_models()
 	{
 		// it is all destroyed now
 		uploads.clear();
+		shadow_map.reset();
 		model_renderer.clear_models(engine.get_memory_manager());
 		particle_renderer.clear_textures(engine.get_memory_manager());
 	}

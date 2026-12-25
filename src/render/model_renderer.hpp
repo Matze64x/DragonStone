@@ -14,6 +14,7 @@
 
 #include "model/model.hpp"
 #include "render/frustum.hpp"
+#include "render/mesh_data.hpp"
 #include "render/shadow_map.hpp"
 #include "render/textures.hpp"
 #include "render/uploads.hpp"
@@ -31,8 +32,8 @@ public:
 	void declare_resources(vkte::ResourceDeclarations& declarations, vkte::MemoryManager& memory_manager, const vkte::FrameSettings& frame_settings) override;
 	void destruct(vkte::MemoryManager& memory_manager) override;
 
-	// returns what ModelInstance::model refers to
-	uint32_t add_model(vkte::Engine& engine, Uploads& uploads, const model::Model& source);
+	// Returns what ModelInstance::model refers to. The other data are from prepare_meshes().
+	uint32_t add_model(vkte::Engine& engine, Uploads& uploads, const model::Model& source, std::vector<MeshData> prepared);
 	// their resources live on until no frame uses them
 	void clear_models(vkte::MemoryManager& memory_manager);
 	// Collects what is to be drawn. Has to come before the engine begins the frame, as new buffers are only known to the shaders from then on.
@@ -43,6 +44,8 @@ public:
 	// none for a sky without a picture
 	void set_sky(vkte::Engine& engine, Uploads& uploads, const std::optional<model::Texture>& texture);
 	// What prepare() was called with: what covers things, and after the sky what can be seen through. The scene's image has to be bound.
+	// Only the depth of what can't be seen through, before everything else: then no pixel is lit that something else covers later.
+	void draw_depth(vkte::Engine& engine, vk::CommandBuffer cb) const;
 	void draw_solid(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, false); }
 	void draw_transparent(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, true); }
 	// light and camera of the frame, for shaders
@@ -90,7 +93,7 @@ private:
 		// invalid for rigid meshes
 		vkte::BufferHandle skinning;
 		vkte::BufferHandle indices;
-		uint32_t index_count = 0;
+		std::vector<MeshData::Level> levels;
 		uint32_t node = 0;
 		// the node above it (or itself) that turns towards the camera
 		std::optional<uint32_t> billboard;
@@ -102,6 +105,8 @@ private:
 		uint32_t material = 0;
 		Pass pass = Pass::Solid;
 		bool is_two_sided = false;
+		// whether a part of its picture can be seen through
+		bool has_holes = false;
 		bool writes_depth = true;
 	};
 	struct Model
@@ -111,6 +116,7 @@ private:
 	struct Draw
 	{
 		const Mesh* mesh = nullptr;
+		const MeshData::Level* level = nullptr;
 		uint32_t first_instance = 0;
 		uint32_t instance_count = 0;
 	};
@@ -126,6 +132,7 @@ private:
 	{
 		FrameBuffer scene;
 		FrameBuffer lamps;
+		FrameBuffer lamp_tiles;
 		FrameBuffer instances;
 		FrameBuffer bones;
 		FrameBuffer materials;
@@ -150,7 +157,9 @@ private:
 	std::map<const model::Ground*, uint32_t> ground_indices;
 	std::array<Frame, vkte::frames_in_flight> frames;
 	std::vector<Draw> draws;
-	vkte::PipelineHandle shadow_pipeline;
+	// for what has no holes, and for what has some
+	std::array<vkte::PipelineHandle, 2> depth_pipelines;
+	std::array<vkte::PipelineHandle, 2> shadow_pipelines;
 	std::array<std::vector<Draw>, cascade_count> shadow_draws;
 	vkte::ImageHandle sky;
 
@@ -163,7 +172,13 @@ private:
 		std::vector<GpuTransform> bones;
 		std::vector<GpuMaterialState> materials;
 	};
-	std::vector<Draw> collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, float min_radius, bool only_solid) const;
+	// how exact something has to be: at a distance of 1 for a camera, or anywhere for shadows, which also leave out what is smaller than something
+	struct Detail
+	{
+		float max_error = 0.0f;
+		float min_size = 0.0f;
+	};
+	std::vector<Draw> collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, const Detail& detail, bool only_solid) const;
 	// into a part of the shadows, if there is one
 	void draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const Draw& draw, vkte::PipelineHandle pipeline, std::optional<std::size_t> cascade) const;
 
@@ -171,6 +186,7 @@ private:
 	uint32_t add_material(vkte::Engine& engine, Uploads& uploads, const model::Material& material);
 	uint32_t add_ground(vkte::Engine& engine, Uploads& uploads, const model::Ground& ground);
 	void draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_transparent) const;
+	static bool has_early_depth(const Mesh& mesh) { return mesh.pass <= Pass::Solid && mesh.writes_depth; }
 	// makes the buffer large enough for the data, which is written later
 	void reserve(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const;
 };

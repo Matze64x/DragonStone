@@ -60,6 +60,19 @@ void CharacterScene::prepare(std::span<const world::Character> characters, bool 
 			// whoever needs it tells what is wrong
 		}
 	});
+	if (has_weapons)
+	{
+		std::vector<const model::CharacterModel*> added;
+		std::vector<const model::Model*> sources;
+		for (const std::shared_ptr<const model::CharacterModel>& model : loaded)
+		{
+			if (!model || renderer_models.contains(model.get()) || std::ranges::contains(added, model.get())) continue;
+			added.push_back(model.get());
+			sources.push_back(&model->model);
+		}
+		const std::vector<uint32_t> numbers = renderer.add_models(sources);
+		for (std::size_t i = 0; i < added.size(); i++) renderer_models.emplace(added[i], numbers[i]);
+	}
 	std::vector<const model::AnimationSet*> sets;
 	for (const std::shared_ptr<const model::CharacterModel>& model : loaded)
 	{

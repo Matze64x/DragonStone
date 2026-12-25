@@ -33,6 +33,7 @@ add_executable(formats_tests
 	formats/xml_document_tests.cpp
 	formats/xml_writer.cpp
 	formats/xml_writer.hpp
+	parallel/parallel_tests.cpp
 )
 target_include_directories(formats_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(formats_tests PRIVATE formats libdeflate_static engine_options Catch2::Catch2WithMain)

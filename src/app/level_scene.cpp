@@ -91,11 +91,16 @@ std::optional<std::string> LevelScene::read(world::Episode episode, const std::s
 
 void LevelScene::show(const std::string& lighting_name)
 {
-	for (const model::Model& model : level.models)
+	std::vector<const model::Model*> sources;
+	for (const model::Model& model : level.models) sources.push_back(&model);
 	{
 		const profile::Scope scope("load: models to the GPU");
-		models.push_back(renderer.add_model(model));
-		particles.add_model(models.back(), model);
+		models = renderer.add_models(sources);
+	}
+	for (std::size_t i = 0; i < models.size(); i++)
+	{
+		const model::Model& model = level.models[i];
+		particles.add_model(models[i], model);
 		node_places.push_back(model.place_nodes(model.get_poses()));
 		material_states.emplace_back(std::ranges::all_of(model.meshes, [](const model::Mesh& mesh) { return mesh.material.is_constant(); }) ? 0 : model.meshes.size());
 	}

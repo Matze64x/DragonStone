@@ -14,6 +14,12 @@ constexpr uint32_t resolution = 2048;
 constexpr std::array<float, cascade_count> ends{0.03f, 0.11f, 0.36f, 1.0f};
 // what casts a shadow into a part is that much closer to the sun, at most; relative to that distance as well
 constexpr float caster_distance = 1.2f;
+// each part is drawn in one of that many frames
+constexpr std::array<uint32_t, cascade_count> periods{1, 1, 2, 3};
+// how much larger those are that aren't drawn in every frame, so that the camera can move meanwhile
+constexpr float spare_room = 1.08f;
+// The shaders don't use the edge of an image. Has to be at most what scene_common.slang has.
+constexpr float usable_part = 0.98f;
 constexpr float bias_in_texels = 1.5f;
 constexpr vk::PipelineStageFlags2 depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
 } // namespace
@@ -42,7 +48,7 @@ void ShadowMap::destruct(vkte::MemoryManager& memory_manager)
 void ShadowMap::update(const View& view)
 {
 	const float max_distance = view.environment.shadow_distance;
-	if (max_distance <= 0.0f) return;
+	if (max_distance <= 0.0f || view.environment.sun_color == glm::vec3(0.0f)) return reset();
 	const glm::vec3 to_sun = view.environment.sun_direction;
 	const glm::vec3 right = glm::normalize(glm::cross(std::abs(to_sun.z) > 0.99f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f), to_sun));
 	const glm::vec3 up = glm::cross(to_sun, right);
@@ -69,8 +75,21 @@ void ShadowMap::update(const View& view)
 		// A sphere around the part keeps its size while the camera turns. It touches the corners at both ends.
 		const float slope = glm::length(corners[0] - forward);
 		const float center_depth = std::min((start + end) / 2.0f * (1.0f + slope * slope), end);
-		const float radius = std::ceil(std::max(glm::length(glm::vec2(end - center_depth, end * slope)), glm::length(glm::vec2(center_depth - start, start * slope))));
+		const float needed_radius = std::ceil(std::max(glm::length(glm::vec2(end - center_depth, end * slope)), glm::length(glm::vec2(center_depth - start, start * slope))));
 		const glm::vec3 center = view.camera.position + forward * center_depth;
+		start = end;
+		Covered& old = covered[i];
+		constexpr float same_direction = 0.999999f;
+		const bool is_covered = old.age && glm::dot(old.to_sun, to_sun) > same_direction && glm::distance(old.center, center) + needed_radius <= old.radius * usable_part;
+		cascades[i].is_due = !is_covered || *old.age + 1 >= periods[i];
+		if (!cascades[i].is_due)
+		{
+			(*old.age)++;
+			continue;
+		}
+		const float radius = periods[i] > 1 ? std::ceil(needed_radius * spare_room) : needed_radius;
+		// it has no age until it is really drawn
+		old = {.center = center, .radius = radius, .to_sun = to_sun, .age = std::nullopt};
 		const float texel_size = 2.0f * radius / float(resolution);
 		// moves in steps of whole texels, or the edges of shadows would crawl
 		const glm::vec2 middle = glm::floor(glm::vec2(glm::dot(center, right), glm::dot(center, up)) / texel_size) * texel_size;
@@ -79,7 +98,6 @@ void ShadowMap::update(const View& view)
 		cascades[i].view_projection = glm::transpose(glm::mat4(glm::vec4(right / radius, -middle.x / radius), glm::vec4(up / radius, -middle.y / radius), glm::vec4(-to_sun / depth_range, -first_depth / depth_range), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)));
 		cascades[i].texel_size = texel_size;
 		cascades[i].bias = bias_in_texels * texel_size / depth_range;
-		start = end;
 	}
 }
 
@@ -112,9 +130,10 @@ void ShadowMap::begin(vkte::MemoryManager& memory_manager, vk::CommandBuffer cb,
 	cb.setScissorWithCount(area);
 }
 
-void ShadowMap::end(vkte::MemoryManager& memory_manager, vk::CommandBuffer cb, std::size_t cascade) const
+void ShadowMap::end(vkte::MemoryManager& memory_manager, vk::CommandBuffer cb, std::size_t cascade)
 {
 	cb.endRendering();
+	covered[cascade].age = 0;
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
 		.image = memory_manager.get_image(cascades[cascade].image).get_image(),
 		.range = {.aspect = vk::ImageAspectFlagBits::eDepth},

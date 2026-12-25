@@ -38,6 +38,7 @@ float4 main(model.Varyings input, bool is_front : SV_IsFrontFace) : SV_Target0
 	surface.color = color.rgb;
 	surface.specular = material.specular.valid() ? vkte.get_texture(material.specular).Sample(input.uv).rgb * material.specular_color : float3(0.0);
 	surface.glossiness = material.glossiness;
+	surface.pixel = input.position.xy;
 	float3 light = environment.get_light(surface);
 	light += state.emission * color.rgb;
 	if (material.glow.valid()) light += vkte.get_texture(material.glow).Sample(input.uv).rgb;

@@ -9,6 +9,7 @@
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
 
+#include "parallel/for_each.hpp"
 #include "profile/profile.hpp"
 #include "vkte/image.hpp"
 #include "vkte/vkte_log.hpp"
@@ -98,11 +99,23 @@ Renderer::~Renderer()
 
 uint32_t Renderer::add_model(const model::Model& model)
 {
+	const model::Model* const pointer = &model;
+	return add_models(std::span(&pointer, 1)).front();
+}
+
+std::vector<uint32_t> Renderer::add_models(std::span<const model::Model* const> models)
+{
 	// so that it doesn't need twice the memory of a whole level
 	constexpr std::size_t max_byte_size = std::size_t(256) << 20;
-	const uint32_t number = model_renderer.add_model(engine, uploads, model);
-	if (uploads.get_byte_size() > max_byte_size) uploads.finish(engine);
-	return number;
+	std::vector<std::vector<MeshData>> prepared(models.size());
+	parallel::for_each(models.size(), [&](std::size_t i) { prepared[i] = prepare_meshes(*models[i]); });
+	std::vector<uint32_t> numbers;
+	for (std::size_t i = 0; i < models.size(); i++)
+	{
+		numbers.push_back(model_renderer.add_model(engine, uploads, *models[i], std::move(prepared[i])));
+		if (uploads.get_byte_size() > max_byte_size) uploads.finish(engine);
+	}
+	return numbers;
 }
 
 uint64_t Renderer::add_picture(const model::Texture& texture)
@@ -292,6 +305,7 @@ void Renderer::draw_shadows(vk::CommandBuffer cb)
 {
 	for (std::size_t i = 0; i < cascade_count; i++)
 	{
+		if (!shadow_map.get_cascades()[i].is_due) continue;
 		shadow_map.begin(engine.get_memory_manager(), cb, i);
 		model_renderer.draw_shadows(engine, cb, i);
 		shadow_map.end(engine.get_memory_manager(), cb, i);
@@ -329,11 +343,28 @@ void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 	rendering_info.setColorAttachments(color_attachment);
 	rendering_info.pDepthAttachment = &depth_attachment;
 	rendering_info.pStencilAttachment = vkte::has_stencil(swapchain.get_depth_format()) ? &depth_attachment : nullptr;
-	cb.beginRendering(rendering_info);
 	const vk::Extent2D resolution = swapchain.get_extent();
-	// flipped, so that the second clip space coordinate points up
-	cb.setViewportWithCount(vk::Viewport(0.0f, float(resolution.height), float(resolution.width), -float(resolution.height), 0.0f, 1.0f));
-	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
+	const auto set_viewport = [&]
+	{
+		// flipped, so that the second clip space coordinate points up
+		cb.setViewportWithCount(vk::Viewport(0.0f, float(resolution.height), float(resolution.width), -float(resolution.height), 0.0f, 1.0f));
+		cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
+	};
+	vk::RenderingInfo depth_info = rendering_info;
+	depth_info.setColorAttachments({});
+	depth_attachment.storeOp = vk::AttachmentStoreOp::eStore;
+	cb.beginRendering(depth_info);
+	set_viewport();
+	model_renderer.draw_depth(engine, cb);
+	cb.endRendering();
+	const vk::PipelineStageFlags2 depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
+	const vk::AccessFlags2 depth_access = vk::AccessFlagBits2::eDepthStencilAttachmentRead | vk::AccessFlagBits2::eDepthStencilAttachmentWrite;
+	const vk::MemoryBarrier2 depth_barrier(depth_stages, vk::AccessFlagBits2::eDepthStencilAttachmentWrite, depth_stages, depth_access);
+	cb.pipelineBarrier2(vk::DependencyInfo({}, depth_barrier, {}, {}));
+	depth_attachment.loadOp = vk::AttachmentLoadOp::eLoad;
+	depth_attachment.storeOp = vk::AttachmentStoreOp::eDontCare;
+	cb.beginRendering(rendering_info);
+	set_viewport();
 	model_renderer.draw_solid(engine, cb);
 	screen_renderer.draw_sky(engine, cb, view.camera, model_renderer.get_scene(engine));
 	model_renderer.draw_transparent(engine, cb);

@@ -5,6 +5,7 @@
 #include <iterator>
 #include <optional>
 
+#include "profile/profile.hpp"
 #include "render/blending.hpp"
 #include "render/frustum.hpp"
 #include "render/screen_renderer.hpp"
@@ -17,16 +18,6 @@ constexpr vk::BufferUsageFlags shader_buffer_usage = vk::BufferUsageFlagBits::eS
 constexpr vk::ShaderStageFlags push_constant_stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 
 // All of these are laid out like in model_common.slang.
-struct GpuVertex
-{
-	glm::vec3 position;
-	glm::vec3 normal;
-	glm::vec4 tangent;
-	glm::vec2 uv;
-	glm::vec2 second_uv;
-	uint32_t color;
-};
-static_assert(sizeof(GpuVertex) == 60);
 
 struct GpuSkinning
 {
@@ -91,7 +82,8 @@ struct GpuScene
 	vkte::ImageHandle sky;
 	float sky_rotation;
 	vkte::BufferHandle lamps;
-	uint32_t lamp_count;
+	vkte::BufferHandle lamp_tiles;
+	glm::vec2 tile_scale;
 	float shadow_distance;
 	struct Cascade
 	{
@@ -102,12 +94,13 @@ struct GpuScene
 	};
 	std::array<Cascade, cascade_count> cascades;
 };
-static_assert(sizeof(GpuScene) == 184 + 64 * cascade_count);
+static_assert(sizeof(GpuScene) == 196 + 64 * cascade_count);
 static_assert(sizeof(Lamp) == 32);
-// of what has no holes for the shadows
-constexpr uint32_t no_material = 0xffffffff;
-// more than that would cost more than it is worth
-constexpr std::size_t max_lamps = 24;
+// There is a bit for each in a tile of the screen.
+constexpr std::size_t max_lamps = 32;
+// like in scene_common.slang
+constexpr std::size_t lamp_columns = 32;
+constexpr std::size_t lamp_rows = 18;
 
 struct PushConstants
 {
@@ -144,10 +137,44 @@ glm::mat4 turn_to_camera(const glm::mat4& node, glm::vec3 camera_position)
 	return turned * glm::inverse(node);
 }
 
-uint32_t pack_color(glm::vec4 color)
+// Which lamps shine into which tile of the screen, row by row from above. The sides of a tile are planes through the camera.
+std::vector<uint32_t> find_lamp_tiles(std::span<const Lamp> lamps, const glm::mat4& view_projection)
 {
-	const glm::uvec4 bytes(glm::round(glm::clamp(color, 0.0f, 1.0f) * 255.0f));
-	return bytes.r | bytes.g << 8 | bytes.b << 16 | bytes.a << 24;
+	const glm::mat4 rows = glm::transpose(view_projection);
+	// for each lamp the first tile and the one after the last one in a direction
+	const auto find_range = [&](const Lamp& lamp, const glm::vec4& axis, std::size_t count)
+	{
+		// how far it is to the right of a border
+		const auto get_distance = [&](std::size_t border)
+		{
+			const glm::vec4 plane = axis - rows[3] * (2.0f * float(border) / float(count) - 1.0f);
+			return glm::dot(plane, glm::vec4(lamp.position, 1.0f)) / glm::length(glm::vec3(plane));
+		};
+		std::size_t first = 0;
+		std::size_t end = count;
+		while (first < count && get_distance(first + 1) > lamp.outer_radius) first++;
+		while (end > first && get_distance(end - 1) < -lamp.outer_radius) end--;
+		return std::pair(first, end);
+	};
+	std::vector<uint32_t> tiles(lamp_columns * lamp_rows, 0);
+	for (std::size_t i = 0; i < lamps.size(); i++)
+	{
+		const auto [left, right] = find_range(lamps[i], rows[0], lamp_columns);
+		// the second axis points up
+		const auto [top, bottom] = find_range(lamps[i], -rows[1], lamp_rows);
+		for (std::size_t y = top; y < bottom; y++)
+		{
+			for (std::size_t x = left; x < right; x++) tiles[y * lamp_columns + x] |= uint32_t(1) << i;
+		}
+	}
+	return tiles;
+}
+
+void bind_depth_pipeline(vkte::Engine& engine, vk::CommandBuffer cb, vkte::PipelineHandle pipeline, bool has_fragment_shader)
+{
+	engine.bind(cb, pipeline);
+	// the one of the last pipeline would stay
+	if (!has_fragment_shader) cb.bindShadersEXT(vk::ShaderStageFlagBits::eFragment, vk::ShaderEXT());
 }
 
 template<class T>
@@ -183,13 +210,21 @@ void ModelRenderer::declare_resources(vkte::ResourceDeclarations& declarations, 
 		settings.blend_mode = passes[i].second;
 		pipelines[i] = declarations.add_pipeline(settings);
 	}
-	settings.shaders.clear();
-	settings.shaders.emplace_back("model_shadow.vert.slang", vk::ShaderStageFlagBits::eVertex);
-	settings.shaders.emplace_back("model_shadow.frag.slang", vk::ShaderStageFlagBits::eFragment);
+	// what has no holes doesn't need a second shader
 	settings.blend_mode = BlendMode::None;
 	settings.color_formats.clear();
-	settings.depth_format = shadow_format;
-	shadow_pipeline = declarations.add_pipeline(settings);
+	for (const bool has_holes : {false, true})
+	{
+		for (const bool is_shadow : {false, true})
+		{
+			settings.depth_format = is_shadow ? shadow_format : frame_settings.depth_format;
+			settings.rasterization_samples = is_shadow ? vk::SampleCountFlagBits::e1 : frame_settings.samples;
+			settings.shaders.clear();
+			settings.shaders.emplace_back(is_shadow ? "model_shadow.vert.slang" : "model.vert.slang", vk::ShaderStageFlagBits::eVertex);
+			if (has_holes) settings.shaders.emplace_back("model_shadow.frag.slang", vk::ShaderStageFlagBits::eFragment);
+			(is_shadow ? shadow_pipelines : depth_pipelines)[has_holes ? 1 : 0] = declarations.add_pipeline(settings);
+		}
+	}
 }
 
 void ModelRenderer::set_sky(vkte::Engine& engine, Uploads& uploads, const std::optional<model::Texture>& texture)
@@ -202,7 +237,7 @@ void ModelRenderer::destruct(vkte::MemoryManager& memory_manager)
 	clear_models(memory_manager);
 	for (const Frame& frame : frames)
 	{
-		for (const FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones, &frame.materials})
+		for (const FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.lamp_tiles, &frame.instances, &frame.bones, &frame.materials})
 		{
 			if (buffer->handle.valid()) memory_manager.destroy(buffer->handle);
 		}
@@ -260,23 +295,19 @@ uint32_t ModelRenderer::add_ground(vkte::Engine& engine, Uploads& uploads, const
 	return grounds.count++;
 }
 
-uint32_t ModelRenderer::add_model(vkte::Engine& engine, Uploads& uploads, const model::Model& source)
+uint32_t ModelRenderer::add_model(vkte::Engine& engine, Uploads& uploads, const model::Model& source, std::vector<MeshData> prepared)
 {
 	vkte::MemoryManager& memory_manager = engine.get_memory_manager();
 	Model model;
 	for (const model::Mesh& source_mesh : source.meshes)
 	{
 		Mesh mesh;
-		std::vector<GpuVertex> vertices;
-		vertices.reserve(source_mesh.vertices.size());
-		for (const model::Vertex& vertex : source_mesh.vertices) vertices.push_back({.position = vertex.position, .normal = vertex.normal, .tangent = vertex.tangent, .uv = vertex.uv, .second_uv = vertex.second_uv, .color = pack_color(vertex.color)});
-		model::Bounds bounds;
-		for (const model::Vertex& vertex : source_mesh.vertices) bounds.add(vertex.position);
-		mesh.center = (bounds.min + bounds.max) / 2.0f;
-		for (const model::Vertex& vertex : source_mesh.vertices) mesh.radius = std::max(mesh.radius, glm::distance(mesh.center, vertex.position));
-		mesh.vertices = add_buffer(memory_manager, uploads, "model vertices", vertices, shader_buffer_usage);
-		mesh.indices = add_buffer(memory_manager, uploads, "model indices", source_mesh.indices, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress);
-		mesh.index_count = uint32_t(source_mesh.indices.size());
+		MeshData& data = prepared.at(model.meshes.size());
+		mesh.center = data.center;
+		mesh.radius = data.radius;
+		mesh.levels = std::move(data.levels);
+		mesh.vertices = add_buffer(memory_manager, uploads, "model vertices", data.vertices, shader_buffer_usage);
+		mesh.indices = add_buffer(memory_manager, uploads, "model indices", data.indices, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress);
 		if (!source_mesh.skinning.empty())
 		{
 			std::vector<GpuSkinning> skinning;
@@ -304,6 +335,7 @@ uint32_t ModelRenderer::add_model(vkte::Engine& engine, Uploads& uploads, const 
 		else if (material.blend == model::Material::Blend::Filter) mesh.pass = Pass::Filter;
 		mesh.is_two_sided = material.is_two_sided;
 		mesh.writes_depth = material.writes_depth;
+		mesh.has_holes = !material.ground && material.alpha_threshold > 0.0f && material.color;
 		model.meshes.push_back(std::move(mesh));
 	}
 	models.push_back(std::move(model));
@@ -355,22 +387,24 @@ void ModelRenderer::reserve(vkte::MemoryManager& memory_manager, FrameBuffer& bu
 void ModelRenderer::write_frame_data(vkte::Engine& engine)
 {
 	Frame& frame = frames[engine.get_current_frame()];
-	for (FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.instances, &frame.bones, &frame.materials})
+	for (FrameBuffer* const buffer : {&frame.scene, &frame.lamps, &frame.lamp_tiles, &frame.instances, &frame.bones, &frame.materials})
 	{
 		if (!buffer->data.empty()) engine.get_memory_manager().get_buffer(buffer->handle).update_data_bytes(buffer->data.data(), buffer->data.size());
 	}
 }
 
-std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, float min_radius, bool only_solid) const
+std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collection, glm::vec3 camera_position, const Frustum& frustum, const Detail& detail, bool only_solid) const
 {
 	std::vector<Draw> collected;
+	std::vector<std::pair<uint32_t, GpuInstance>> found;
+	const float min_radius = detail.min_size;
 	for (std::size_t i = 0; i < models.size(); i++)
 	{
 		if (collection.instances_by_model[i].empty()) continue;
 		for (const Mesh& mesh : models[i].meshes)
 		{
 			if (only_solid && mesh.pass != Pass::Solid && mesh.pass != Pass::Ground) continue;
-			const uint32_t first_instance = uint32_t(collection.instances.size());
+			found.clear();
 			for (const ModelInstance* const instance : collection.instances_by_model[i])
 			{
 				if (only_solid && !instance->casts_shadow) continue;
@@ -378,11 +412,14 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 				glm::mat4 transform = mesh.bones.empty() ? instance->transform * instance->nodes[mesh.node] : instance->transform;
 				if (mesh.billboard) transform = turn_to_camera(instance->transform * instance->nodes[*mesh.billboard], camera_position) * transform;
 				// how large something with bones is depends on its pose
-				if (mesh.bones.empty())
-				{
-					const float radius = mesh.radius * std::max({glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2]))});
-					if (radius < min_radius || !frustum.touches_sphere(glm::vec3(transform * glm::vec4(mesh.center, 1.0f)), radius)) continue;
-				}
+				const float scale = std::max({glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2]))});
+				const float radius = mesh.radius * scale;
+				const glm::vec3 center(transform * glm::vec4(mesh.center, 1.0f));
+				if (mesh.bones.empty() && (radius < min_radius || !frustum.touches_sphere(center, radius))) continue;
+				// the coarsest one that nobody can tell from the finest one
+				const float max_error = detail.min_size > 0.0f ? detail.max_error : detail.max_error * std::max(glm::distance(center, camera_position) - radius, 0.0f);
+				uint32_t level = 0;
+				while (level + 1 < mesh.levels.size() && mesh.levels[level + 1].error * scale <= max_error) level++;
 				uint32_t material_state = 0;
 				if (const std::size_t number = std::size_t(&mesh - models[i].meshes.data()); number < instance->materials.size())
 				{
@@ -395,11 +432,19 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 					}
 					material_state = uint32_t(collection.materials.size());
 				}
-				collection.instances.push_back({.transform = to_gpu(transform), .first_bone = uint32_t(collection.bones.size()), .highlight = instance->highlight, .material_state = material_state});
+				found.emplace_back(level, GpuInstance{.transform = to_gpu(transform), .first_bone = uint32_t(collection.bones.size()), .highlight = instance->highlight, .material_state = material_state});
 				for (const model::Bone& bone : mesh.bones) collection.bones.push_back(to_gpu(instance->nodes[bone.node] * bone.from_mesh));
 			}
-			const uint32_t instance_count = uint32_t(collection.instances.size()) - first_instance;
-			if (instance_count > 0) collected.push_back({.mesh = &mesh, .first_instance = first_instance, .instance_count = instance_count});
+			for (uint32_t level = 0; level < mesh.levels.size() && !found.empty(); level++)
+			{
+				const uint32_t first_instance = uint32_t(collection.instances.size());
+				for (const auto& [wanted, instance] : found)
+				{
+					if (wanted == level) collection.instances.push_back(instance);
+				}
+				const uint32_t instance_count = uint32_t(collection.instances.size()) - first_instance;
+				if (instance_count > 0) collected.push_back({.mesh = &mesh, .level = &mesh.levels[level], .first_instance = first_instance, .instance_count = instance_count});
+			}
 		}
 	}
 	std::ranges::stable_sort(collected, {}, [](const Draw& draw) { return draw.mesh->pass; });
@@ -425,14 +470,39 @@ void ModelRenderer::prepare(vkte::Engine& engine, Uploads& uploads, const View& 
 	{
 		if (glm::distance(glm::vec3(instance.transform[3]), view.camera.position) <= instance.max_distance) collection.instances_by_model.at(instance.model).push_back(&instance);
 	}
-	draws = collect_draws(collection, view.camera.position, Frustum(view.camera.view_projection), 0.0f, false);
+	// how large a pixel is at a distance of 1: the second row of the matrix scales what is above the middle
+	constexpr float max_error_in_pixels = 0.7f;
+	const vk::Extent2D resolution = engine.get_swapchain().get_extent();
+	const glm::mat4 rows = glm::transpose(view.camera.view_projection);
+	const float pixel_size = 2.0f / (float(resolution.height) * std::max(glm::length(glm::vec3(rows[1])), 0.01f));
+	draws = collect_draws(collection, view.camera.position, Frustum(view.camera.view_projection), {.max_error = max_error_in_pixels * pixel_size}, false);
 	const bool has_shadows = view.environment.shadow_distance > 0.0f && view.environment.sun_color != glm::vec3(0.0f);
 	for (std::size_t i = 0; i < cascade_count; i++)
 	{
 		// what is smaller than a texel or two would only cost time
 		constexpr float min_radius_in_texels = 1.5f;
 		shadow_draws[i].clear();
-		if (has_shadows) shadow_draws[i] = collect_draws(collection, view.camera.position, Frustum(cascades[i].view_projection), cascades[i].texel_size * min_radius_in_texels, true);
+		if (has_shadows && cascades[i].is_due) shadow_draws[i] = collect_draws(collection, view.camera.position, Frustum(cascades[i].view_projection), {.max_error = cascades[i].texel_size, .min_size = cascades[i].texel_size * min_radius_in_texels}, true);
+	}
+
+	if (profile::is_enabled())
+	{
+		const auto count = [](const std::vector<Draw>& drawn, bool has_holes, auto pass)
+		{
+			std::size_t triangles = 0;
+			for (const Draw& draw : drawn) triangles += pass(draw.mesh->pass) && draw.mesh->has_holes == has_holes ? std::size_t(draw.level->index_count) / 3 * draw.instance_count : 0;
+			return float(triangles) / 1000.0f;
+		};
+		profile::add("thousand triangles: ground", count(draws, false, [](Pass pass) { return pass == Pass::Ground; }));
+		profile::add("thousand triangles: solid", count(draws, false, [](Pass pass) { return pass == Pass::Solid; }));
+		profile::add("thousand triangles: holes", count(draws, true, [](Pass pass) { return pass == Pass::Solid; }));
+		constexpr std::array<const char*, cascade_count> names{"thousand triangles: shadows 1", "thousand triangles: shadows 2", "thousand triangles: shadows 3", "thousand triangles: shadows 4"};
+		constexpr std::array<const char*, cascade_count> hole_names{"thousand triangles: shadows 1 holes", "thousand triangles: shadows 2 holes", "thousand triangles: shadows 3 holes", "thousand triangles: shadows 4 holes"};
+		for (std::size_t i = 0; i < cascade_count; i++)
+		{
+			profile::add(names[i], count(shadow_draws[i], false, [](Pass) { return true; }));
+			profile::add(hole_names[i], count(shadow_draws[i], true, [](Pass) { return true; }));
+		}
 	}
 
 	// those that are closest, of those that can be seen
@@ -445,6 +515,8 @@ void ModelRenderer::prepare(vkte::Engine& engine, Uploads& uploads, const View& 
 	const Environment& environment = view.environment;
 	Frame& frame = frames[engine.get_current_frame()];
 	reserve(memory_manager, frame.lamps, "lamps", std::as_bytes(std::span(lamps)));
+	const std::vector<uint32_t> lamp_tiles = lamps.empty() ? std::vector<uint32_t>() : find_lamp_tiles(lamps, view.camera.view_projection);
+	reserve(memory_manager, frame.lamp_tiles, "lamp tiles", std::as_bytes(std::span(lamp_tiles)));
 	GpuScene scene{
 		.view_projection = view.camera.view_projection,
 		.camera_position = view.camera.position,
@@ -459,7 +531,8 @@ void ModelRenderer::prepare(vkte::Engine& engine, Uploads& uploads, const View& 
 		.sky = sky,
 		.sky_rotation = environment.sky_rotation,
 		.lamps = frame.lamps.handle,
-		.lamp_count = uint32_t(lamps.size()),
+		.lamp_tiles = lamps.empty() ? vkte::BufferHandle() : frame.lamp_tiles.handle,
+		.tile_scale = glm::vec2(lamp_columns, lamp_rows) / glm::vec2(resolution.width, resolution.height),
 		.shadow_distance = has_shadows ? environment.shadow_distance : 0.0f,
 		.cascades = {}
 	};
@@ -486,16 +559,40 @@ void ModelRenderer::draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_tra
 			cb.setFrontFace(vk::FrontFace::eCounterClockwise);
 			bound = mesh.pass;
 		}
-		cb.setDepthWriteEnable(!is_transparent && mesh.writes_depth);
+		// only what is in front is left of what draw_depth() has drawn
+		const bool is_drawn = has_early_depth(mesh);
+		cb.setDepthWriteEnable(!is_transparent && mesh.writes_depth && !is_drawn);
+		cb.setDepthCompareOp(is_drawn ? vk::CompareOp::eLessOrEqual : vk::CompareOp::eLess);
 		draw_mesh(engine, cb, draw, pipeline, std::nullopt);
+	}
+}
+
+void ModelRenderer::draw_depth(vkte::Engine& engine, vk::CommandBuffer cb) const
+{
+	for (const bool has_holes : {false, true})
+	{
+		const vkte::PipelineHandle pipeline = depth_pipelines[has_holes ? 1 : 0];
+		bind_depth_pipeline(engine, cb, pipeline, has_holes);
+		cb.setFrontFace(vk::FrontFace::eCounterClockwise);
+		for (const Draw& draw : draws)
+		{
+			if (has_early_depth(*draw.mesh) && draw.mesh->has_holes == has_holes) draw_mesh(engine, cb, draw, pipeline, std::nullopt);
+		}
 	}
 }
 
 void ModelRenderer::draw_shadows(vkte::Engine& engine, vk::CommandBuffer cb, std::size_t cascade) const
 {
 	if (shadow_draws[cascade].empty()) return;
-	engine.bind(cb, shadow_pipeline);
-	for (const Draw& draw : shadow_draws[cascade]) draw_mesh(engine, cb, draw, shadow_pipeline, cascade);
+	for (const bool has_holes : {false, true})
+	{
+		const vkte::PipelineHandle pipeline = shadow_pipelines[has_holes ? 1 : 0];
+		bind_depth_pipeline(engine, cb, pipeline, has_holes);
+		for (const Draw& draw : shadow_draws[cascade])
+		{
+			if (draw.mesh->has_holes == has_holes) draw_mesh(engine, cb, draw, pipeline, cascade);
+		}
+	}
 }
 
 void ModelRenderer::draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const Draw& draw, vkte::PipelineHandle pipeline, std::optional<std::size_t> cascade) const
@@ -509,14 +606,13 @@ void ModelRenderer::draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const 
 		.skinning = mesh.skinning,
 		.instances = frame.instances.handle,
 		.bones = frame.bones.handle,
-		// the shader for shadows only knows materials
-		.materials = mesh.pass == Pass::Ground && !cascade ? grounds.buffer : materials.buffer,
-		.material = mesh.pass == Pass::Ground && cascade ? no_material : mesh.material,
+		.materials = mesh.pass == Pass::Ground ? grounds.buffer : materials.buffer,
+		.material = mesh.material,
 		.cascade = uint32_t(cascade.value_or(0)),
 		.material_states = frame.materials.handle
 	};
 	cb.pushConstants(engine.get_pipeline_layout(pipeline), push_constant_stages, 0, sizeof(PushConstants), &push_constants);
 	cb.bindIndexBuffer(engine.get_memory_manager().get_buffer(mesh.indices).get(), 0, vk::IndexType::eUint32);
-	cb.drawIndexed(mesh.index_count, draw.instance_count, 0, 0, draw.first_instance);
+	cb.drawIndexed(draw.level->index_count, draw.instance_count, draw.level->first_index, 0, draw.first_instance);
 }
 } // namespace render

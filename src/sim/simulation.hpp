@@ -87,6 +87,8 @@ public:
 	Characters* get_characters() { return characters.get(); }
 	std::size_t get_player_count() const { return players.size(); }
 	const PlayerState& get_player(std::size_t player) const;
+	// Goes on from what another simulation of the same level has, to find out where a player will be soon. Blows and rolls aren't taken along.
+	void set_state(std::size_t player, const PlayerState& state);
 	void turn_player(std::size_t player, float yaw);
 	void move_player(std::size_t player, glm::vec3 position, float yaw);
 	// what they stand on takes them along

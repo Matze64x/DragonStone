@@ -936,6 +936,14 @@ glm::vec3 Game::find_place_beside(glm::vec3 position, float yaw, std::size_t num
 	return position;
 }
 
+std::unique_ptr<sim::Simulation> Game::make_predictor() const
+{
+	std::unique_ptr<sim::Simulation> predictor = std::make_unique<sim::Simulation>(*collision);
+	predictor->add_player(simulation->get_player(0).position, 0.0f);
+	predictor->set_high_jumps(0, global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed);
+	return predictor;
+}
+
 std::size_t Game::add_player(rpg::Hero hero)
 {
 	// whoever comes is well rested

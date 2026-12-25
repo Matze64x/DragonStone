@@ -322,6 +322,8 @@ public:
 	// null before the first level
 	sim::Simulation* get_simulation() { return simulation.get(); }
 	const sim::Collision* get_collision() const { return collision.get(); }
+	// Another simulation of the level with a single player and nobody else, to find out where a player will be soon. Only valid until the next level.
+	std::unique_ptr<sim::Simulation> make_predictor() const;
 	world::Episode get_episode() const { return setup.episode; }
 	// null if the players don't talk to anybody
 	const DialogPlayer* get_dialog() const { return dialog.get(); }

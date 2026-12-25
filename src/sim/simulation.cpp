@@ -132,6 +132,19 @@ const PlayerState& Simulation::get_player(std::size_t player) const
 	return players.at(player)->state;
 }
 
+void Simulation::set_state(std::size_t number, const PlayerState& state)
+{
+	Player& player = *players.at(number);
+	player.state = state;
+	player.input = {};
+	player.attack.reset();
+	player.roll.reset();
+	player.character->SetPosition(to_jolt(state.position));
+	player.character->SetLinearVelocity(to_jolt(state.velocity));
+	const JPH::PhysicsSystem& system = collision.get_system();
+	player.character->RefreshContacts(system.GetDefaultBroadPhaseLayerFilter(solid_layer), system.GetDefaultLayerFilter(solid_layer), {}, {}, memory->allocator);
+}
+
 void Simulation::turn_player(std::size_t player, float yaw)
 {
 	players.at(player)->state.yaw = yaw;

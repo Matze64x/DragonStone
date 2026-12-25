@@ -336,12 +336,18 @@ void GameView::update_players(float seconds)
 	{
 		ShownPlayer& shown = players[i];
 		if (!shown.view || shown.outfit_version != game->get_outfit_version(i) || shown.holds_weapons != game->get_simulation()->is_fighting(i)) dress_player(i);
-		const sim::PlayerState& state = game->get_simulation()->get_player(i);
+		sim::PlayerState state = game->get_simulation()->get_player(i);
 		// further than that in a tick, it was moved by the story
 		constexpr float max_step = 2.0f;
 		const sim::PlayerState& last = shown.last_state;
 		shown.position = glm::distance(last.position, state.position) < max_step ? glm::mix(last.position, state.position, part) : state.position;
 		shown.yaw = last.yaw + std::remainder(state.yaw - last.yaw, 2.0f * std::acos(-1.0f)) * part;
+		if (shared && !shared->is_host() && i == own_player)
+		{
+			if (std::optional<sim::PlayerState> ahead = predict(seconds)) state = std::move(*ahead);
+			shown.position += lead;
+			shown.yaw += yaw_lead;
+		}
 		const float speed = glm::length(glm::vec2(state.velocity));
 		const auto get_part = [&](glm::vec2 direction) { return speed > 0.1f ? glm::dot(glm::vec2(state.velocity), direction) / speed : 0.0f; };
 		// only one of them talks, the others listen
@@ -361,6 +367,8 @@ void GameView::change_level()
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	// some doors lead to another place in the same level
 	const bool is_new = players.empty() || !players.front().view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name);
+	// it refers to the collision of the last level
+	predictor.reset();
 	characters.clear();
 	if (is_new)
 	{

@@ -513,3 +513,33 @@ TEST_CASE("swimmers can jump out of the water")
 	run(simulation, 3.0f);
 	CHECK(simulation.get_player(0).is_swimming);
 }
+
+TEST_CASE("another simulation finds out where a player will be")
+{
+	TestLevel level;
+	level.add_box({2.0f, 2.0f, 2.0f}, {0.0f, 6.0f, 0.0f});
+	sim::Collision collision(level);
+	sim::Simulation simulation(collision);
+	simulation.add_player({0.0f, 0.0f, 0.1f}, 0.0f);
+	sim::Simulation predictor(collision);
+	predictor.add_player({20.0f, 20.0f, 0.0f}, 0.0f);
+	// beginning to run, on the way, in a jump, and at the wall
+	constexpr int ahead = 6;
+	for (int i = 0; i < 150; i++)
+	{
+		// back again before the floor ends
+		const sim::PlayerInput input{.direction = i < 45 ? glm::vec2(0.3f, 0.9f) : glm::vec2(0.0f, -0.2f), .jumps = i == 60};
+		predictor.set_state(0, simulation.get_player(0));
+		sim::Simulation* const both[]{&predictor, &simulation};
+		for (sim::Simulation* const one : both)
+		{
+			for (int j = 0; j < ahead; j++)
+			{
+				one->set_input(0, {.direction = input.direction, .jumps = input.jumps && j == 0});
+				one->tick();
+			}
+		}
+		CHECK(glm::distance(predictor.get_player(0).position, simulation.get_player(0).position) < 0.02f);
+		CHECK(predictor.get_player(0).is_on_ground == simulation.get_player(0).is_on_ground);
+	}
+}

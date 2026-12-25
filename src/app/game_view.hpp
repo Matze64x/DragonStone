@@ -139,6 +139,12 @@ private:
 		float seconds = 0.0f;
 	};
 	std::vector<SharedLine> shared_lines;
+	// only has the own hero, in the level of the game
+	std::unique_ptr<sim::Simulation> predictor;
+	const sim::Simulation* predicted_simulation = nullptr;
+	// how far the own hero is ahead of the game
+	glm::vec3 lead{0.0f};
+	float yaw_lead = 0.0f;
 	MenuContext& context;
 	GameSounds sounds;
 	MenuScreen menu;
@@ -292,6 +298,8 @@ private:
 	// after everybody has got the same state, in which the hero may have another number
 	void go_on_from_snapshot();
 	void tick_shared(float seconds);
+	// Lets the own hero move at once instead of after the way to the host and back. Returns how it moves then, or nothing if it can't be known.
+	std::optional<sim::PlayerState> predict(float seconds);
 	// writes the hero into the saved game that it comes from, as an automatic one
 	void save_guest();
 	MenuScreen::Together describe_together() const;

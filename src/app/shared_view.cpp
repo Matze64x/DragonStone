@@ -1,6 +1,7 @@
 // what is different in GameView when others play along
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -67,6 +68,8 @@ void GameView::go_on_from_snapshot()
 	has_chosen_look = false;
 	creation.reset();
 	input = {};
+	lead = {};
+	yaw_lead = 0.0f;
 	remaining_seconds = input_seconds = dead_seconds = 0.0f;
 	keeps_camera = !players.empty();
 	window = Window::None;
@@ -172,6 +175,59 @@ void GameView::tick_shared(float seconds)
 		if (shared->is_host()) forget_input();
 		remaining_seconds -= sim::seconds_per_tick;
 	}
+}
+
+std::optional<sim::PlayerState> GameView::predict(float seconds)
+{
+	// how fast a wrong guess is corrected
+	constexpr float correction_speed = 25.0f;
+	// further than that, it isn't a matter of the connection
+	constexpr float max_lead = 4.0f;
+	const sim::Simulation& simulation = *game->get_simulation();
+	const sim::PlayerState& now = simulation.get_player(own_player);
+	const ShownPlayer& shown = players[own_player];
+	const auto& pending = shared->get_pending_inputs();
+	// blows, rolls and flights are left to the game
+	const bool can_move = now.animation.empty() && !now.is_dead && !now.is_dragon && !now.is_swimming && !game->get_dialog() && !game->is_cutscene() && !game->get_camera_shot() && !game->get_message(own_player) && !shared->get_lost_seconds();
+	glm::vec3 wanted_lead(0.0f);
+	float wanted_yaw_lead = 0.0f;
+	std::optional<sim::PlayerState> result;
+	if (can_move && !pending.empty())
+	{
+		if (!predictor || predicted_simulation != &simulation)
+		{
+			predictor = game->make_predictor();
+			predicted_simulation = &simulation;
+		}
+		predictor->set_state(0, now);
+		sim::PlayerState before = now;
+		for (const auto& [number, sent] : pending)
+		{
+			before = predictor->get_player(0);
+			sim::PlayerInput movement = sent.movement;
+			movement.attacks = false;
+			predictor->set_input(0, movement);
+			predictor->tick();
+		}
+		result = predictor->get_player(0);
+		// a roll looks different
+		if (!result->animation.empty()) result.reset();
+		else
+		{
+			const float part = std::clamp(input_seconds / sim::seconds_per_tick, 0.0f, 1.0f);
+			wanted_lead = glm::mix(before.position, result->position, part) - shown.position;
+			wanted_yaw_lead = std::remainder(before.yaw + std::remainder(result->yaw - before.yaw, 2.0f * std::acos(-1.0f)) * part - shown.yaw, 2.0f * std::acos(-1.0f));
+			if (glm::length(wanted_lead) > max_lead)
+			{
+				wanted_lead = {};
+				result.reset();
+			}
+		}
+	}
+	const float change = 1.0f - std::exp(-correction_speed * seconds);
+	lead += (wanted_lead - lead) * change;
+	yaw_lead += std::remainder(wanted_yaw_lead - yaw_lead, 2.0f * std::acos(-1.0f)) * change;
+	return result;
 }
 
 MenuScreen::Together GameView::describe_together() const

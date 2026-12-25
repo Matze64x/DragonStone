@@ -35,7 +35,8 @@ namespace
 constexpr float body_radius = 0.28f;
 constexpr float body_height = 1.7f;
 constexpr float step_height = 0.45f;
-constexpr float jump_height = 1.35f;
+constexpr float low_jump_height = 2.1f;
+constexpr float high_jump_height = 4.3f;
 constexpr float swimming_depth = 1.3f;
 constexpr float max_fall = 80.0f;
 constexpr float reach = 2.8f;
@@ -101,7 +102,7 @@ StoryNames read_names(const formats::OsirisStory& story)
 class Walker
 {
 public:
-	Walker(const sim::Collision& collision, const std::vector<glm::vec3>& places) : collision(collision)
+	Walker(const sim::Collision& collision, const std::vector<glm::vec3>& places, bool jumps_high) : collision(collision), jump_height(jumps_high ? high_jump_height : low_jump_height)
 	{
 		// landscapes are wide, dungeons are narrow
 		constexpr float landscape_size = 500.0f;
@@ -199,6 +200,7 @@ private:
 	static constexpr float cell_size = max_remoteness;
 
 	const sim::Collision& collision;
+	float jump_height = low_jump_height;
 	float stride = 0.5f;
 	std::unordered_set<uint64_t> known_ground;
 	std::unordered_set<uint64_t> visited;
@@ -278,7 +280,7 @@ private:
 			}
 			// over a gap or onto something
 			const glm::vec3 top = feet + glm::vec3(0.0f, 0.0f, jump);
-			for (const float distance : {0.5f, 1.0f, 2.0f, 3.0f})
+			for (const float distance : {0.5f, 1.0f, 2.0f, 3.0f, 5.0f, 7.0f})
 			{
 				if (!is_free(top, direction, distance)) break;
 				const std::optional<glm::vec3> ground = find_ground(top + direction * distance, max_fall);
@@ -351,7 +353,9 @@ public:
 		{
 			if (formats::to_lower(point.level_directory) == lower_name) places.push_back(point.position);
 		}
-		Walker walker(collision, places);
+		// one becomes a Dragon Knight in the valley
+		const bool jumps_high = episode == world::Episode::FlamesOfVengeance || !(lower_name.contains("brokenvalley_2") || lower_name.contains("tutorial") || lower_name.contains("dreamscene"));
+		Walker walker(collision, places, jumps_high);
 		for (const glm::vec3& arrival : arrivals) walker.begin_at(arrival);
 		std::vector<bool> is_reached(level.items.size());
 		use_all(level, collision, walker, is_reached);
@@ -408,11 +412,11 @@ public:
 		std::vector<glm::vec3> lost;
 		for (std::size_t i = 0; i < level.items.size(); i++)
 		{
-			if (matters(level.items[i]) && !is_reached_later[i] && level.items[i].type != "Trigger") lost.push_back(glm::vec3(level.items[i].transform[3]));
+			if (matters(level.items[i]) && !is_reached_later[i]) lost.push_back(glm::vec3(level.items[i].transform[3]));
 		}
 		for (int group = 1; walker.get_nodes().size() < max_explained_count && group <= 6 && !lost.empty(); group++)
 		{
-			Walker other(collision, places);
+			Walker other(collision, places, jumps_high);
 			other.begin_at(lost.front() + glm::vec3(0.0f, 0.0f, 0.3f));
 			for (const float angle : {0.0f, 1.5f, 3.0f, 4.5f}) other.begin_at(lost.front() + glm::vec3(std::sin(angle), std::cos(angle), 0.5f));
 			other.walk();

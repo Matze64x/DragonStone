@@ -393,7 +393,7 @@ void Game::consume(std::size_t number)
 		rpg::ItemStack rest = hero.inventory.take(number);
 		rest.amount--;
 		if (rest.amount > 0) hero.inventory.add(std::move(rest), item_data);
-		raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(hero.inventory.count(stack.prototype))});
+		raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(1)});
 	}
 	// one that the story knows is gone everywhere
 	else give_item(stack.name, "nobody");
@@ -478,7 +478,7 @@ void Game::sell(std::size_t number)
 	hero.gold += price;
 	record.gold -= price;
 	stack.amount = 1;
-	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(hero.inventory.count(stack.prototype))});
+	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(1)});
 	const auto same = std::ranges::find_if(record.goods, [&](const rpg::ItemStack& other) { return other.name.empty() && other.prototype == stack.prototype && other.enchantments == stack.enchantments && other.charms == stack.charms; });
 	if (same != record.goods.end()) same->amount++;
 	else record.goods.push_back(std::move(stack));
@@ -500,15 +500,17 @@ void Game::receive(rpg::ItemStack stack)
 	hero.inventory.add(std::move(stack), item_data);
 	add_item_sound(prototype, "AddItemToInventory");
 	if (!name.empty()) raise("CharacterItemAddedToInventory", {std::string(player_object), "ITEM_" + name});
-	raise("CharacterItemPrototypeAddedToInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(hero.inventory.count(prototype))});
+	// how many came, as the rules count them themselves
+	raise("CharacterItemPrototypeAddedToInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(amount)});
 }
 
 void Game::lose(const std::string& prototype, int amount)
 {
 	rpg::Hero& hero = heroes.front();
-	if (hero.inventory.remove(prototype, amount) == 0) return;
+	const int lost = hero.inventory.remove(prototype, amount);
+	if (lost == 0) return;
 	outfit_version++;
-	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(hero.inventory.count(prototype))});
+	raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + prototype, int32_t(lost)});
 }
 
 void Game::give_item(const std::string& item, const std::string& owner)

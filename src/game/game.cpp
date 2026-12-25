@@ -10,6 +10,7 @@
 
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
+#include "profile/profile.hpp"
 #include "sim/geometry.hpp"
 #include "world/xml_values.hpp"
 
@@ -113,9 +114,14 @@ void Game::enter(const world::Level& new_level)
 	simulation.reset();
 	navigation.reset();
 	collision.reset();
-	const sim::Geometry geometry = sim::build_geometry(new_level);
-	collision = std::make_unique<sim::Collision>(geometry);
-	navigation = std::make_unique<sim::Navigation>(geometry);
+	const auto measure = [](const char* part, const auto& function)
+	{
+		const profile::Scope scope(part);
+		return function();
+	};
+	const std::shared_ptr<const sim::Geometry> geometry = measure("load: game/geometry", [&] { return std::make_shared<const sim::Geometry>(sim::build_geometry(new_level)); });
+	navigation = std::make_unique<sim::Navigation>(geometry, setup.cache_directory);
+	collision = measure("load: game/collision", [&] { return std::make_unique<sim::Collision>(*geometry); });
 	simulation = std::make_unique<sim::Simulation>(*collision);
 	const auto read = [this](const std::string& name) -> std::optional<std::string>
 	{
@@ -196,7 +202,10 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_jump_attack(is_watching ? PlayerInput() : input);
 	tick_dragon(is_watching ? PlayerInput() : input);
 	tick_item_moves();
-	simulation->tick();
+	{
+		const profile::Scope scope("tick: simulation");
+		simulation->tick();
+	}
 	for (const auto& [player, number] : simulation->take_casts()) perform_skill(cast_skill, number);
 	handle_reports();
 	const sim::PlayerState& state = simulation->get_player(0);
@@ -206,6 +215,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		add_effect({.name = "WaterSplash", .position = {state.position.x, state.position.y, collision->find_water_height(state.position).value_or(state.position.z)}});
 		add_sound({.kind = Sound::Kind::Event, .name = "Player_FallInWater", .other_name = heroes.front().is_female ? "HumanFemale_FallInWater" : "HumanMale_FallInWater", .object = "player"});
 	}
+	const profile::Scope scope("tick: rest of the game");
 	tick_magic();
 	tick_buildings();
 	tick_auras();

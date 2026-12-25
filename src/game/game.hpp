@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -169,6 +170,8 @@ public:
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_player_animation_times;
 		// Whether somebody shows videos and the creation of heroes. Otherwise, they are over at once.
 		bool has_interface = false;
+		// for what takes long to find out about levels; may be empty
+		std::filesystem::path cache_directory = {};
 	};
 
 	// The files have to outlive it. Throws a std::runtime_error if the game has no story, a FormatError if it isn't valid.

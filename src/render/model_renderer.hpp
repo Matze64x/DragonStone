@@ -16,6 +16,7 @@
 #include "render/frustum.hpp"
 #include "render/shadow_map.hpp"
 #include "render/textures.hpp"
+#include "render/uploads.hpp"
 #include "render/view.hpp"
 #include "vkte/component.hpp"
 #include "vkte/engine.hpp"
@@ -31,16 +32,16 @@ public:
 	void destruct(vkte::MemoryManager& memory_manager) override;
 
 	// returns what ModelInstance::model refers to
-	uint32_t add_model(vkte::Engine& engine, const model::Model& source);
+	uint32_t add_model(vkte::Engine& engine, Uploads& uploads, const model::Model& source);
 	// their resources live on until no frame uses them
 	void clear_models(vkte::MemoryManager& memory_manager);
 	// Collects what is to be drawn. Has to come before the engine begins the frame, as new buffers are only known to the shaders from then on.
-	void prepare(vkte::Engine& engine, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades);
+	void prepare(vkte::Engine& engine, Uploads& uploads, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades);
 	// Writes what prepare() has collected. Has to come after the engine has begun the frame: before that, the GPU may still read the buffers for an older one.
 	void write_frame_data(vkte::Engine& engine);
 	void draw_shadows(vkte::Engine& engine, vk::CommandBuffer cb, std::size_t cascade) const;
 	// none for a sky without a picture
-	void set_sky(vkte::Engine& engine, const std::optional<model::Texture>& texture);
+	void set_sky(vkte::Engine& engine, Uploads& uploads, const std::optional<model::Texture>& texture);
 	// What prepare() was called with: what covers things, and after the sky what can be seen through. The scene's image has to be bound.
 	void draw_solid(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, false); }
 	void draw_transparent(vkte::Engine& engine, vk::CommandBuffer cb) const { draw(engine, cb, true); }
@@ -166,9 +167,9 @@ private:
 	// into a part of the shadows, if there is one
 	void draw_mesh(vkte::Engine& engine, vk::CommandBuffer cb, const Draw& draw, vkte::PipelineHandle pipeline, std::optional<std::size_t> cascade) const;
 
-	vkte::ImageHandle find_texture(vkte::Engine& engine, const std::optional<model::Texture>& texture, ColorSpace color_space);
-	uint32_t add_material(vkte::Engine& engine, const model::Material& material);
-	uint32_t add_ground(vkte::Engine& engine, const model::Ground& ground);
+	vkte::ImageHandle find_texture(vkte::Engine& engine, Uploads& uploads, const std::optional<model::Texture>& texture, ColorSpace color_space);
+	uint32_t add_material(vkte::Engine& engine, Uploads& uploads, const model::Material& material);
+	uint32_t add_ground(vkte::Engine& engine, Uploads& uploads, const model::Ground& ground);
 	void draw(vkte::Engine& engine, vk::CommandBuffer cb, bool is_transparent) const;
 	// makes the buffer large enough for the data, which is written later
 	void reserve(vkte::MemoryManager& memory_manager, FrameBuffer& buffer, const std::string& name, std::span<const std::byte> data) const;

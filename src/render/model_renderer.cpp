@@ -151,14 +151,17 @@ uint32_t pack_color(glm::vec4 color)
 }
 
 template<class T>
-vkte::BufferHandle add_buffer(vkte::MemoryManager& memory_manager, const std::string& name, const std::vector<T>& data, vk::BufferUsageFlags usage)
+vkte::BufferHandle add_buffer(vkte::MemoryManager& memory_manager, Uploads& uploads, const std::string& name, const std::vector<T>& data, vk::BufferUsageFlags usage)
 {
+	const std::span<const std::byte> bytes = std::as_bytes(std::span(data));
 	vkte::Buffer::Settings settings;
-	settings.initial_data = std::as_bytes(std::span(data));
+	settings.byte_size = bytes.size();
 	settings.element_count = data.size();
 	settings.usage_flags = usage;
-	settings.queues = QueueFamilyFlags::Graphics | QueueFamilyFlags::Transfer;
-	return memory_manager.add_bindless_buffer(name, settings);
+	settings.queues = QueueFamilyFlags::Graphics;
+	const vkte::BufferHandle buffer = memory_manager.add_bindless_buffer(name, settings);
+	uploads.add(buffer, {bytes.begin(), bytes.end()});
+	return buffer;
 }
 } // namespace
 
@@ -189,9 +192,9 @@ void ModelRenderer::declare_resources(vkte::ResourceDeclarations& declarations, 
 	shadow_pipeline = declarations.add_pipeline(settings);
 }
 
-void ModelRenderer::set_sky(vkte::Engine& engine, const std::optional<model::Texture>& texture)
+void ModelRenderer::set_sky(vkte::Engine& engine, Uploads& uploads, const std::optional<model::Texture>& texture)
 {
-	sky = find_texture(engine, texture, ColorSpace::Srgb);
+	sky = find_texture(engine, uploads, texture, ColorSpace::Srgb);
 }
 
 void ModelRenderer::destruct(vkte::MemoryManager& memory_manager)
@@ -206,25 +209,25 @@ void ModelRenderer::destruct(vkte::MemoryManager& memory_manager)
 	}
 }
 
-vkte::ImageHandle ModelRenderer::find_texture(vkte::Engine& engine, const std::optional<model::Texture>& texture, ColorSpace color_space)
+vkte::ImageHandle ModelRenderer::find_texture(vkte::Engine& engine, Uploads& uploads, const std::optional<model::Texture>& texture, ColorSpace color_space)
 {
 	if (!texture) return {};
 	// how it is repeated is a part of the image as well
 	const std::string key = texture->name + (texture->repeats_u ? "" : "|u") + (texture->repeats_v ? "" : "|v");
 	const auto [found, is_new] = textures.try_emplace({key, color_space});
-	if (is_new) found->second = add_texture(engine, texture->name, *texture, color_space);
+	if (is_new) found->second = add_texture(engine, uploads, texture->name, *texture, color_space);
 	return found->second;
 }
 
-uint32_t ModelRenderer::add_material(vkte::Engine& engine, const model::Material& material)
+uint32_t ModelRenderer::add_material(vkte::Engine& engine, Uploads& uploads, const model::Material& material)
 {
 	const GpuMaterial gpu_material{
-		.color = find_texture(engine, material.color, ColorSpace::Srgb),
-		.normal = find_texture(engine, material.normal, ColorSpace::Linear),
-		.specular = find_texture(engine, material.specular, ColorSpace::Srgb),
-		.glow = find_texture(engine, material.glow, ColorSpace::Srgb),
-		.shade = find_texture(engine, material.shade, ColorSpace::Srgb),
-		.detail = find_texture(engine, material.detail, ColorSpace::Srgb),
+		.color = find_texture(engine, uploads, material.color, ColorSpace::Srgb),
+		.normal = find_texture(engine, uploads, material.normal, ColorSpace::Linear),
+		.specular = find_texture(engine, uploads, material.specular, ColorSpace::Srgb),
+		.glow = find_texture(engine, uploads, material.glow, ColorSpace::Srgb),
+		.shade = find_texture(engine, uploads, material.shade, ColorSpace::Srgb),
+		.detail = find_texture(engine, uploads, material.detail, ColorSpace::Srgb),
 		.specular_color = material.specular_color,
 		.glossiness = material.glossiness,
 		.emission = material.emission,
@@ -240,16 +243,16 @@ uint32_t ModelRenderer::add_material(vkte::Engine& engine, const model::Material
 	return materials.count++;
 }
 
-uint32_t ModelRenderer::add_ground(vkte::Engine& engine, const model::Ground& ground)
+uint32_t ModelRenderer::add_ground(vkte::Engine& engine, Uploads& uploads, const model::Ground& ground)
 {
 	const auto [found, is_new] = ground_indices.try_emplace(&ground, grounds.count);
 	if (!is_new) return found->second;
-	GpuGround gpu_ground{.masks = {}, .normal = find_texture(engine, ground.normal, ColorSpace::Linear), .layer_count = uint32_t(std::min(ground.layers.size(), model::max_ground_layers)), .layers = {}};
-	for (std::size_t i = 0; i < ground.masks.size(); i++) gpu_ground.masks[i] = find_texture(engine, ground.masks[i], ColorSpace::Linear);
+	GpuGround gpu_ground{.masks = {}, .normal = find_texture(engine, uploads, ground.normal, ColorSpace::Linear), .layer_count = uint32_t(std::min(ground.layers.size(), model::max_ground_layers)), .layers = {}};
+	for (std::size_t i = 0; i < ground.masks.size(); i++) gpu_ground.masks[i] = find_texture(engine, uploads, ground.masks[i], ColorSpace::Linear);
 	for (std::size_t i = 0; i < gpu_ground.layer_count; i++)
 	{
 		const model::Ground::Layer& layer = ground.layers[i];
-		gpu_ground.layers[i] = {.color = find_texture(engine, layer.color, ColorSpace::Srgb), .normal = find_texture(engine, layer.normal, ColorSpace::Linear), .tiling = layer.tiling, .mask_channel = layer.mask_channel.value_or(0)};
+		gpu_ground.layers[i] = {.color = find_texture(engine, uploads, layer.color, ColorSpace::Srgb), .normal = find_texture(engine, uploads, layer.normal, ColorSpace::Linear), .tiling = layer.tiling, .mask_channel = layer.mask_channel.value_or(0)};
 	}
 	const std::span<const std::byte> bytes = std::as_bytes(std::span(&gpu_ground, 1));
 	grounds.data.insert(grounds.data.end(), bytes.begin(), bytes.end());
@@ -257,7 +260,7 @@ uint32_t ModelRenderer::add_ground(vkte::Engine& engine, const model::Ground& gr
 	return grounds.count++;
 }
 
-uint32_t ModelRenderer::add_model(vkte::Engine& engine, const model::Model& source)
+uint32_t ModelRenderer::add_model(vkte::Engine& engine, Uploads& uploads, const model::Model& source)
 {
 	vkte::MemoryManager& memory_manager = engine.get_memory_manager();
 	Model model;
@@ -271,8 +274,8 @@ uint32_t ModelRenderer::add_model(vkte::Engine& engine, const model::Model& sour
 		for (const model::Vertex& vertex : source_mesh.vertices) bounds.add(vertex.position);
 		mesh.center = (bounds.min + bounds.max) / 2.0f;
 		for (const model::Vertex& vertex : source_mesh.vertices) mesh.radius = std::max(mesh.radius, glm::distance(mesh.center, vertex.position));
-		mesh.vertices = add_buffer(memory_manager, "model vertices", vertices, shader_buffer_usage);
-		mesh.indices = add_buffer(memory_manager, "model indices", source_mesh.indices, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress);
+		mesh.vertices = add_buffer(memory_manager, uploads, "model vertices", vertices, shader_buffer_usage);
+		mesh.indices = add_buffer(memory_manager, uploads, "model indices", source_mesh.indices, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eShaderDeviceAddress);
 		mesh.index_count = uint32_t(source_mesh.indices.size());
 		if (!source_mesh.skinning.empty())
 		{
@@ -283,7 +286,7 @@ uint32_t ModelRenderer::add_model(vkte::Engine& engine, const model::Model& sour
 				GpuSkinning& gpu_vertex = skinning.emplace_back(GpuSkinning{.bones = vertex.bones, .weights = {}});
 				for (std::size_t i = 0; i < model::weights_per_vertex; i++) gpu_vertex.weights[i] = uint16_t(std::lround(vertex.weights[i] * 65535.0f));
 			}
-			mesh.skinning = add_buffer(memory_manager, "model skinning", skinning, shader_buffer_usage);
+			mesh.skinning = add_buffer(memory_manager, uploads, "model skinning", skinning, shader_buffer_usage);
 		}
 		mesh.node = source_mesh.node;
 		mesh.bones = source_mesh.bones;
@@ -292,7 +295,7 @@ uint32_t ModelRenderer::add_model(vkte::Engine& engine, const model::Model& sour
 			if (source.nodes[*node].is_billboard) mesh.billboard = node;
 		}
 		const model::Material& material = source_mesh.material;
-		mesh.material = material.ground ? add_ground(engine, *material.ground) : add_material(engine, material);
+		mesh.material = material.ground ? add_ground(engine, uploads, *material.ground) : add_material(engine, uploads, material);
 		if (material.ground) mesh.pass = Pass::Ground;
 		else if (material.is_water) mesh.pass = Pass::Water;
 		else if (material.is_force_field) mesh.pass = Pass::ForceField;
@@ -403,7 +406,7 @@ std::vector<ModelRenderer::Draw> ModelRenderer::collect_draws(Collection& collec
 	return collected;
 }
 
-void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades)
+void ModelRenderer::prepare(vkte::Engine& engine, Uploads& uploads, const View& view, const std::array<ShadowMap::Cascade, cascade_count>& cascades)
 {
 	static_assert(sizeof(GpuInstance) == 60);
 	static_assert(sizeof(GpuMaterialState) == 88);
@@ -412,7 +415,7 @@ void ModelRenderer::prepare(vkte::Engine& engine, const View& view, const std::a
 	{
 		if (!table->has_changed) continue;
 		if (table->buffer.valid()) memory_manager.destroy(table->buffer);
-		table->buffer = add_buffer(memory_manager, "materials", table->data, shader_buffer_usage);
+		table->buffer = add_buffer(memory_manager, uploads, "materials", table->data, shader_buffer_usage);
 		table->has_changed = false;
 	}
 

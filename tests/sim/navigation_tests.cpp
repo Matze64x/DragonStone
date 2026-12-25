@@ -1,3 +1,7 @@
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -90,4 +94,33 @@ TEST_CASE("without any ground, there are no ways")
 	sim::Navigation navigation(sim::Geometry{});
 	CHECK(navigation.find_path({0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}).empty());
 	CHECK_FALSE(navigation.find_ground({0.0f, 0.0f, 0.0f}, 1.0f));
+}
+
+TEST_CASE("the ways through a level are kept, unless the file is damaged")
+{
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() / "dragonstone_navigation_tests";
+	std::filesystem::remove_all(directory);
+	TestLevel level;
+	level.add_box({1.0f, 10.0f, 3.0f}, {5.0f, 0.0f, 0.0f});
+	const auto geometry = std::make_shared<const sim::Geometry>(level);
+	const auto find = [&] { return sim::Navigation(geometry, directory).find_path({0.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}); };
+	const std::vector<glm::vec3> path = find();
+	REQUIRE(path.size() > 1);
+	const auto list_files = [&] { return std::vector<std::filesystem::directory_entry>(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator()); };
+	REQUIRE(list_files().size() == 1);
+	CHECK(find() == path);
+	// another level has another file
+	level.add_box({1.0f, 1.0f, 1.0f}, {-5.0f, 0.0f, 0.0f});
+	CHECK(sim::Navigation(std::make_shared<const sim::Geometry>(level), directory).get_polygon_count() > 0);
+	CHECK(list_files().size() == 2);
+	for (const std::filesystem::directory_entry& file : list_files())
+	{
+		std::fstream contents(file.path(), std::ios::binary | std::ios::in | std::ios::out);
+		contents.seekp(std::streamoff(file.file_size() / 2));
+		contents.write("damaged", 7);
+	}
+	CHECK(find() == path);
+	for (const std::filesystem::directory_entry& file : list_files()) std::filesystem::resize_file(file.path(), 20);
+	CHECK(find() == path);
+	std::filesystem::remove_all(directory);
 }

@@ -1,7 +1,6 @@
 #include "app/level_scene.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <exception>
 #include <span>
@@ -11,6 +10,7 @@
 
 #include "formats/text.hpp"
 #include "model/loader.hpp"
+#include "profile/profile.hpp"
 #include "world/lighting.hpp"
 #include "world/buildings.hpp"
 
@@ -56,7 +56,13 @@ LevelScene::LevelScene(const formats::GameFiles& files, render::Renderer& render
 
 std::optional<std::string> LevelScene::load(world::Episode episode, const std::string& directory, const std::string& lighting_name)
 {
-	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+	std::optional<std::string> error = read(episode, directory);
+	show(lighting_name);
+	return error;
+}
+
+std::optional<std::string> LevelScene::read(world::Episode episode, const std::string& directory)
+{
 	std::optional<std::string> error;
 	instances.clear();
 	lasting_count = 0;
@@ -70,6 +76,7 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	renderer.clear_models();
 	try
 	{
+		const profile::Scope scope("load: level");
 		level = world::load_level(files, catalog, episode, directory, textures);
 	}
 	catch (const std::exception& e)
@@ -79,8 +86,14 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	}
 	level.name = directory;
 	for (const std::string& problem : level.problems) spdlog::warn("{}", problem);
+	return error;
+}
+
+void LevelScene::show(const std::string& lighting_name)
+{
 	for (const model::Model& model : level.models)
 	{
+		const profile::Scope scope("load: models to the GPU");
 		models.push_back(renderer.add_model(model));
 		particles.add_model(models.back(), model);
 		node_places.push_back(model.place_nodes(model.get_poses()));
@@ -88,13 +101,11 @@ std::optional<std::string> LevelScene::load(world::Episode episode, const std::s
 	}
 	filter([](const std::string&) { return true; }, [](const world::Item& item) { return std::optional(item.transform); });
 
-	lighting_names = world::find_lightings(files, directory);
+	lighting_names = world::find_lightings(files, level.name);
 	const auto find_lighting = [&](std::string_view part) { return std::size_t(std::ranges::find_if(lighting_names, [&](const std::string& candidate) { return formats::to_lower(candidate).contains(formats::to_lower(part)); }) - lighting_names.begin()); };
 	std::size_t lighting = lighting_name.empty() ? lighting_names.size() : find_lighting(lighting_name);
 	if (lighting == lighting_names.size()) lighting = find_lighting("day");
 	load_lighting(lighting == lighting_names.size() ? 0 : lighting);
-	spdlog::info("Loaded {} in {:.1f} s", directory, std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
-	return error;
 }
 
 void LevelScene::filter(const std::function<bool(const std::string&)>& is_scenery_visible, const std::function<std::optional<glm::mat4>(const world::Item&)>& place_item)

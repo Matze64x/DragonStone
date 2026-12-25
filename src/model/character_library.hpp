@@ -12,6 +12,7 @@
 #include "model/loader.hpp"
 #include "model/model.hpp"
 #include "model/texture_cache.hpp"
+#include "parallel/shared_cache.hpp"
 
 namespace model
 {
@@ -40,25 +41,25 @@ struct CharacterModel
 	std::shared_ptr<const AnimationSet> animations;
 };
 
-// Loads each character only once, and the animations that many of them have in common as well.
+// Loads each character only once, and the animations that many of them have in common as well. Threads can share it.
 class CharacterLibrary
 {
 public:
 	// they have to outlive it
-	CharacterLibrary(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, TextureCache& textures) : files(files), catalog(catalog), textures(textures) {}
+	CharacterLibrary(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, TextureCache& textures) : files(files), catalog(catalog), textures(textures), models(true), animation_sets(true) {}
 
 	// Throws like load_model(). KFM files replace the usual animations if there are any; the first ones count more.
 	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::vector<std::string>& animation_files = {}, const Outfit& outfit = {});
 	// only the animations; throws a FormatError
 	std::shared_ptr<const AnimationSet> load_set(const std::vector<std::string>& animation_files);
 	// forgets the models that nobody uses anymore
-	void clean_up();
+	void clean_up() { models.clean_up(); }
 
 private:
 	const formats::GameFiles& files;
 	const formats::CharacterCatalog& catalog;
 	TextureCache& textures;
-	std::unordered_map<std::string, std::shared_ptr<const CharacterModel>> models;
-	std::unordered_map<std::string, std::shared_ptr<const AnimationSet>> animation_sets;
+	parallel::SharedCache<CharacterModel> models;
+	parallel::SharedCache<AnimationSet> animation_sets;
 };
 } // namespace model

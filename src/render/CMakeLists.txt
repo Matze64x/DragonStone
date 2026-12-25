@@ -13,6 +13,8 @@ add_library(render STATIC
 	shadow_map.hpp
 	textures.cpp
 	textures.hpp
+	uploads.cpp
+	uploads.hpp
 	view.hpp
 )
 target_include_directories(render PUBLIC "${PROJECT_SOURCE_DIR}/src")

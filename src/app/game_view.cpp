@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <numbers>
@@ -16,6 +17,7 @@
 
 #include "formats/text.hpp"
 #include "model/texture_cache.hpp"
+#include "profile/profile.hpp"
 #include "world/buildings.hpp"
 
 namespace app
@@ -128,7 +130,8 @@ void GameView::begin_game()
 	// the new hero may wear something else in the same level
 	outfit_version = ~uint64_t(0);
 	sounds.clear();
-	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .has_interface = true});
+	const profile::Scope scope("start: new game");
+	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .has_interface = true, .cache_directory = context.saves.is_usable() ? context.settings_path.parent_path() / "cache" : std::filesystem::path()});
 	game->start(first_level);
 }
 
@@ -283,27 +286,54 @@ void GameView::dress_player()
 
 void GameView::change_level()
 {
+	const profile::Scope scope("load: all");
 	const std::string directory = game->get_level_request()->level_directory;
+	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	// some doors lead to another place in the same level
-	if (!player_view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name))
+	const bool is_new = !player_view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name);
+	characters.clear();
+	if (is_new)
 	{
-		scene.load(game->get_episode(), directory, lighting_name);
+		scene.read(game->get_episode(), directory);
 		story_lighting.clear();
 		lamp_version.reset();
 		player_view.reset();
 		player_models.clear();
-		characters.clear();
 		effects.clear();
+	}
+	else effects.stop_all();
+	carried_effects.clear();
+	{
+		const profile::Scope part("load: characters");
+		characters.prepare(scene.get_level().characters, false);
+	}
+	{
+		const profile::Scope part("load: game");
+		game->enter(scene.get_level());
+	}
+	// the ways through the level are still prepared meanwhile
+	const sim::Characters& all = *game->get_simulation()->get_characters();
+	std::vector<world::Character> sources;
+	for (std::size_t i = 0; i < all.get_count(); i++) sources.push_back(all.get_source(i));
+	{
+		const profile::Scope part("load: characters");
+		characters.prepare(sources, true);
+	}
+	if (is_new)
+	{
+		const profile::Scope part("load: show");
+		scene.show(lighting_name);
 		dress_player();
 	}
-	else
 	{
-		characters.clear();
-		effects.stop_all();
+		const profile::Scope part("load: show characters");
+		characters.remember(all);
 	}
-	carried_effects.clear();
-	game->enter(scene.get_level());
-	sounds.enter(game->get_episode(), scene.get_level());
+	{
+		const profile::Scope part("load: sounds");
+		sounds.enter(game->get_episode(), scene.get_level());
+	}
+	spdlog::info("Loaded {} in {:.1f} s", directory, std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
 	last_state = game->get_simulation()->get_player(own_player);
 	shown_position = last_state.position;
 	shown_yaw = last_state.yaw;
@@ -442,7 +472,10 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	{
 		last_state = game->get_simulation()->get_player(own_player);
 		characters.remember(*game->get_simulation()->get_characters());
-		game->tick(std::span(&input, 1));
+		{
+			const profile::Scope scope("tick: all");
+			game->tick(std::span(&input, 1));
+		}
 		input = game::PlayerInput{.movement = {.direction = input.movement.direction, .walks = walks, .climb = input.movement.climb}};
 		remaining_seconds -= sim::seconds_per_tick;
 	}
@@ -496,20 +529,34 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	load_icons();
 	target = game->get_trade() || game->get_workshop() || game->get_message() || game->get_open_container() || game->get_open_shrine() ? std::nullopt : game->find_target(own_player);
 	const auto get_index = [&](game::Target::Kind kind) { return target && target->kind == kind ? std::optional(target->index) : std::nullopt; };
-	std::vector<render::ModelInstance>& all = scene.collect_instances(camera.position, get_index(game::Target::Kind::Item));
+	std::vector<render::ModelInstance>& all = [&]() -> std::vector<render::ModelInstance>&
+	{
+		const profile::Scope scope("update: instances");
+		return scene.collect_instances(camera.position, get_index(game::Target::Kind::Item));
+	}();
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
 	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
 	move_items();
-	scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
-	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
+	{
+		const profile::Scope scope("update: particles");
+		scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
+	}
+	{
+		const profile::Scope scope("update: characters");
+		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
+	}
 	focus = shows_menu ? std::nullopt : game->find_focus(own_player, last_aim);
 	characters.add_instances(all, focus ? focus : get_index(game::Target::Kind::Character));
 	sounds.update_characters(*game, characters, *player_view, shown_position);
-	update_effects(shows_menu ? 0.0f : seconds);
+	{
+		const profile::Scope scope("update: effects");
+		update_effects(shows_menu ? 0.0f : seconds);
+	}
 	effects.add_instances(all);
 	particles.assign(scene.get_particles().begin(), scene.get_particles().end());
 	effects.add_batches(particles);
+	const profile::Scope scope("update: copy instances");
 	instances = all;
 }
 

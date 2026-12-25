@@ -1,13 +1,17 @@
 #include "app/character_scene.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <numbers>
+#include <set>
+#include <string>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
 #include "formats/text.hpp"
+#include "parallel/for_each.hpp"
 
 namespace app
 {
@@ -31,6 +35,39 @@ std::shared_ptr<const model::CharacterModel> CharacterScene::load(const std::str
 		spdlog::warn("{}: {}", model_file, e.what());
 		return nullptr;
 	}
+}
+
+void CharacterScene::prepare(std::span<const world::Character> characters, bool has_weapons)
+{
+	std::set<std::pair<std::string, model::Outfit>> wanted;
+	for (const world::Character& character : characters)
+	{
+		if (character.model_file.empty()) continue;
+		wanted.emplace(character.model_file, has_weapons ? character.stowed_weapons : model::Outfit());
+		// as soon as they fight
+		if (has_weapons && !character.held_weapons.empty()) wanted.emplace(character.model_file, character.held_weapons);
+	}
+	const std::vector<std::pair<std::string, model::Outfit>> all(wanted.begin(), wanted.end());
+	std::vector<std::shared_ptr<const model::CharacterModel>> loaded(all.size());
+	parallel::for_each(all.size(), [&](std::size_t i)
+	{
+		try
+		{
+			loaded[i] = library.load(all[i].first, {}, all[i].second);
+		}
+		catch (const std::exception&)
+		{
+			// whoever needs it tells what is wrong
+		}
+	});
+	std::vector<const model::AnimationSet*> sets;
+	for (const std::shared_ptr<const model::CharacterModel>& model : loaded)
+	{
+		if (model && !animation_times.contains(model->animations.get()) && !std::ranges::contains(sets, model->animations.get())) sets.push_back(model->animations.get());
+	}
+	std::vector<std::shared_ptr<const sim::AnimationTimes>> times(sets.size());
+	parallel::for_each(sets.size(), [&](std::size_t i) { times[i] = std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(sets[i]->get_animations())); });
+	for (std::size_t i = 0; i < sets.size(); i++) animation_times.emplace(sets[i], std::move(times[i]));
 }
 
 std::shared_ptr<const sim::AnimationTimes> CharacterScene::get_animation_times(const std::string& model_file)

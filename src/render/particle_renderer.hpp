@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "model/model.hpp"
+#include "render/uploads.hpp"
 #include "render/view.hpp"
 #include "vkte/component.hpp"
 #include "vkte/engine.hpp"
@@ -23,7 +24,7 @@ public:
 	void destruct(vkte::MemoryManager& memory_manager) override;
 
 	// returns what ParticleBatch::texture refers to
-	uint32_t add_texture(vkte::Engine& engine, const model::Texture& texture);
+	uint32_t add_texture(vkte::Engine& engine, Uploads& uploads, const model::Texture& texture);
 	void clear_textures(vkte::MemoryManager& memory_manager);
 	// as in ModelRenderer
 	void prepare(vkte::Engine& engine, const View& view);

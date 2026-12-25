@@ -1,13 +1,11 @@
 #include "sim/collision.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 
 // has to come before all others of the library
@@ -25,6 +23,7 @@
 #include <Jolt/RegisterTypes.h>
 #include <glm/gtc/quaternion.hpp>
 
+#include "parallel/for_each.hpp"
 #include "sim/jolt_types.hpp"
 
 namespace sim
@@ -110,17 +109,7 @@ Collision::Collision(const Geometry& geometry) : library(use_library()), layers(
 		if (indices.emplace(key, keys.size()).second) keys.push_back(key);
 	}
 	std::vector<JPH::Ref<JPH::Shape>> shapes(keys.size());
-	{
-		std::atomic<std::size_t> next = 0;
-		std::vector<std::jthread> threads;
-		for (unsigned int i = 0; i < std::max(std::thread::hardware_concurrency() / 2, 1u); i++)
-		{
-			threads.emplace_back([&]
-			{
-				for (std::size_t j = next++; j < keys.size(); j = next++) shapes[j] = build_shape(geometry.meshes.at(keys[j].first), keys[j].second);
-			});
-		}
-	}
+	parallel::for_each(keys.size(), [&](std::size_t i) { shapes[i] = build_shape(geometry.meshes.at(keys[i].first), keys[i].second); });
 
 	const JPH::uint max_bodies = JPH::uint(geometry.placements.size()) + 1;
 	system->Init(max_bodies, 0, 1024, 1024, layers->broad_phase, layers->broad_phase_pairs, layers->pairs);

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "profile/profile.hpp"
+
 namespace model
 {
 std::string TextureCache::to_file_name(std::string_view name)
@@ -15,17 +17,16 @@ std::string TextureCache::to_file_name(std::string_view name)
 
 std::shared_ptr<const formats::NifPixels> TextureCache::load(const std::string& file_name)
 {
-	std::weak_ptr<const formats::NifPixels>& cached = textures[file_name];
-	if (std::shared_ptr<const formats::NifPixels> texture = cached.lock()) return texture;
-	const formats::GameFiles::Entry* const entry = files.find(file_name);
-	if (!entry) return nullptr;
-	// the whole file is one block
-	formats::NifFile file = formats::read_nif(files.read(*entry));
-	if (file.blocks.empty()) return nullptr;
-	formats::NifPixels* const pixels = std::get_if<formats::NifPixels>(&file.blocks[0]);
-	if (!pixels) return nullptr;
-	const auto texture = std::make_shared<const formats::NifPixels>(std::move(*pixels));
-	cached = texture;
-	return texture;
+	return textures.get(file_name, [&]() -> std::shared_ptr<const formats::NifPixels>
+	{
+		const formats::GameFiles::Entry* const entry = files.find(file_name);
+		if (!entry) return nullptr;
+		const profile::Scope scope("load: read textures");
+		// the whole file is one block
+		formats::NifFile file = formats::read_nif(files.read(*entry));
+		if (file.blocks.empty()) return nullptr;
+		formats::NifPixels* const pixels = std::get_if<formats::NifPixels>(&file.blocks[0]);
+		return pixels ? std::make_shared<const formats::NifPixels>(std::move(*pixels)) : nullptr;
+	});
 }
 } // namespace model

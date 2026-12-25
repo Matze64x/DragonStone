@@ -12,6 +12,7 @@
 #include "formats/byte_reader.hpp"
 #include "formats/error.hpp"
 #include "formats/text.hpp"
+#include "profile/profile.hpp"
 
 namespace formats
 {
@@ -95,6 +96,7 @@ const GameFiles::Entry* GameFiles::find(std::string_view name) const
 
 std::vector<std::byte> GameFiles::read(const Entry& entry) const
 {
+	const profile::Scope scope("load: read files");
 	std::vector<std::byte> data = read_file_range(get_archive(entry), entry.offset, entry.stored_byte_size);
 	return entry.unpacked_byte_size == 0 ? data : unpack(data, entry.unpacked_byte_size);
 }

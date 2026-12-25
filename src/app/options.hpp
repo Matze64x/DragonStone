@@ -13,6 +13,7 @@ struct Options
 {
 	bool show_help = false;
 	bool validation = false;
+	bool profiles = false;
 	std::string gpu_name;
 	// where the game is installed
 	std::optional<std::string> game_directory;

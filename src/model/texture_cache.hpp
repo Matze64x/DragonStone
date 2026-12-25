@@ -3,19 +3,19 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "formats/game_files.hpp"
 #include "formats/nif.hpp"
+#include "parallel/shared_cache.hpp"
 
 namespace model
 {
-// Loads the game's textures, each only once while something uses it.
+// Loads the game's textures, each only once while something uses it. Threads can share it.
 class TextureCache
 {
 public:
 	// the files have to outlive it
-	explicit TextureCache(const formats::GameFiles& files) : files(files) {}
+	explicit TextureCache(const formats::GameFiles& files) : files(files), textures(false) {}
 
 	// The files of models name textures with other directories and endings than the game has. This is the name of the file in the game, whether
 	// it exists or not.
@@ -26,6 +26,6 @@ public:
 
 private:
 	const formats::GameFiles& files;
-	std::unordered_map<std::string, std::weak_ptr<const formats::NifPixels>> textures;
+	parallel::SharedCache<formats::NifPixels> textures;
 };
 } // namespace model

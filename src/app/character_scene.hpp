@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -25,6 +26,8 @@ public:
 
 	// for a new level, when the renderer has forgotten its models
 	void clear();
+	// Loads the models of all of them at once, so that the other functions find them: with their weapons, or only what get_animation_times() needs.
+	void prepare(std::span<const world::Character> characters, bool has_weapons);
 	// What the simulation needs to know about the animations of a model. Null if it can't be loaded.
 	std::shared_ptr<const sim::AnimationTimes> get_animation_times(const std::string& model_file);
 	// Before every tick of the simulation. Loads the models of new characters.

@@ -20,7 +20,7 @@ vk::Format to_vk_format(Format format, ColorSpace color_space)
 	const bool is_srgb = color_space == ColorSpace::Srgb;
 	switch (format)
 	{
-		// three bytes per pixel aren't supported by GPUs, so they get a fourth one
+		// see Uploads
 		case Format::Rgb:
 		case Format::Rgba: return is_srgb ? vk::Format::eR8G8B8A8Srgb : vk::Format::eR8G8B8A8Unorm;
 		case Format::Bc1: return is_srgb ? vk::Format::eBc1RgbaSrgbBlock : vk::Format::eBc1RgbaUnormBlock;
@@ -28,15 +28,6 @@ vk::Format to_vk_format(Format format, ColorSpace color_space)
 		case Format::Bc3: return is_srgb ? vk::Format::eBc3SrgbBlock : vk::Format::eBc3UnormBlock;
 	}
 	std::unreachable();
-}
-
-void append_with_alpha(std::vector<std::byte>& data, std::span<const std::byte> rgb)
-{
-	for (std::size_t i = 0; i + 2 < rgb.size(); i += 3)
-	{
-		data.insert(data.end(), rgb.begin() + std::ptrdiff_t(i), rgb.begin() + std::ptrdiff_t(i + 3));
-		data.push_back(std::byte(255));
-	}
 }
 
 // The GPU has to be idle if the image is used already.
@@ -72,7 +63,7 @@ void upload(vkte::Engine& engine, vkte::ImageHandle handle, std::span<const std:
 }
 } // namespace
 
-vkte::ImageHandle add_texture(vkte::Engine& engine, const std::string& name, const model::Texture& texture, ColorSpace color_space)
+vkte::ImageHandle add_texture(vkte::Engine& engine, Uploads& uploads, const std::string& name, const model::Texture& texture, ColorSpace color_space)
 {
 	const formats::NifPixels& pixels = *texture.pixels;
 	const formats::NifPixels::Level& first = pixels.levels[0];
@@ -95,24 +86,7 @@ vkte::ImageHandle add_texture(vkte::Engine& engine, const std::string& name, con
 	vkte::MemoryManager& memory_manager = engine.get_memory_manager();
 	const vkte::ImageHandle handle = memory_manager.add_bindless_image(name, settings);
 
-	// vkte can only upload images whose levels it makes itself, which isn't possible for compressed ones
-	std::vector<std::byte> data;
-	std::vector<vk::BufferImageCopy> regions;
-	for (uint32_t face = 0; face < pixels.face_count; face++)
-	{
-		for (uint32_t i = 0; i < level_count; i++)
-		{
-			const formats::NifPixels::Level& level = pixels.levels[i];
-			// blocks have to start at a multiple of their size
-			constexpr std::size_t max_block_byte_size = 16;
-			data.resize((data.size() + max_block_byte_size - 1) / max_block_byte_size * max_block_byte_size);
-			regions.emplace_back(data.size(), 0, 0, vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, i, face, 1), vk::Offset3D(), vk::Extent3D(level.width, level.height, 1));
-			const std::span<const std::byte> source = pixels.get_level(face, level);
-			if (pixels.format == Format::Rgb) append_with_alpha(data, source);
-			else data.insert(data.end(), source.begin(), source.end());
-		}
-	}
-	upload(engine, handle, data, regions, {.level_count = level_count, .layer_count = pixels.face_count}, vk::ImageLayout::eUndefined);
+	uploads.add(handle, texture.pixels, level_count);
 	return handle;
 }
 

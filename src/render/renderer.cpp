@@ -9,6 +9,7 @@
 #include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
 
+#include "profile/profile.hpp"
 #include "vkte/image.hpp"
 #include "vkte/vkte_log.hpp"
 
@@ -38,6 +39,9 @@ vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 
 namespace
 {
+// what is measured on the GPU
+constexpr std::array<const char*, 3> gpu_parts{"gpu: 1 shadows", "gpu: 2 scene", "gpu: 3 window"};
+
 // each pixel is the average of those that it stands for
 Renderer::Picture shrink(const Renderer::Picture& source, uint32_t max_width)
 {
@@ -78,6 +82,7 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 	frame_settings.color_format = engine.get_swapchain().get_color_format();
 	frame_settings.depth_format = engine.get_swapchain().get_depth_format();
 	engine.construct_components(frame_settings);
+	if (profile::is_enabled()) timer = engine.add_device_timer(uint32_t(frames.size() * gpu_parts.size()));
 	shadow_map.construct(engine.get_memory_manager());
 	screen_renderer.resize(engine.get_memory_manager(), engine.get_swapchain().get_extent());
 }
@@ -93,15 +98,19 @@ Renderer::~Renderer()
 
 uint32_t Renderer::add_model(const model::Model& model)
 {
-	// AMD's driver loses the device now and then if the transfer queue copies buffers while a frame is drawn
-	engine.wait_idle();
-	return model_renderer.add_model(engine, model);
+	// so that it doesn't need twice the memory of a whole level
+	constexpr std::size_t max_byte_size = std::size_t(256) << 20;
+	const uint32_t number = model_renderer.add_model(engine, uploads, model);
+	if (uploads.get_byte_size() > max_byte_size) uploads.finish(engine);
+	return number;
 }
 
 uint64_t Renderer::add_picture(const model::Texture& texture)
 {
 	// the window doesn't convert colors, so these have to stay as they are
-	const vkte::ImageHandle handle = add_texture(engine, "picture " + texture.name, texture, ColorSpace::Linear);
+	Uploads own;
+	const vkte::ImageHandle handle = add_texture(engine, own, "picture " + texture.name, texture, ColorSpace::Linear);
+	own.finish(engine);
 	const vkte::Image& image = engine.get_memory_manager().get_image(handle);
 	const uint64_t id = uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)));
 	pictures.emplace(id, handle);
@@ -136,7 +145,9 @@ uint64_t Renderer::show_moving_picture(uint32_t width, uint32_t height, std::spa
 	}
 	formats::NifPixels source{.format = formats::NifPixels::Format::Rgba, .levels = {{.width = width, .height = height, .offset = 0, .byte_size = pixels.size()}}, .face_count = 1, .data = {pixels.begin(), pixels.end()}};
 	const model::Texture texture{.name = "moving picture", .pixels = std::make_shared<const formats::NifPixels>(std::move(source)), .repeats_u = false, .repeats_v = false};
-	const vkte::ImageHandle handle = add_texture(engine, texture.name, texture, ColorSpace::Linear);
+	Uploads own;
+	const vkte::ImageHandle handle = add_texture(engine, own, texture.name, texture, ColorSpace::Linear);
+	own.finish(engine);
 	const vkte::Image& image = engine.get_memory_manager().get_image(handle);
 	moving_picture = MovingPicture{.image = handle, .id = uint64_t(ImGui_ImplVulkan_AddTexture(image.get_sampler(), image.get_view(), VkImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal))), .width = width, .height = height};
 	return moving_picture->id;
@@ -158,12 +169,29 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 	if (resize_requested && !resize()) return false;
 
 	const FrameResources& frame = frames[engine.get_current_frame()];
-	shadow_map.update(view);
-	model_renderer.prepare(engine, view, shadow_map.get_cascades());
-	particle_renderer.prepare(engine, view);
-	engine.begin_frame();
-	model_renderer.write_frame_data(engine);
-	particle_renderer.write_frame_data(engine);
+	{
+		const profile::Scope scope("frame: 2 prepare");
+		shadow_map.update(view);
+		model_renderer.prepare(engine, uploads, view, shadow_map.get_cascades());
+		particle_renderer.prepare(engine, view);
+		uploads.finish(engine);
+	}
+	{
+		const profile::Scope scope("frame: 3 wait");
+		engine.begin_frame();
+	}
+	if (timer)
+	{
+		for (std::size_t i = 0; i < gpu_parts.size(); i++)
+		{
+			if (const double milliseconds = engine.get(*timer).get_result(uint32_t(engine.get_current_frame() * gpu_parts.size() + i)); milliseconds >= 0.0) profile::add(gpu_parts[i], float(milliseconds));
+		}
+	}
+	{
+		const profile::Scope scope("frame: 4 write data");
+		model_renderer.write_frame_data(engine);
+		particle_renderer.write_frame_data(engine);
+	}
 	const std::optional<uint32_t> image_idx = acquire_image(frame);
 	if (!image_idx)
 	{
@@ -178,7 +206,10 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 
 	vkte::Command& command = engine.get_command();
 	const vk::CommandBuffer cb = command.begin(frame.command_buffer);
-	record(cb, *image_idx, view, draw_ui, show_debug_window, screenshot_buffer, picture_buffer);
+	{
+		const profile::Scope scope("frame: 5 record");
+		record(cb, *image_idx, view, draw_ui, show_debug_window, screenshot_buffer, picture_buffer);
+	}
 	cb.end();
 
 	const vk::SemaphoreSubmitInfo wait_info(engine.get(frame.image_available), 0, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
@@ -324,8 +355,24 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	const vkte::Swapchain& swapchain = engine.get_swapchain();
 	const vk::Image color_image = swapchain.get_image(image_idx);
 	// always, as the images have to be ready to be read
+	const auto measure = [&](std::size_t part, bool begins)
+	{
+		if (!timer) return;
+		const uint32_t index = uint32_t(engine.get_current_frame() * gpu_parts.size() + part);
+		if (begins)
+		{
+			engine.get(*timer).reset(cb, index);
+			engine.get(*timer).start(cb, index, vk::PipelineStageFlagBits2::eAllCommands);
+		}
+		else engine.get(*timer).stop(cb, index, vk::PipelineStageFlagBits2::eAllCommands);
+	};
+	measure(0, true);
 	draw_shadows(cb);
+	measure(0, false);
+	measure(1, true);
 	draw_scene(cb, view);
+	measure(1, false);
+	measure(2, true);
 
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{
 		.image = color_image,
@@ -374,6 +421,7 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	draw_ui();
 	engine.get_ui().end_frame(cb);
 	cb.endRendering();
+	measure(2, false);
 
 	if (screenshot_buffer) return copy_image(cb, color_image, *screenshot_buffer, true);
 	vkte::perform_image_layout_transition(cb, vkte::ImageTransitionDescription{

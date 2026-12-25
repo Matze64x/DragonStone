@@ -15,6 +15,7 @@
 #include "render/particle_renderer.hpp"
 #include "render/screen_renderer.hpp"
 #include "render/shadow_map.hpp"
+#include "render/uploads.hpp"
 #include "render/view.hpp"
 #include "vkte/engine.hpp"
 
@@ -49,14 +50,16 @@ public:
 	// returns what ModelInstance::model refers to
 	uint32_t add_model(const model::Model& model);
 	// for ParticleBatch::texture; cleared with the models
-	uint32_t add_particle_texture(const model::Texture& texture) { return particle_renderer.add_texture(engine, texture); }
+	uint32_t add_particle_texture(const model::Texture& texture) { return particle_renderer.add_texture(engine, uploads, texture); }
 	void clear_models()
 	{
+		// it is all destroyed now
+		uploads.clear();
 		model_renderer.clear_models(engine.get_memory_manager());
 		particle_renderer.clear_textures(engine.get_memory_manager());
 	}
 	// The picture of the sky, a panorama of what is above the horizon. The models' textures and this one are cleared together.
-	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, texture); }
+	void set_sky(const std::optional<model::Texture>& texture) { model_renderer.set_sky(engine, uploads, texture); }
 	// For ImGui, which calls it an ImTextureID. It stays until the end. Not to be called while a frame is drawn.
 	uint64_t add_picture(const model::Texture& texture);
 	// It isn't drawn anymore. Waits until the last frames are done, so it is only for many at once.
@@ -112,7 +115,11 @@ private:
 	std::optional<MovingPicture> moving_picture;
 	// ImGui reads them until the end
 	std::vector<std::vector<std::byte>> font_files;
+	// for profiling: when the parts of a frame begin and end on the GPU; only there if somebody has asked for it
+	std::optional<vkte::DeviceTimerHandle> timer;
 	bool resize_requested = false;
+	// of models and their textures; the next frame waits for them
+	Uploads uploads;
 	std::optional<std::filesystem::path> screenshot_path;
 	struct PictureRequest
 	{

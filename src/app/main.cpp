@@ -37,6 +37,7 @@
 #include "app/sound_player.hpp"
 #include "app/updates.hpp"
 #include "app/viewer.hpp"
+#include "profile/profile.hpp"
 #include "formats/game_files.hpp"
 #include "render/renderer.hpp"
 #include "update/system.hpp"
@@ -224,6 +225,7 @@ public:
 		const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 		viewer.update(event_handler, std::chrono::duration<float>(time - last_time).count());
 		last_time = time;
+		if (profile::is_enabled()) profile::add("frame: 1 update", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - time).count());
 		const float milliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - time).count();
 		update_milliseconds += (milliseconds - update_milliseconds) * 0.05f;
 		renderer.set_mouse_captured(viewer.captures_mouse());
@@ -273,9 +275,19 @@ void run(const app::Options& options, app::Updates* updates)
 	const std::optional<std::filesystem::path> game_directory = get_game_directory(options);
 	if (!game_directory) return;
 	spdlog::info("The game is in {}", game_directory->string());
+	const std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::now();
 	const formats::GameFiles files(formats::find_archives(*game_directory));
-	const std::unique_ptr<render::Renderer> renderer = make_renderer(options);
-	const app::GameUi ui = app::GameUi::load(files, *renderer);
+	if (profile::is_enabled()) profile::add("start: archives", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start_time).count());
+	const std::unique_ptr<render::Renderer> renderer = [&]
+	{
+		const profile::Scope scope("start: renderer");
+		return make_renderer(options);
+	}();
+	const app::GameUi ui = [&]
+	{
+		const profile::Scope scope("start: interface");
+		return app::GameUi::load(files, *renderer);
+	}();
 	app::KeyBindings keys(app::load_settings(get_settings_path(options)).keys);
 	Shell shell(options, *renderer, ui, keys);
 	if (!options.model_name.empty())
@@ -348,6 +360,7 @@ void show(const app::Options& options)
 	// the installer starts it again afterwards if it was asked to
 	if (!update::register_running_program(app::product_id)) return;
 	start_log(options);
+	if (options.profiles) profile::enable();
 	std::optional<app::Updates> updates;
 	if (const std::optional<std::string> url = find_update_url(options)) updates.emplace(*url, get_user_directory(options) / "updates", get_save_directory(options), app::load_settings(get_settings_path(options)).updates_automatically);
 	try
@@ -361,6 +374,7 @@ void show(const app::Options& options)
 		throw;
 	}
 	if (updates) updates->finish();
+	if (options.profiles) spdlog::info("What took how long, in milliseconds:\n{}", profile::report());
 }
 } // namespace
 

@@ -7,7 +7,9 @@
 #include <charconv>
 #include <cmath>
 #include <exception>
+#include <expected>
 #include <format>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,6 +26,8 @@
 #include "formats/physics_scene.hpp"
 #include "formats/text.hpp"
 #include "model/loader.hpp"
+#include "parallel/for_each.hpp"
+#include "profile/profile.hpp"
 #include "world/vegetation.hpp"
 #include "world/buildings.hpp"
 #include "world/xml_values.hpp"
@@ -35,6 +39,8 @@ namespace
 // the scene with the ground and the buildings is in centimeters
 constexpr float meters_per_unit = 0.01f;
 constexpr int max_depth = 200;
+// what the names of the parts of the ground begin with
+constexpr std::string_view patch_start = "terrain_patch_";
 
 glm::mat4 to_matrix(const formats::NifTransform& transform)
 {
@@ -53,17 +59,29 @@ public:
 		level.name = directory;
 		const formats::GameFiles::Entry* const entry = files.find(directory + "/StaticMeshes.nif");
 		if (!entry) throw std::runtime_error(std::format("The game has no level \"{}\"", directory));
-		read_assets();
-		read_grounds();
+		// what doesn't need the rest is done meanwhile
+		std::future<Level> trees = make_part([this](Level& part) { add_trees(files, textures, part); });
+		std::future<Level> grass = make_part([this](Level& part) { add_grass(files, textures, part); });
+		std::future<Level> items = make_part([this](Level& part) { part.items = load_items(files, episode, directory, part.problems); });
+		std::future<Level> characters = make_part([this](Level& part) { part.characters = load_characters(files, episode, directory, part.problems); });
+		std::future<std::expected<formats::PhysicsScene, std::string>> barriers = std::async(std::launch::async, [this] { return read_barriers(); });
+		measure("load: level/assets", [&] { read_assets(); });
+		measure("load: level/grounds", [&] { read_grounds(); });
 		const formats::NifFile scene = formats::read_nif(files.read(*entry));
-		for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0);
-		add_scenery();
-		add_barriers();
-		add_items();
-		level.characters = load_characters(files, episode, directory, level.problems);
-		add_buildings();
-		add_trees(files, textures, level);
-		add_grass(files, textures, level);
+		measure("load: level/read static meshes", [&]
+		{
+			std::vector<std::string> names;
+			for (const uint32_t root : scene.roots) find_level_files(scene, root, {}, 0, names);
+			prepare_models(std::move(names));
+		});
+		measure("load: level/static meshes", [&] { for (const uint32_t root : scene.roots) add_object(scene, root, glm::scale(glm::mat4(1.0f), glm::vec3(meters_per_unit)), {}, 0); });
+		measure("load: level/scenery", [&] { add_scenery(); });
+		measure("load: level/barriers", [&] { add_barriers(barriers.get()); });
+		measure("load: level/items", [&] { add_items(items.get()); });
+		measure("load: level/characters", [&] { add_part(characters.get()); });
+		measure("load: level/buildings", [&] { add_buildings(); });
+		measure("load: level/trees", [&] { add_part(trees.get()); });
+		measure("load: level/grass", [&] { add_part(grass.get()); });
 		return std::move(level);
 	}
 
@@ -76,9 +94,45 @@ private:
 	Level level;
 	// of files that were loaded already, by name; none if that failed
 	std::unordered_map<std::string, std::optional<std::size_t>> models;
+	// that are loaded but not in the level yet; the text is what went wrong
+	std::unordered_map<std::string, std::expected<model::AnimatedModel, std::string>> prepared_models;
 	// the directories with the levels of detail: by the name of the asset in the scene and that of the node in it, in lower case
 	std::map<std::pair<std::string, std::string>, std::string> assets;
 	std::map<uint32_t, std::shared_ptr<const model::Ground>> grounds;
+
+	// something of the level that is made on a thread of its own, as if it was all of it
+	template<class Function>
+	std::future<Level> make_part(const Function& function) const
+	{
+		return std::async(std::launch::async, [this, function]
+		{
+			Level part{.name = directory};
+			function(part);
+			return part;
+		});
+	}
+
+	// everything but the items, whose models aren't loaded yet
+	void add_part(Level part)
+	{
+		const std::size_t first_model = level.models.size();
+		for (Placement& placement : part.placements) placement.model += first_model;
+		for (GrassCell& cell : part.grass)
+		{
+			for (Placement& placement : cell.placements) placement.model += first_model;
+		}
+		std::ranges::move(part.models, std::back_inserter(level.models));
+		std::ranges::move(part.placements, std::back_inserter(level.placements));
+		std::ranges::move(part.grass, std::back_inserter(level.grass));
+		std::ranges::move(part.characters, std::back_inserter(level.characters));
+		std::ranges::move(part.problems, std::back_inserter(level.problems));
+	}
+
+	static void measure(const char* name, const auto& function)
+	{
+		const profile::Scope scope(name);
+		function();
+	}
 
 	std::size_t add_model(model::Model model)
 	{
@@ -86,21 +140,42 @@ private:
 		return level.models.size() - 1;
 	}
 
+	std::expected<model::AnimatedModel, std::string> load_alone(const std::string& name) const
+	{
+		try
+		{
+			return model::load_model(files, catalog, name, textures);
+		}
+		catch (const std::exception& e)
+		{
+			return std::unexpected(std::string(e.what()));
+		}
+	}
+
+	// Loads all of them at once, which load_model() then finds.
+	void prepare_models(std::vector<std::string> names)
+	{
+		std::ranges::sort(names);
+		names.erase(std::ranges::unique(names).begin(), names.end());
+		std::erase_if(names, [&](const std::string& name) { return name.empty() || models.contains(name); });
+		std::vector<std::expected<model::AnimatedModel, std::string>> loaded(names.size());
+		parallel::for_each(names.size(), [&](std::size_t i) { loaded[i] = load_alone(names[i]); });
+		for (std::size_t i = 0; i < names.size(); i++) prepared_models.insert_or_assign(std::move(names[i]), std::move(loaded[i]));
+	}
+
 	// a problem with one file must not keep the rest of the level away
 	std::optional<std::size_t> load_model(const std::string& name)
 	{
 		const auto [found, is_new] = models.try_emplace(name);
 		if (!is_new) return found->second;
-		try
+		if (!prepared_models.contains(name)) prepared_models.insert_or_assign(name, load_alone(name));
+		std::expected<model::AnimatedModel, std::string> loaded = std::move(prepared_models.extract(name).mapped());
+		if (loaded)
 		{
-			model::AnimatedModel loaded = model::load_model(files, catalog, name, textures);
-			found->second = add_model(std::move(loaded.model));
-			if (!loaded.animations.empty()) level.model_animations.emplace(*found->second, std::move(loaded.animations));
+			found->second = add_model(std::move(loaded->model));
+			if (!loaded->animations.empty()) level.model_animations.emplace(*found->second, std::move(loaded->animations));
 		}
-		catch (const std::exception& e)
-		{
-			level.problems.push_back(std::format("{}: {}", name, e.what()));
-		}
+		else level.problems.push_back(std::format("{}: {}", name, loaded.error()));
 		return found->second;
 	}
 
@@ -225,14 +300,40 @@ private:
 		}
 	}
 
+	// the files with the finest levels of everything in the scene
+	void find_level_files(const formats::NifFile& scene, uint32_t index, const std::string& asset, int depth, std::vector<std::string>& found) const
+	{
+		const formats::NifNode* const node = depth > max_depth ? nullptr : scene.find<formats::NifNode>(index);
+		if (!node || node->is_hidden()) return;
+		const std::string name = formats::normalize_path(node->name);
+		if (node->kind != formats::NifNode::Kind::Lod)
+		{
+			for (const uint32_t child : node->children) find_level_files(scene, child, name.starts_with("asset_") ? name : asset, depth + 1, found);
+			return;
+		}
+		const std::string level_directory = find_level_directory(name, asset);
+		for (std::size_t i = node->children.size(); i-- > 1 && !level_directory.empty();)
+		{
+			std::string file = std::format("{}/{}.nif", level_directory, i);
+			if (!files.find(file)) continue;
+			found.push_back(std::move(file));
+			return;
+		}
+	}
+
+	// where the levels of something in the scene are; empty if it has none
+	std::string find_level_directory(const std::string& name, const std::string& asset) const
+	{
+		if (name.starts_with(patch_start)) return std::format("{}/meshes/terrain/{}", formats::normalize_path(directory), name);
+		const auto found = assets.find({asset, name});
+		return found == assets.end() ? std::string() : found->second;
+	}
+
 	// Only the coarsest level is in the scene. The others are nodes without contents, which are in files named after the number of the level.
 	void add_finest_level(const formats::NifFile& scene, const formats::NifNode& node, const std::string& name, const glm::mat4& transform, const std::string& asset, int depth)
 	{
-		constexpr std::string_view patch_start = "terrain_patch_";
 		const bool is_ground = name.starts_with(patch_start);
-		std::string level_directory;
-		if (is_ground) level_directory = std::format("{}/meshes/terrain/{}", formats::normalize_path(directory), name);
-		else if (const auto found = assets.find({asset, name}); found != assets.end()) level_directory = found->second;
+		const std::string level_directory = find_level_directory(name, asset);
 		for (std::size_t i = node.children.size(); i-- > 1 && !level_directory.empty();)
 		{
 			const formats::NifNode* const place = scene.find<formats::NifNode>(node.children[i]);
@@ -279,9 +380,13 @@ private:
 		return is_solid;
 	}
 
-	void add_items()
+	void add_items(Level part)
 	{
-		level.items = load_items(files, episode, directory, level.problems);
+		level.items = std::move(part.items);
+		std::ranges::move(part.problems, std::back_inserter(level.problems));
+		std::vector<std::string> names;
+		for (const Item& item : level.items) names.push_back(item.model_file);
+		prepare_models(std::move(names));
 		for (const Item& item : level.items) level.item_models.push_back(item.model_file.empty() ? std::nullopt : load_model(item.model_file));
 	}
 
@@ -311,6 +416,9 @@ private:
 	void add_buildings()
 	{
 		Buildings buildings = load_buildings(files, episode, directory, level.problems);
+		std::vector<std::string> names;
+		for (const Item& item : buildings.items) names.push_back(item.model_file);
+		prepare_models(std::move(names));
 		for (std::size_t i = 0; i < buildings.items.size(); i++)
 		{
 			const Item& item = buildings.items[i];
@@ -358,6 +466,12 @@ private:
 				prototypes.emplace(*name, Prototype{.file = path + ".item", .max_distance = parse_float(prototype.find_attribute("CullDistance").value_or("0")), .collision_files = prototype.find_child("NXBFiles")});
 			}
 		}
+		std::vector<std::string> names;
+		for (const formats::XmlElement scenery : list->get_children())
+		{
+			if (const auto prototype = prototypes.find(get_attribute(scenery, "PrototypeUUID")); prototype != prototypes.end()) names.push_back(prototype->second.file);
+		}
+		prepare_models(std::move(names));
 		for (const formats::XmlElement scenery : list->get_children())
 		{
 			const auto prototype = prototypes.find(get_attribute(scenery, "PrototypeUUID"));
@@ -399,20 +513,24 @@ private:
 	}
 
 	// The original's own file for collisions has everything that is solid. What can be seen is solid anyway, and the rest are barriers.
-	void add_barriers()
+	std::expected<formats::PhysicsScene, std::string> read_barriers() const
 	{
 		const formats::GameFiles::Entry* const entry = files.find(directory + "/Physics.nxb");
-		if (!entry) return;
-		formats::PhysicsScene scene;
+		if (!entry) return {};
 		try
 		{
-			scene = formats::read_physics_scene(files.read(*entry));
+			return formats::read_physics_scene(files.read(*entry));
 		}
 		catch (const formats::FormatError& e)
 		{
-			level.problems.push_back(std::format("The barriers: {}", e.what()));
-			return;
+			return std::unexpected(std::format("The barriers: {}", e.what()));
 		}
+	}
+
+	void add_barriers(const std::expected<formats::PhysicsScene, std::string>& source)
+	{
+		if (!source) return level.problems.push_back(source.error());
+		const formats::PhysicsScene& scene = *source;
 		// the scenery, by rounded places
 		constexpr float tolerance = 0.05f;
 		std::unordered_multimap<int64_t, const Placement*> scenery;

@@ -44,4 +44,4 @@ add_library(formats STATIC
 	xml_document.hpp
 )
 target_include_directories(formats PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(formats PRIVATE libdeflate_static engine_options)
+target_link_libraries(formats PUBLIC parallel profile PRIVATE libdeflate_static engine_options)

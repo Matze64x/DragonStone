@@ -63,10 +63,10 @@ void ParticleRenderer::destruct(vkte::MemoryManager& memory_manager)
 	}
 }
 
-uint32_t ParticleRenderer::add_texture(vkte::Engine& engine, const model::Texture& texture)
+uint32_t ParticleRenderer::add_texture(vkte::Engine& engine, Uploads& uploads, const model::Texture& texture)
 {
 	const auto [found, is_new] = texture_numbers.try_emplace(texture.name, uint32_t(textures.size()));
-	if (is_new) textures.push_back(render::add_texture(engine, "particle " + texture.name, texture, ColorSpace::Srgb));
+	if (is_new) textures.push_back(render::add_texture(engine, uploads, "particle " + texture.name, texture, ColorSpace::Srgb));
 	return found->second;
 }
 

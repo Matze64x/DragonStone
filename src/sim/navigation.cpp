@@ -2,18 +2,27 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <format>
+#include <fstream>
+#include <iterator>
 #include <limits>
+#include <new>
+#include <span>
 #include <stdexcept>
-#include <thread>
+#include <utility>
 
 #include <DetourNavMesh.h>
 #include <DetourNavMeshBuilder.h>
 #include <DetourNavMeshQuery.h>
 #include <Recast.h>
+
+#include "parallel/for_each.hpp"
+#include "profile/profile.hpp"
 
 namespace sim
 {
@@ -83,20 +92,59 @@ struct LibraryDeleter
 template<class T, void (*free)(T*)>
 using LibraryPointer = std::unique_ptr<T, LibraryDeleter<T, free>>;
 
+// Has to change whenever the same geometry gives other tiles, except for the numbers at the top, which are a part of the key.
+constexpr uint32_t cache_version = 1;
+constexpr uint64_t hash_start = 14695981039346656037ull;
+
+struct CacheHeader
+{
+	uint32_t version;
+	uint32_t tile_count;
+	uint64_t checksum;
+	std::array<std::byte, 28> params;
+	uint32_t unused = 0;
+};
+
+// FNV-1a, but with eight bytes at once
+uint64_t hash(std::span<const std::byte> bytes, uint64_t value)
+{
+	constexpr uint64_t prime = 1099511628211ull;
+	std::size_t i = 0;
+	for (; i + sizeof(uint64_t) <= bytes.size(); i += sizeof(uint64_t))
+	{
+		uint64_t next = 0;
+		std::memcpy(&next, bytes.data() + i, sizeof(next));
+		value = (value ^ next) * prime;
+		// otherwise, the upper bits would never change the lower ones
+		value ^= value >> 32;
+	}
+	for (; i < bytes.size(); i++) value = (value ^ std::to_integer<uint64_t>(bytes[i])) * prime;
+	return value;
+}
+
+// what the ways through a level depend on
+uint64_t get_key(const TriangleSoup& soup, const std::vector<glm::vec3>& places)
+{
+	constexpr std::array numbers{float(cache_version), cell_size, cell_height, agent_radius, agent_height, max_climb, max_slope_degrees, max_edge_length, float(cells_per_tile), float(tiles_around_places)};
+	uint64_t key = hash(std::as_bytes(std::span(numbers)), hash_start);
+	key = hash(std::as_bytes(std::span(soup.vertices)), key);
+	key = hash(std::as_bytes(std::span(soup.indices)), key);
+	return hash(std::as_bytes(std::span(places)), key);
+}
+
 struct TileData
 {
 	unsigned char* data = nullptr;
 	int byte_size = 0;
-	std::size_t polygon_count = 0;
 };
 
 // Without data if one can't walk there. The triangles are those that touch the tile with its border.
-TileData build_tile(const TriangleSoup& soup, const std::vector<int>& triangles, const dtNavMeshParams& params, glm::ivec2 tile)
+TileData build_tile(const std::vector<glm::vec3>& soup, const std::vector<int>& triangles, const dtNavMeshParams& params, glm::ivec2 tile)
 {
 	glm::vec2 heights(std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest());
 	for (const int index : triangles)
 	{
-		const float height = soup.vertices[std::size_t(index)].y;
+		const float height = soup[std::size_t(index)].y;
 		heights = {std::min(heights.x, height), std::max(heights.y, height)};
 	}
 	heights += glm::vec2(-1.0f, agent_height + 1.0f);
@@ -131,12 +179,12 @@ TileData build_tile(const TriangleSoup& soup, const std::vector<int>& triangles,
 
 	rcContext context(false);
 	std::vector<unsigned char> areas(triangles.size() / 3, 0);
-	const float* const vertices = &soup.vertices[0].x;
+	const float* const vertices = &soup[0].x;
 	const int triangle_count = int(triangles.size() / 3);
-	rcMarkWalkableTriangles(&context, config.walkableSlopeAngle, vertices, int(soup.vertices.size()), triangles.data(), triangle_count, areas.data());
+	rcMarkWalkableTriangles(&context, config.walkableSlopeAngle, vertices, int(soup.size()), triangles.data(), triangle_count, areas.data());
 	const LibraryPointer<rcHeightfield, rcFreeHeightField> solid(rcAllocHeightfield());
 	if (!solid || !rcCreateHeightfield(&context, *solid, config.width, config.height, config.bmin, config.bmax, config.cs, config.ch)) return {};
-	if (!rcRasterizeTriangles(&context, vertices, int(soup.vertices.size()), triangles.data(), areas.data(), triangle_count, *solid, config.walkableClimb)) return {};
+	if (!rcRasterizeTriangles(&context, vertices, int(soup.size()), triangles.data(), areas.data(), triangle_count, *solid, config.walkableClimb)) return {};
 	rcFilterLowHangingWalkableObstacles(&context, config.walkableClimb, *solid);
 	rcFilterLedgeSpans(&context, config.walkableHeight, config.walkableClimb, *solid);
 	rcFilterWalkableLowHeightSpans(&context, config.walkableHeight, *solid);
@@ -176,7 +224,7 @@ TileData build_tile(const TriangleSoup& soup, const std::vector<int>& triangles,
 	create.cs = cell_size;
 	create.ch = cell_height;
 	create.buildBvTree = true;
-	TileData result{.polygon_count = std::size_t(create.polyCount)};
+	TileData result;
 	if (!dtCreateNavMeshData(&create, &result.data, &result.byte_size)) return {};
 	return result;
 }
@@ -192,25 +240,44 @@ void Navigation::Deleter::operator()(dtNavMeshQuery* query) const
 	dtFreeNavMeshQuery(query);
 }
 
-Navigation::Navigation(const Geometry& geometry)
+Navigation::Navigation(std::shared_ptr<const Geometry> geometry, std::filesystem::path cache_directory)
 {
-	const TriangleSoup soup = collect_triangles(geometry);
-	if (soup.indices.empty()) return;
+	building = std::async(std::launch::async, [this, geometry = std::move(geometry), directory = std::move(cache_directory)]
+	{
+		const profile::Scope scope("load: navigation (background)");
+		const TriangleSoup soup = collect_triangles(*geometry);
+		const std::filesystem::path path = directory.empty() ? std::filesystem::path() : directory / std::format("{:016x}.ways", get_key(soup, geometry->places));
+		if (!path.empty() && read_cache(path)) return;
+		std::vector<std::vector<std::byte>> tiles;
+		build(soup.vertices, soup.indices, geometry->places, path.empty() ? nullptr : &tiles);
+		if (!path.empty()) write_cache(path, tiles);
+	}).share();
+}
+
+std::size_t Navigation::get_polygon_count() const
+{
+	building.get();
+	return polygon_count;
+}
+
+void Navigation::build(const std::vector<glm::vec3>& vertices, const std::vector<int>& indices, const std::vector<glm::vec3>& places, std::vector<std::vector<std::byte>>* copies)
+{
+	if (indices.empty()) return;
 	glm::vec3 min(std::numeric_limits<float>::max());
 	glm::vec3 max(std::numeric_limits<float>::lowest());
-	for (const int index : soup.indices)
+	for (const int index : indices)
 	{
-		min = glm::min(min, soup.vertices[std::size_t(index)]);
-		max = glm::max(max, soup.vertices[std::size_t(index)]);
+		min = glm::min(min, vertices[std::size_t(index)]);
+		max = glm::max(max, vertices[std::size_t(index)]);
 	}
 	if (!std::isfinite(max.x - min.x + max.y - min.y + max.z - min.z)) throw std::runtime_error("The level has places that aren't numbers");
 	const glm::ivec2 tile_counts(int((max.x - min.x) / tile_size) + 1, int((max.z - min.z) / tile_size) + 1);
 	const auto get_tile = [&](float value, float start, int count) { return std::clamp(int(std::floor((value - start) / tile_size)), 0, count - 1); };
 	std::vector<std::vector<int>> tile_triangles(std::size_t(tile_counts.x) * std::size_t(tile_counts.y));
 	const float border = float(int(std::ceil(agent_radius / cell_size)) + 3) * cell_size;
-	for (std::size_t i = 0; i < soup.indices.size(); i += 3)
+	for (std::size_t i = 0; i < indices.size(); i += 3)
 	{
-		const std::array corners{soup.vertices[std::size_t(soup.indices[i])], soup.vertices[std::size_t(soup.indices[i + 1])], soup.vertices[std::size_t(soup.indices[i + 2])]};
+		const std::array corners{vertices[std::size_t(indices[i])], vertices[std::size_t(indices[i + 1])], vertices[std::size_t(indices[i + 2])]};
 		const glm::vec3 low = glm::min(glm::min(corners[0], corners[1]), corners[2]) - border;
 		const glm::vec3 high = glm::max(glm::max(corners[0], corners[1]), corners[2]) + border;
 		for (int y = get_tile(low.z, min.z, tile_counts.y); y <= get_tile(high.z, min.z, tile_counts.y); y++)
@@ -218,13 +285,13 @@ Navigation::Navigation(const Geometry& geometry)
 			for (int x = get_tile(low.x, min.x, tile_counts.x); x <= get_tile(high.x, min.x, tile_counts.x); x++)
 			{
 				std::vector<int>& triangles = tile_triangles[std::size_t(y) * std::size_t(tile_counts.x) + std::size_t(x)];
-				triangles.insert(triangles.end(), {soup.indices[i], soup.indices[i + 1], soup.indices[i + 2]});
+				triangles.insert(triangles.end(), {indices[i], indices[i + 1], indices[i + 2]});
 			}
 		}
 	}
 
-	std::vector<bool> is_needed(tile_triangles.size(), geometry.places.empty());
-	for (const glm::vec3& place : geometry.places)
+	std::vector<bool> is_needed(tile_triangles.size(), places.empty());
+	for (const glm::vec3& place : places)
 	{
 		const glm::vec3 position = to_library(place);
 		const glm::ivec2 tile(get_tile(position.x, min.x, tile_counts.x), get_tile(position.z, min.z, tile_counts.y));
@@ -248,30 +315,96 @@ Navigation::Navigation(const Geometry& geometry)
 	params.maxPolys = 1 << (index_bits - tile_bits);
 
 	std::vector<TileData> tiles(tile_triangles.size());
+	parallel::for_each(tiles.size(), [&](std::size_t i)
 	{
-		std::atomic<std::size_t> next = 0;
-		std::vector<std::jthread> threads;
-		for (unsigned int i = 0; i < std::max(std::thread::hardware_concurrency() / 2, 1u); i++)
-		{
-			threads.emplace_back([&]
-			{
-				for (std::size_t j = next++; j < tiles.size(); j = next++)
-				{
-					if (is_needed[j] && !tile_triangles[j].empty()) tiles[j] = build_tile(soup, tile_triangles[j], params, {int(j) % tile_counts.x, int(j) / tile_counts.x});
-				}
-			});
-		}
-	}
-	mesh.reset(dtAllocNavMesh());
-	if (!mesh || dtStatusFailed(mesh->init(&params))) throw std::runtime_error("The ways through the level can't be prepared");
+		if (is_needed[i] && !tile_triangles[i].empty()) tiles[i] = build_tile(vertices, tile_triangles[i], params, {int(i) % tile_counts.x, int(i) / tile_counts.x});
+	});
+	begin_mesh(params);
 	for (const TileData& tile : tiles)
 	{
 		if (!tile.data) continue;
-		if (dtStatusFailed(mesh->addTile(tile.data, tile.byte_size, DT_TILE_FREE_DATA, 0, nullptr))) dtFree(tile.data);
-		else polygon_count += tile.polygon_count;
+		if (copies) copies->emplace_back(reinterpret_cast<const std::byte*>(tile.data), reinterpret_cast<const std::byte*>(tile.data) + tile.byte_size);
+		add_tile(tile.data, tile.byte_size);
 	}
+	begin_query();
+}
+
+void Navigation::begin_mesh(const dtNavMeshParams& params)
+{
+	mesh.reset(dtAllocNavMesh());
+	if (!mesh || dtStatusFailed(mesh->init(&params))) throw std::runtime_error("The ways through the level can't be prepared");
+}
+
+void Navigation::add_tile(unsigned char* data, int byte_size)
+{
+	const int count = reinterpret_cast<const dtMeshHeader*>(data)->polyCount;
+	if (dtStatusFailed(mesh->addTile(data, byte_size, DT_TILE_FREE_DATA, 0, nullptr))) dtFree(data);
+	else polygon_count += std::size_t(count);
+}
+
+void Navigation::begin_query()
+{
 	query.reset(dtAllocNavMeshQuery());
 	if (!query || dtStatusFailed(query->init(mesh.get(), max_nodes))) throw std::runtime_error("The ways through the level can't be prepared");
+}
+
+bool Navigation::read_cache(const std::filesystem::path& path)
+{
+	std::ifstream file(path, std::ios::binary);
+	if (!file) return false;
+	const std::vector<char> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	CacheHeader header{};
+	if (data.size() < sizeof(header)) return false;
+	std::memcpy(&header, data.data(), sizeof(header));
+	const std::span<const std::byte> contents = std::as_bytes(std::span(data).subspan(sizeof(header)));
+	// a file that was only written in part, or damaged later
+	if (header.version != cache_version || header.checksum != hash(contents, hash_start)) return false;
+	std::vector<std::span<const std::byte>> tiles;
+	std::size_t offset = 0;
+	for (uint32_t i = 0; i < header.tile_count; i++)
+	{
+		uint32_t byte_size = 0;
+		if (contents.size() - offset < sizeof(byte_size)) return false;
+		std::memcpy(&byte_size, contents.data() + offset, sizeof(byte_size));
+		offset += sizeof(byte_size);
+		if (byte_size < sizeof(dtMeshHeader) || contents.size() - offset < byte_size) return false;
+		tiles.push_back(contents.subspan(offset, byte_size));
+		offset += byte_size;
+	}
+	if (tiles.empty()) return true;
+	dtNavMeshParams params{};
+	static_assert(sizeof(params) == sizeof(header.params));
+	std::memcpy(&params, header.params.data(), sizeof(params));
+	begin_mesh(params);
+	for (const std::span<const std::byte> tile : tiles)
+	{
+		unsigned char* const copy = static_cast<unsigned char*>(dtAlloc(tile.size(), DT_ALLOC_PERM));
+		if (!copy) throw std::bad_alloc();
+		std::memcpy(copy, tile.data(), tile.size());
+		add_tile(copy, int(tile.size()));
+	}
+	begin_query();
+	return true;
+}
+
+void Navigation::write_cache(const std::filesystem::path& path, const std::vector<std::vector<std::byte>>& tiles) const
+{
+	std::vector<std::byte> contents;
+	const auto append = [&](std::span<const std::byte> bytes) { contents.insert(contents.end(), bytes.begin(), bytes.end()); };
+	for (const std::vector<std::byte>& tile : tiles)
+	{
+		const uint32_t byte_size = uint32_t(tile.size());
+		append(std::as_bytes(std::span(&byte_size, 1)));
+		append(tile);
+	}
+	CacheHeader header{.version = cache_version, .tile_count = uint32_t(tiles.size()), .checksum = hash(contents, hash_start), .params = {}};
+	if (mesh) std::memcpy(header.params.data(), mesh->getParams(), sizeof(header.params));
+	// one can do without it
+	std::error_code error;
+	std::filesystem::create_directories(path.parent_path(), error);
+	std::ofstream file(path, std::ios::binary);
+	file.write(reinterpret_cast<const char*>(&header), sizeof(header));
+	file.write(reinterpret_cast<const char*>(contents.data()), std::streamsize(contents.size()));
 }
 
 Navigation::~Navigation() = default;
@@ -280,6 +413,7 @@ std::vector<glm::vec3> Navigation::find_path(glm::vec3 start, glm::vec3 destinat
 {
 	constexpr std::array start_extents{1.0f, 2.0f, 1.0f};
 	constexpr std::array destination_extents{2.0f, 3.0f, 2.0f};
+	building.get();
 	if (!query) return {};
 	const dtQueryFilter filter;
 	const glm::vec3 library_start = to_library(start);
@@ -307,6 +441,7 @@ std::vector<glm::vec3> Navigation::find_path(glm::vec3 start, glm::vec3 destinat
 
 std::optional<glm::vec3> Navigation::find_ground(glm::vec3 position, float max_distance) const
 {
+	building.get();
 	if (!query) return std::nullopt;
 	const dtQueryFilter filter;
 	const glm::vec3 library_position = to_library(position);

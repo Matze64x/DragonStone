@@ -64,6 +64,8 @@ else()
 	endif()
 endif()
 
+add_subdirectory(src/parallel)
+add_subdirectory(src/profile)
 add_subdirectory(src/formats)
 add_subdirectory(src/model)
 add_subdirectory(src/world)

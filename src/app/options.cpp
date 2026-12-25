@@ -23,6 +23,7 @@ const char* const usage =
 	"  --user-data <directory>  where saved games, settings and the log are\n"
 	"  --update-url <url>   look for updates there, to try them out\n"
 	"  --input <file>       plays mouse and keyboard input from a file, for automated checks (see input_script.hpp)\n"
+	"  --profile            tell at the end what took how long\n"
 	"  --validation         enable the Vulkan validation layer\n"
 	"  --frames <count>     quit after <count> frames\n"
 	"  --screenshot <file>  write the last frame as a PPM image; needs --frames\n"
@@ -87,6 +88,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 		const std::string_view name = arguments[i];
 		if (name == "--help") options.show_help = true;
 		else if (name == "--validation") options.validation = true;
+		else if (name == "--profile") options.profiles = true;
 		else if (name == "--fly") options.flies = true;
 		else if (std::ranges::contains(options_with_value, name))
 		{

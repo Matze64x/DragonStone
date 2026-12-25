@@ -146,6 +146,8 @@ struct Projectile
 	float explosion_radius = 0.0f;
 	// that it turns to; may be nobody
 	CharacterId target = no_character;
+	// Nobody has shot it: it only hits players, who lose the extra damage.
+	bool is_trap = false;
 	uint64_t end_tick = 0;
 	// different for all of them
 	uint64_t number = 0;
@@ -320,6 +322,8 @@ public:
 	void shoot_at(CharacterId attacker, CharacterId target, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f);
 	// from any place, as fast as that in meters per second
 	void shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius, CharacterId target = no_character);
+	// from something that is a part of the level
+	void shoot_trap(glm::vec3 start, glm::vec3 direction, float speed, float damage, const std::string& flight_look, const std::string& end_look);
 	const rpg::Fighter* find_fighter(CharacterId id) const;
 	void kill(std::size_t character, CharacterId attacker);
 	CharacterMemory remember(std::size_t character) const;

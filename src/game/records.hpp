@@ -190,6 +190,53 @@ struct EncounterRecord
 	bool is_prevented = false;
 };
 
+// a light that the story has put somewhere
+struct StoryLight
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	// as it shines at its brightest
+	glm::vec3 color{0.0f};
+	float inner_radius = 0.0f;
+	float outer_radius = 0.0f;
+	// it changes between these parts of its brightness
+	float min_part = 1.0f;
+	float max_part = 1.0f;
+};
+
+// a step of a trap that comes later
+struct TrapRun
+{
+	// in lower case, and the number of the step
+	std::string trap;
+	uint64_t step = 0;
+	uint64_t tick = 0;
+};
+
+// what the picture is multiplied with, in the middle and at the edges
+struct ScreenTint
+{
+	glm::vec3 middle{1.0f};
+	glm::vec3 edge{1.0f};
+};
+
+// what the story has changed about how a level looks, sounds and works
+struct Staging
+{
+	std::set<std::string> broken_traps;
+	std::vector<TrapRun> trap_runs;
+	// by name
+	std::map<std::string, StoryLight> lights;
+	// the colors of those that characters carry, by the character
+	std::map<std::string, glm::vec3> carried_lights;
+	// that are switched on or off, by the name of the point
+	std::map<std::string, bool> sound_points;
+	std::optional<ScreenTint> tint;
+	// Which necromancer looks after the hero's creature; none at the beginning.
+	int creature_bonus = -1;
+	bool is_dragon_slow = false;
+};
+
 // everything that a saved game has
 struct SaveData
 {
@@ -252,6 +299,7 @@ struct SaveData
 	// the buildings that the players have to protect, as they are called in the story
 	std::set<std::string> escorts;
 	std::vector<ShownPath> shown_paths;
+	Staging staging;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

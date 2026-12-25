@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <initializer_list>
 #include <numbers>
 #include <string_view>
 #include <utility>
@@ -66,6 +67,41 @@ void EffectScene::stop_all()
 	lasting.clear();
 }
 
+std::optional<EffectScene::Light> EffectScene::find_light(const std::string& file)
+{
+	const std::string name = formats::to_lower(file);
+	const auto has = [&](std::initializer_list<std::string_view> words) { return std::ranges::any_of(words, [&](std::string_view word) { return name.contains(word); }); };
+	// what is only matter, or shown by the thing that it belongs to
+	if (has({"blood", "bleed", "water", "dust", "destruct", "debris", "loot", "waypoint", "arrow_a", "scenery"})) return std::nullopt;
+	Light light;
+	if (has({"poison", "green", "acid"})) light.color = {0.3f, 1.0f, 0.12f};
+	else if (has({"fire", "burn", "explo", "flame", "meteor", "splitting"})) light.color = {1.0f, 0.42f, 0.1f};
+	else if (has({"heal", "levelup", "level_up", "bless"})) light.color = {0.7f, 1.0f, 0.5f};
+	else if (has({"stun", "lightning", "magicmissile", "magic_missile", "magicblast", "magic_blast", "manashield", "shock"})) light.color = {0.25f, 0.5f, 1.0f};
+	else if (has({"summon", "curse", "fear", "charm", "undead", "ghost", "damned", "purple", "blind", "polymorph"})) light.color = {0.6f, 0.22f, 1.0f};
+	else return std::nullopt;
+	light.is_flash = has({"impact", "explo", "cast", "_start", "hit"});
+	light.radius = has({"heavy", "explo", "zeppelin"}) ? 16.0f : has({"impact"}) ? 11.0f : 7.5f;
+	return light;
+}
+
+void EffectScene::add_lamps(std::vector<render::Lamp>& lamps, float brightness) const
+{
+	constexpr float strength = 1.6f;
+	constexpr float flash_seconds = 0.7f;
+	constexpr float height = 0.6f;
+	for (const auto& [number, effect] : playing)
+	{
+		if (!effect.kind->light || !effect.is_close) continue;
+		float part = 1.0f;
+		if (effect.kind->light->is_flash) part = std::max(1.0f - effect.seconds / flash_seconds, 0.0f);
+		// as uneven as a flame
+		else part = effect.is_ending ? 0.0f : std::min(effect.seconds * 5.0f, 1.0f) * (0.85f + 0.1f * std::sin(effect.seconds * 23.0f + float(number)) + 0.05f * std::sin(effect.seconds * 41.0f));
+		if (part <= 0.0f) continue;
+		lamps.push_back({.position = glm::vec3(effect.transform[3]) + glm::vec3(0.0f, 0.0f, height), .color = effect.kind->light->color * brightness * strength * part, .inner_radius = effect.kind->light->radius * 0.1f, .outer_radius = effect.kind->light->radius});
+	}
+}
+
 const EffectScene::Kind* EffectScene::find_kind(const std::string& name)
 {
 	// some are only models
@@ -82,6 +118,7 @@ const EffectScene::Kind* EffectScene::find_kind(const std::string& name)
 		// they also have one for the time before
 		std::ranges::stable_partition(kind->source.animations, [](const model::Animation& animation) { return formats::to_lower(animation.get_name()) == "destruct"; });
 		kind->renderer_model = renderer.add_model(kind->source.model);
+		kind->light = find_light(file);
 		kind->is_dust = formats::to_lower(file).ends_with("particlesdestruct.item");
 		kind->looks = find_particle_looks(renderer, kind->source.model);
 		if (!kind->source.animations.empty()) kind->nodes = kind->source.animations.front().find_nodes(kind->source.model);

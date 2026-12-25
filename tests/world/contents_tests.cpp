@@ -15,6 +15,7 @@
 #include "world/quests.hpp"
 #include "world/skills.hpp"
 #include "world/sounds.hpp"
+#include "world/traps.hpp"
 #include "world/triggers.hpp"
 
 namespace
@@ -373,4 +374,32 @@ TEST_CASE("effects have a model with its animations")
 	CHECK(data.find("Glow")->is_lasting);
 	// it has no file
 	CHECK_FALSE(data.find("Lost"));
+}
+
+TEST_CASE("traps do several things one after the other")
+{
+	using Kind = world::TrapStep::Kind;
+	const world::Traps traps = world::parse_traps("//// the gate\r\n\r\ntrap 7\r\nbegin\r\n\tframe 1: unlockdoor My_Gate 0\r\n   frame 2: closedoor My_Gate 1.5   \r\nend\r\nframe 1: opendoor Lost 0\ntrap Fire_Auto\nbegin\n frame 1: shootprojectile 20.0 50.0 Point_1 2.0\n frame 1: applystatuseffect poisoned 5 450 0.0 // hurts\n frame 1: executeframe Fire_Auto 2 3\n frame 1: breaktrap 7 01\n frame 1: dance Point_1 0\n frame 1: opendoor My_Gate soon\n frame 1: shootprojectile 20.0\n");
+	REQUIRE(traps.size() == 2);
+	const world::Trap& gate = traps.at("7");
+	REQUIRE(gate.size() == 2);
+	CHECK(gate[0].kind == Kind::UnlockDoor);
+	CHECK(gate[0].name == "my_gate");
+	CHECK(gate[1].stage == 2);
+	CHECK(gate[1].delay == Approx(1.5f));
+	const world::Trap& fire = traps.at("fire_auto");
+	REQUIRE(fire.size() == 4);
+	CHECK(fire[0].kind == Kind::Shoot);
+	CHECK(fire[0].name == "point_1");
+	CHECK(fire[0].damage == Approx(20.0f));
+	CHECK(fire[0].speed == Approx(50.0f));
+	CHECK(fire[0].delay == Approx(2.0f));
+	CHECK(fire[1].kind == Kind::Harm);
+	CHECK(fire[1].seconds == Approx(5.0f));
+	CHECK(fire[1].damage == Approx(450.0f));
+	CHECK(fire[2].kind == Kind::Run);
+	CHECK(fire[2].next_stage == 2);
+	CHECK(fire[2].delay == Approx(3.0f));
+	CHECK(fire[3].kind == Kind::Break);
+	CHECK(world::parse_traps("").empty());
 }

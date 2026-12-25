@@ -951,6 +951,13 @@ void Characters::shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 dir
 	if (projectiles.size() > count) projectiles.back().velocity = glm::normalize(projectiles.back().velocity) * speed;
 }
 
+void Characters::shoot_trap(glm::vec3 start, glm::vec3 direction, float speed, float damage, const std::string& flight_look, const std::string& end_look)
+{
+	const std::size_t count = projectiles.size();
+	launch({.position = start, .impact = {.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = damage, .flight_look = flight_look, .end_look = end_look}, .is_trap = true}, direction);
+	if (projectiles.size() > count && speed > 0.0f) projectiles.back().velocity = glm::normalize(projectiles.back().velocity) * speed;
+}
+
 void Characters::launch(Projectile projectile, glm::vec3 direction)
 {
 	const float length = glm::length(direction);
@@ -981,7 +988,7 @@ void Characters::tick_projectiles()
 		const glm::vec3 end = projectile.position + (wall ? step / length * *wall : step);
 		const auto is_hit = [&](CharacterId id)
 		{
-			if (!can_be_target(id) || !are_enemies(projectile.owner, id)) return false;
+			if (!can_be_target(id) || (projectile.is_trap ? id >= first_character_id : !are_enemies(projectile.owner, id))) return false;
 			const float radius = get_radius(id);
 			glm::vec3 middle = *find_position(id);
 			middle.z = std::clamp((projectile.position.z + end.z) / 2.0f, middle.z + std::min(radius, get_height(id) / 2.0f), middle.z + std::max(get_height(id) - radius, get_height(id) / 2.0f));
@@ -990,7 +997,8 @@ void Characters::tick_projectiles()
 		CharacterId victim = no_character;
 		for (std::size_t i = 0; i < players.size() && victim == no_character; i++) victim = is_hit(CharacterId(i)) ? CharacterId(i) : no_character;
 		for (std::size_t i = 0; i < characters.size() && victim == no_character; i++) victim = is_hit(to_id(i)) ? to_id(i) : no_character;
-		if (victim != no_character) hit(projectile.owner, victim, projectile.impact);
+		if (victim != no_character && projectile.is_trap) reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = no_character, .blow = {.damage = projectile.impact.extra_damage}});
+		else if (victim != no_character) hit(projectile.owner, victim, projectile.impact);
 		projectile.position = end;
 		if (projectile.explosion_radius > 0.0f && (victim != no_character || wall))
 		{
@@ -1000,7 +1008,7 @@ void Characters::tick_projectiles()
 				if (id != victim && glm::distance(*find_middle(id), end) - get_radius(id) < projectile.explosion_radius && can_be_target(id) && are_enemies(projectile.owner, id)) hit(projectile.owner, id, projectile.impact);
 			}
 		}
-		const bool has_smashed = victim == no_character && smash(projectile.owner, [&](const Breakable& breakable) { return get_distance_to_line(breakable.middle, projectile.position - step, end) < breakable.radius + projectile_radius; });
+		const bool has_smashed = victim == no_character && !projectile.is_trap && smash(projectile.owner, [&](const Breakable& breakable) { return get_distance_to_line(breakable.middle, projectile.position - step, end) < breakable.radius + projectile_radius; });
 		const bool is_over = victim != no_character || wall.has_value() || has_smashed;
 		if (is_over && projectile.explosion_radius > 0.0f) smash(projectile.owner, [&](const Breakable& breakable) { return glm::distance(breakable.middle, end) < projectile.explosion_radius + breakable.radius; });
 		if (is_over && !projectile.impact.end_look.empty()) effects.push_back({.name = projectile.impact.end_look, .position = end, .yaw = std::atan2(projectile.velocity.x, projectile.velocity.y)});

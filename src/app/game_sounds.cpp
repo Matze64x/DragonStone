@@ -59,22 +59,26 @@ void GameSounds::leave()
 	sounds = {};
 }
 
-void GameSounds::enter(world::Episode episode, const world::Level& level)
+void GameSounds::enter(const game::Game& game, const world::Level& level)
 {
 	leave();
-	sounds = world::load_level_sounds(files, episode, level.name);
+	sounds = world::load_level_sounds(files, game.get_episode(), level.name);
 	level_banks = sounds.banks;
 	for (const std::string& bank : level_banks) player.load_bank(bank);
 	player.post(sounds.event);
 	for (const world::LevelSounds::Point& point : sounds.points)
 	{
-		if (!point.is_active) continue;
-		const SoundPlayer::Object object = make_object('p', point.name);
-		player.set_position(object, point.position);
-		player.post(point.event, object);
+		if (game.is_sound_point_on(point.name).value_or(point.is_active)) start(point);
 	}
 	for (const world::LevelSounds::Noise& noise : sounds.noises) player.post(noise.event, make_object('p', noise.name));
 	is_in_music.assign(sounds.music.size(), false);
+}
+
+void GameSounds::start(const world::LevelSounds::Point& point)
+{
+	const SoundPlayer::Object object = make_object('p', point.name);
+	player.set_position(object, point.position);
+	player.post(point.event, object);
 }
 
 void GameSounds::end_talk(Talk& talk)
@@ -135,6 +139,9 @@ void GameSounds::perform(const game::Game::Sound& sound, const game::Game& game)
 			if (std::erase(story_banks, sound.name) > 0) player.unload_bank(sound.name);
 			break;
 		case Kind::StopPoint: player.stop(make_object('p', sound.name), fade_seconds); break;
+		case Kind::StartPoint:
+			if (const auto point = std::ranges::find(sounds.points, sound.name, &world::LevelSounds::Point::name); point != sounds.points.end()) start(*point);
+			break;
 	}
 }
 

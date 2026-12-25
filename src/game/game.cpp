@@ -47,7 +47,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 }
 } // namespace
 
-Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), dragon_stats(world::load_dragon_stats(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), effect_data(world::load_effect_data(files)), factions(world::load_factions(files, setup.episode)), original_factions(factions), random(setup.seed)
+Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), traps(world::load_traps(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), dragon_stats(world::load_dragon_stats(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), effect_data(world::load_effect_data(files)), factions(world::load_factions(files, setup.episode)), original_factions(factions), random(setup.seed)
 {
 	world::KnownItems known = world::load_known_items(files, setup.episode);
 	known_items = std::move(known.kinds);
@@ -159,6 +159,7 @@ void Game::enter(const world::Level& new_level)
 	}
 	camera_shot.reset();
 	burns.clear();
+	entered_traps.clear();
 	if (is_new) lighting.clear();
 	const world::LevelName name = world::split_level(level_name);
 	wants_autosave = wants_autosave || is_new;
@@ -193,7 +194,12 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	}
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
 	const bool is_dragon_knight = global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed;
-	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_high_jumps(i, is_dragon_knight);
+	for (std::size_t i = 0; i < simulation->get_player_count(); i++)
+	{
+		simulation->set_high_jumps(i, is_dragon_knight);
+		constexpr float slow_part = 0.45f;
+		simulation->set_dragon_speed(i, staging.is_dragon_slow ? slow_part : 1.0f);
+	}
 	tick_heroes();
 	constexpr uint64_t patience_ticks = 2 * sim::ticks_per_second;
 	if (input.skill) wanted_skill = WantedSkill{.slot = *input.skill, .end_tick = tick_count + patience_ticks};
@@ -223,6 +229,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_dialogs();
 	tick_timers();
 	tick_areas();
+	tick_traps();
 	tick_burns();
 	tick_encounters();
 	tick_watchers();

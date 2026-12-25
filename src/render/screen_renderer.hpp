@@ -26,7 +26,7 @@ public:
 	// where nothing is yet; the scene is that of the model renderer
 	void draw_sky(const vkte::Engine& engine, vk::CommandBuffer cb, const Camera& camera, vkte::BufferHandle scene) const;
 	// into the window
-	void draw_picture(const vkte::Engine& engine, vk::CommandBuffer cb, float exposure) const;
+	void draw_picture(const vkte::Engine& engine, vk::CommandBuffer cb, float exposure, const Tint& tint) const;
 
 private:
 	vkte::PipelineHandle sky_pipeline;

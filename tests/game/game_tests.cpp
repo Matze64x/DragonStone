@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -516,6 +518,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.watchers = {{"tagos", "player"}};
 	data.escorts = {"zeppelin"};
 	data.shown_paths = {{.level_directory = "World/Valley/Main", .end = glm::vec3(9.0f), .spacing = 5.0f, .scenery = "arrow"}};
+	data.staging = {.broken_traps = {"7"}, .trap_runs = {{.trap = "fire", .step = 3, .tick = 60}}, .lights = {{"orb", {.level_directory = "World/Valley/Main", .color = glm::vec3(2.0f), .outer_radius = 4.0f}}}, .carried_lights = {{"player", glm::vec3(1.0f)}}, .sound_points = {{"wind", false}}, .tint = game::ScreenTint{.edge = {1.0f, 0.0f, 0.0f}}, .creature_bonus = 1, .is_dragon_slow = true};
 	data.lamps = {{"world/valley/main/lantern", false}};
 	data.dragon_stone_return = game::LevelRequest{.level_directory = "World/Cave/Main"};
 	data.encounters["cave_1"] = {.choice = 2, .round = 1, .tick = 9};
@@ -555,6 +558,16 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.choosy_areas.contains("poison"));
 	CHECK(read.lighting == "Night");
 	CHECK(read.lamps == data.lamps);
+	CHECK(read.staging.broken_traps.contains("7"));
+	REQUIRE(read.staging.trap_runs.size() == 1);
+	CHECK(read.staging.trap_runs[0].step == 3);
+	CHECK(read.staging.lights.at("orb").outer_radius == 4.0f);
+	CHECK(read.staging.carried_lights.contains("player"));
+	CHECK(read.staging.sound_points == data.staging.sound_points);
+	REQUIRE(read.staging.tint);
+	CHECK(read.staging.tint->edge == glm::vec3(1.0f, 0.0f, 0.0f));
+	CHECK(read.staging.creature_bonus == 1);
+	CHECK(read.staging.is_dragon_slow);
 	REQUIRE(read.countdown);
 	CHECK(read.countdown->name == "Rift");
 	CHECK(read.watchers == data.watchers);
@@ -665,4 +678,62 @@ TEST_CASE("shrines lead to those that the players have found")
 	tick({.command = game::PlayerInput::Command{.kind = Kind::Travel, .number = 0}});
 	CHECK_FALSE(game.get_open_shrine());
 	CHECK(game.get_simulation()->get_player(0).position.x < 2.0f);
+}
+
+TEST_CASE("traps shoot at the players until they are broken, and open doors")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_vector = [](const std::string& x, const std::string& y, const std::string& z) { return make_element("NiPoint3", {{"x", x}, {"y", y}, {"z", z}}); };
+	const auto make_base = [] { return make_element("Trigger_base", {{"Region", "Valley"}, {"SubRegion", "Main"}}); };
+	const auto make_corner = [&](const std::string& x, const std::string& y) { return make_element("AreaPoint", {}, {make_vector(x, y, "0")}); };
+	const TestElement area = make_element("Trigger", {{"UUID", "Plate"}, {"Type", "9"}}, {make_element("Trigger", {}, {make_element("Trigger_TrapArea", {{"TrapUUID", "Start"}}), make_element("Trigger_area", {}, {make_element("PolyArea", {{"Top", "5"}, {"Bottom", "-5"}}, {make_element("Points", {}, {make_corner("-2", "-2"), make_corner("2", "-2"), make_corner("2", "2"), make_corner("-2", "2")})})}), make_base()})});
+	// it flies along the first axis, and the rows are in the opposite order
+	const TestElement point = make_element("Trigger", {{"UUID", "Mouth"}, {"Type", "5"}}, {make_element("Trigger", {}, {make_element("Trigger_Orientation", {}, {make_element("NiMatrix3", {}, {make_vector("0", "0", "1"), make_vector("0", "1", "0"), make_vector("1", "0", "0")}), make_vector("-5", "0", "1")}), make_base()})});
+	TestElement lever = make_item("Lever", "Button", 3);
+	lever.attributes.emplace_back("TrapUUID", "Stop");
+	const TestElement prototypes = make_element("Items", {}, {make_element("item", {{"UUID", "Button"}, {"ItemType", "Trigger"}, {"CanInteract", "1"}}), make_element("item", {{"UUID", "Gate"}, {"ItemType", "Door"}, {"CanInteract", "1"}})});
+	TestElement gate = make_item("The_Gate", "Gate", 5);
+	gate.attributes.emplace_back("IsLocked", "1");
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_itemprototypes.xml", make_xml(prototypes)},
+		{episode + "Items\\a.xml", make_xml(make_element("CRpgStats_V2_ItemManager", {}, {lever, gate}))},
+		{episode + "Triggers\\a.xml", make_xml(make_element("CRpgStats_V2_TriggerManager", {}, {area, point}))},
+		{episode + "traps.txt", "trap Start\nbegin\nframe 1: executeframe Auto 1 0\nframe 1: breaktrap Start 0\nend\ntrap Auto\nbegin\nframe 1: shootprojectile 3 20 Mouth 0\nframe 1: executeframe Auto 1 1\nend\ntrap Stop\nbegin\nframe 1: breaktrap Auto 0\nframe 1: unlockdoor The_Gate 0\nframe 1: opendoor The_Gate 0\nend\n"},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game.enter(level);
+	read_messages(game);
+	const auto wait = [&](int ticks, bool interacts)
+	{
+		const game::PlayerInput input{.interacts = interacts};
+		for (int i = 0; i < ticks; i++) game.tick(std::span(&input, 1));
+	};
+	const float health = game.get_hero(0).health;
+	wait(100, false);
+	const float hurt = game.get_hero(0).health;
+	CHECK(hurt < health);
+	// it goes on by itself
+	wait(100, false);
+	CHECK(game.get_hero(0).health < hurt);
+	const std::size_t gate_number = std::size_t(std::ranges::find(level.items, "the_gate", &world::Item::id) - level.items.begin());
+	REQUIRE(gate_number < level.items.size());
+	CHECK_FALSE(game.find_motion(gate_number));
+	game.get_simulation()->move_player(0, {30.0f, 0.0f, 0.0f}, 0.0f);
+	wait(1, true);
+	wait(150, false);
+	REQUIRE(game.find_motion(gate_number));
+	CHECK(game.find_motion(gate_number)->name == "opening");
+	CHECK(game.get_simulation()->get_characters()->get_projectiles().empty());
+	// not even for whoever steps onto it again
+	game.get_simulation()->move_player(0, {0.0f, 0.0f, 0.0f}, 0.0f);
+	const float rest = game.get_hero(0).health;
+	wait(150, false);
+	CHECK(game.get_hero(0).health >= rest);
 }

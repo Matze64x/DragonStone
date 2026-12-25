@@ -78,6 +78,13 @@ struct Environment
 	std::span<const Lamp> lamps;
 };
 
+// what the picture is multiplied with in the end, in the middle and at the edges
+struct Tint
+{
+	glm::vec3 middle{1.0f};
+	glm::vec3 edge{1.0f};
+};
+
 struct View
 {
 	Camera camera;
@@ -85,5 +92,6 @@ struct View
 	// has to exist until the frame is recorded
 	std::span<const ModelInstance> instances;
 	std::span<const ParticleBatch> particles;
+	Tint tint;
 };
 } // namespace render

@@ -42,6 +42,7 @@
 #include "world/level.hpp"
 #include "world/quests.hpp"
 #include "world/skills.hpp"
+#include "world/traps.hpp"
 #include "world/triggers.hpp"
 
 namespace game
@@ -287,7 +288,9 @@ public:
 			LoadBank,
 			UnloadBank,
 			// what is heard at a place ends
-			StopPoint
+			// of a place in the level
+			StopPoint,
+			StartPoint
 		};
 
 		Kind kind = Kind::Event;
@@ -384,6 +387,20 @@ public:
 	std::vector<Waypoint> list_waypoints() const;
 	// the characters here that the players have to protect
 	std::vector<std::size_t> list_escorts() const;
+	// a light that the story has put into this level, or that somebody carries
+	struct Light
+	{
+		glm::vec3 position{0.0f};
+		glm::vec3 color{0.0f};
+		float inner_radius = 0.0f;
+		float outer_radius = 0.0f;
+	};
+	std::vector<Light> list_lights() const;
+	// the names of what hurts a player for a while, for effects
+	std::vector<std::string> get_burn_looks(std::size_t player) const;
+	const std::optional<ScreenTint>& get_tint() const { return staging.tint; }
+	// whether the story has switched it on or off
+	std::optional<bool> is_sound_point_on(const std::string& name) const;
 	// The last video of the story has been shown.
 	bool is_story_over() const { return has_ended; }
 	// the name of the light that the level has now; empty for the usual one
@@ -449,6 +466,7 @@ private:
 	std::unordered_map<std::string, world::Character> all_characters;
 	std::unordered_map<std::string, world::Character> character_prototypes;
 	world::Triggers triggers;
+	world::Traps traps;
 	std::unordered_map<std::string, world::Path> paths;
 	std::unordered_map<std::string, world::Quest> quests;
 	std::unordered_map<std::string, std::string> hints;
@@ -585,6 +603,9 @@ private:
 	std::vector<std::pair<std::string, std::string>> watchers;
 	std::set<std::string> escorts;
 	std::vector<ShownPath> shown_paths;
+	Staging staging;
+	// the areas of traps that a player is in
+	std::set<std::string> entered_traps;
 	bool has_ended = false;
 	// the story hasn't been told yet
 	bool has_loaded = false;
@@ -600,6 +621,8 @@ private:
 	{
 		float damage = 0.0f;
 		uint64_t end_tick = 0;
+		// names its effects, see sim::Condition; may be empty
+		std::string look = {};
 	};
 	std::vector<Burn> burns;
 	bool has_creature = false;
@@ -639,6 +662,11 @@ private:
 	DialogPlayer::Flags make_flags(const std::string& dialog_name);
 	const std::string& find_character_name(const DialogPlayer& player, const std::string& speaker) const;
 	void tick_areas();
+	void tick_traps();
+	// Somebody sets it off. Nothing happens if it is broken or still busy.
+	void trigger_trap(const std::string& name);
+	void begin_trap(const std::string& name, int stage);
+	void perform(const world::TrapStep& step);
 	void tick_timers();
 	void handle_reports();
 	void handle_blow(const sim::Characters::Report& report);
@@ -950,5 +978,15 @@ private:
 	void call_forget_markers(Values parameters);
 	void call_unload_sound_bank(Values parameters);
 	void call_stop_sound_point(Values parameters);
+	void call_pain_start(Values parameters);
+	void call_pain_stop(Values parameters);
+	void call_dragon_slow(Values parameters);
+	void call_creature_bonus(Values parameters);
+	void call_character_light(Values parameters);
+	void call_light_add(Values parameters);
+	void call_light_remove(Values parameters);
+	void call_start_sound_point(Values parameters);
+	void call_trap_run(Values parameters);
+	void call_trap_set(Values parameters);
 };
 } // namespace game

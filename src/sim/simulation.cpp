@@ -84,6 +84,7 @@ struct Simulation::Player
 	bool is_flying = false;
 	bool is_hidden = false;
 	bool jumps_high = false;
+	float dragon_speed = 1.0f;
 	JPH::Ref<JPH::CharacterVirtual> character;
 	PlayerWeapon weapon;
 	// the blow that has begun
@@ -281,7 +282,7 @@ void Simulation::soar(Player& player)
 	const float forwards = glm::dot(input.direction, view);
 	// backwards, it doesn't dive
 	const glm::vec3 ahead = forwards > 0.0f ? aim * forwards : glm::vec3(view, 0.0f) * forwards * side_part;
-	glm::vec3 target = (ahead + glm::vec3(input.direction - view * forwards, 0.0f) * side_part) * (input.walks ? slow_speed : speed);
+	glm::vec3 target = (ahead + glm::vec3(input.direction - view * forwards, 0.0f) * side_part) * (input.walks ? slow_speed : speed) * player.dragon_speed;
 	target.z += std::clamp(input.climb, -1.0f, 1.0f) * climb_speed;
 	if (state.is_dead) target = glm::vec3(0.0f, 0.0f, -max_fall_speed * 0.4f);
 	const glm::vec3 change = target - state.velocity;
@@ -315,6 +316,11 @@ void Simulation::soar(Player& player)
 void Simulation::set_hidden(std::size_t player, bool is_hidden)
 {
 	players.at(player)->is_hidden = is_hidden;
+}
+
+void Simulation::set_dragon_speed(std::size_t player, float part)
+{
+	players.at(player)->dragon_speed = part;
 }
 
 void Simulation::set_high_jumps(std::size_t player, bool jumps_high)

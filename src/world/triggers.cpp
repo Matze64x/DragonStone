@@ -32,7 +32,12 @@ std::optional<Point> read_point(const formats::XmlElement& contents)
 		if (!position) continue;
 		Point point{.position = read_vector(*position)};
 		// characters look against the second axis
-		if (const std::optional<formats::XmlElement> rotation = source->find_child("NiMatrix3")) point.direction = read_rotation(*rotation) * glm::vec3(0.0f, -1.0f, 0.0f);
+		if (const std::optional<formats::XmlElement> rotation = source->find_child("NiMatrix3"))
+		{
+			const glm::mat3 matrix = read_rotation(*rotation);
+			point.direction = matrix * glm::vec3(0.0f, -1.0f, 0.0f);
+			point.view = matrix * glm::vec3(1.0f, 0.0f, 0.0f);
+		}
 		return point;
 	}
 	return std::nullopt;
@@ -100,6 +105,7 @@ Triggers load_triggers(const formats::GameFiles& files, Episode episode)
 					area->damage = std::max(parse_float(effect->find_attribute("DamagePerTick").value_or("0")), 0.0f) / std::max(parse_float(effect->find_attribute("TickInterval").value_or("1")), min_interval);
 					area->burn_seconds = std::max(parse_float(effect->find_attribute("ExposureTime").value_or("0")), 0.0f);
 				}
+				if (const std::optional<formats::XmlElement> trap = contents->find_child("Trigger_TrapArea")) area->trap = formats::to_lower(trap->find_attribute("TrapUUID").value_or(""));
 				triggers.areas.try_emplace(name, std::move(*area));
 			}
 			else if (std::optional<Point> point = read_point(*contents))

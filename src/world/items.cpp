@@ -56,6 +56,7 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 		item.transform[3] = glm::vec4(read_vector(*position), 1.0f);
 		item.is_locked = source.find_attribute("IsLocked").value_or("0") != "0";
 		item.key = formats::to_lower(source.find_attribute("FunctionParameter").value_or(""));
+		item.trap = formats::to_lower(source.find_attribute("TrapUUID").value_or(""));
 		item.lock_level = int(parse_float(source.find_attribute("LockpickLevel").value_or("0")));
 		item.can_pick_up = prototype->second.can_pick_up;
 		item.owner = source.find_attribute("ItemOwnerUUID").value_or("");

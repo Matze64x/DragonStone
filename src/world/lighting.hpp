@@ -25,6 +25,9 @@ struct Lamp
 	float outer_radius = 0.0f;
 };
 
+// the color of one that the story adds, as bright as the others of the original
+glm::vec3 make_lamp_color(glm::vec3 color, float strength);
+
 // The light and the air of a level at a time of the day. All colors are linear.
 struct Lighting
 {

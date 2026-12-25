@@ -50,6 +50,15 @@ void Game::add_creature()
 	remove_creature();
 	const sim::PlayerState& player = simulation->get_player(0);
 	world::Character creature = rpg::make_creature(heroes.front(), item_data, skill_data, prototype->second);
+	// The original only tells that the two necromancers make it better in different ways.
+	constexpr float extra_health_percent = 20.0f;
+	constexpr float damage_factor = 1.15f;
+	world::CombatValues& combat = creature.combat;
+	if (staging.creature_bonus == 0) combat.extra_health_percent += extra_health_percent;
+	else if (staging.creature_bonus == 1)
+	{
+		for (int* const value : {&combat.min_melee_damage, &combat.max_melee_damage, &combat.min_ranged_damage, &combat.max_ranged_damage, &combat.min_magic_damage, &combat.max_magic_damage}) *value = int(std::lround(float(*value) * damage_factor));
+	}
 	creature.name = creature_name;
 	creature.level_directory = level_name;
 	creature.direction = glm::vec3(std::sin(player.yaw), std::cos(player.yaw), 0.0f);

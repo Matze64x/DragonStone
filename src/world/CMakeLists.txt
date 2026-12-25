@@ -33,6 +33,8 @@ add_library(world STATIC
 	skills.hpp
 	sounds.cpp
 	sounds.hpp
+	traps.cpp
+	traps.hpp
 	tree_builder.cpp
 	tree_builder.hpp
 	triggers.cpp

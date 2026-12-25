@@ -20,6 +20,8 @@ struct Point
 	glm::vec3 position{0.0f};
 	// that one looks at from there, of length 1
 	glm::vec3 direction{0.0f, 1.0f, 0.0f};
+	// that a camera looks at, or something flies to from there, of length 1
+	glm::vec3 view{1.0f, 0.0f, 0.0f};
 	// a new player begins there
 	bool is_beginning = false;
 };
@@ -50,6 +52,8 @@ struct Area
 	// for those that hurt: how much in a second, and for how long after one has left
 	float damage = 0.0f;
 	float burn_seconds = 0.0f;
+	// that a player who enters it sets off, in lower case; empty for most
+	std::string trap;
 
 	bool contains(glm::vec3 position) const;
 };

@@ -120,6 +120,7 @@ void Game::use_item(const world::Item& item)
 		item_records[item.id].is_locked = false;
 		show_notice("You have picked the lock.");
 	}
+	if (!item.trap.empty()) trigger_trap(item.trap);
 	if (const auto shrine = std::ranges::find(map_data.shrines, item.id, &world::Shrine::item); shrine != map_data.shrines.end()) return use_shrine(*shrine, glm::vec3(get_item_transform(item)[3]));
 	if (item.type == "Door") return use_door(item);
 	if (item.type == "Ladder") return climb(item);

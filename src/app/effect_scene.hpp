@@ -44,10 +44,21 @@ public:
 	// valid until the next update
 	void add_instances(std::vector<render::ModelInstance>& instances) const;
 	void add_batches(std::vector<render::ParticleBatch>& batches) const;
+	// What the effects light up. They were made for how they look on the screen, so they are as bright by day as by night: the brightness is that of white there.
+	void add_lamps(std::vector<render::Lamp>& lamps, float brightness) const;
 
 private:
+	// what an effect lights up
+	struct Light
+	{
+		glm::vec3 color{0.0f};
+		float radius = 0.0f;
+		// it flares up and is over soon
+		bool is_flash = false;
+	};
 	struct Kind
 	{
+		std::optional<Light> light;
 		model::AnimatedModel source;
 		uint32_t renderer_model = 0;
 		std::vector<ParticleLook> looks;
@@ -99,6 +110,7 @@ private:
 	std::map<std::string, uint64_t> lasting;
 	uint64_t next_number = 1;
 
+	static std::optional<Light> find_light(const std::string& file);
 	const Kind* find_kind(const std::string& name);
 	// returns false if it is over
 	static bool advance(Playing& effect, float seconds);

@@ -331,7 +331,7 @@ void GameView::change_level()
 	}
 	{
 		const profile::Scope part("load: sounds");
-		sounds.enter(game->get_episode(), scene.get_level());
+		sounds.enter(*game, scene.get_level());
 	}
 	spdlog::info("Loaded {} in {:.1f} s", directory, std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
 	last_state = game->get_simulation()->get_player(own_player);
@@ -664,7 +664,42 @@ void GameView::update_effects(float seconds)
 	const std::vector<rpg::ActiveEffect>& own = game->get_hero(own_player).effects;
 	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "healing"; })) effects.show("healing", "Healing_Active", to_character(shown_position, shown_yaw));
 	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "hiding"; })) effects.show("hiding", "Invisibility_Active", to_character(shown_position, shown_yaw));
+	for (const std::string& look : game->get_burn_looks(own_player)) effects.show("burn " + look, look + "_Active", to_character(shown_position, shown_yaw));
 	effects.update(camera.position, seconds);
+	collect_lamps();
+	update_tint(seconds);
+}
+
+void GameView::collect_lamps()
+{
+	lamps.assign(scene.get_lamps().begin(), scene.get_lamps().end());
+	for (const game::Game::Light& light : game->list_lights()) lamps.push_back({.position = light.position, .color = light.color, .inner_radius = light.inner_radius, .outer_radius = light.outer_radius});
+	effects.add_lamps(lamps, 1.0f / scene.get_environment().exposure);
+	scene.get_environment().lamps = lamps;
+}
+
+void GameView::update_tint(float seconds)
+{
+	// how fast a flash is over
+	constexpr float fade_speed = 2.2f;
+	constexpr float strength_of_blow = 3.0f;
+	constexpr float low_health = 0.25f;
+	constexpr float pulse = 5.0f;
+	const rpg::Hero& hero = game->get_hero(own_player);
+	const float health = std::clamp(hero.health / std::max(float(rpg::get_max_health(hero)), 1.0f), 0.0f, 1.0f);
+	pain = std::clamp(pain - seconds * fade_speed, 0.0f, 1.0f);
+	// a change of the level or the form isn't a blow
+	if (last_health && *last_health > health && *last_health - health < 0.9f) pain = std::min(pain + (*last_health - health) * strength_of_blow, 1.0f);
+	last_health = health;
+	const bool is_weak = health > 0.0f && health < low_health;
+	const float weakness = is_weak ? (1.0f - health / low_health) * (0.35f + 0.1f * std::sin(scene.get_environment().seconds * pulse)) : 0.0f;
+	const float redness = std::max(pain, weakness);
+	tint = {.middle = glm::mix(glm::vec3(1.0f), glm::vec3(1.0f, 0.85f, 0.85f), pain), .edge = glm::mix(glm::vec3(1.0f), glm::vec3(0.9f, 0.12f, 0.08f), redness)};
+	if (const std::optional<game::ScreenTint>& story_tint = game->get_tint())
+	{
+		tint.middle *= story_tint->middle;
+		tint.edge *= story_tint->edge;
+	}
 }
 
 bool GameView::place_story_camera()
@@ -746,7 +781,7 @@ render::View GameView::get_view(vk::Extent2D resolution) const
 	if (!player_view) return {};
 	render::Environment environment = scene.get_environment();
 	environment.exposure *= context.settings.brightness;
-	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = environment, .instances = instances, .particles = particles};
+	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = environment, .instances = instances, .particles = particles, .tint = tint};
 }
 
 void GameView::draw_debug_ui()

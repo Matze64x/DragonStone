@@ -437,7 +437,7 @@ void Renderer::record(vk::CommandBuffer cb, uint32_t image_idx, const View& view
 	const vk::Extent2D resolution = swapchain.get_extent();
 	cb.setViewportWithCount(vk::Viewport(0.0f, 0.0f, float(resolution.width), float(resolution.height), 0.0f, 1.0f));
 	cb.setScissorWithCount(vk::Rect2D(vk::Offset2D(0, 0), resolution));
-	screen_renderer.draw_picture(engine, cb, view.environment.exposure);
+	screen_renderer.draw_picture(engine, cb, view.environment.exposure, view.tint);
 	if (picture_buffer)
 	{
 		cb.endRendering();

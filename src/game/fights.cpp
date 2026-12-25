@@ -296,6 +296,12 @@ void Game::hurt_player(std::size_t player, float damage)
 	open_container.reset();
 }
 
+std::vector<std::string> Game::get_burn_looks(std::size_t player) const
+{
+	if (player >= burns.size() || burns[player].end_tick <= tick_count || burns[player].look.empty() || is_dead(player)) return {};
+	return {burns[player].look};
+}
+
 void Game::tick_burns()
 {
 	// nobody can do anything against it then

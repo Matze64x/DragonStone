@@ -81,6 +81,12 @@ private:
 	std::vector<std::pair<uint64_t, game::Effect>> carried_effects;
 	// of the level and the effects
 	std::vector<render::ParticleBatch> particles;
+	std::vector<render::Lamp> lamps;
+	render::Tint tint;
+	// how red the picture still is, from 0 to 1
+	float pain = 0.0f;
+	// as a part of the whole
+	std::optional<float> last_health;
 	std::optional<CharacterView> player_view;
 	std::string lighting_name;
 	// what the story wanted last
@@ -291,6 +297,10 @@ private:
 	// doors, platforms and the weapons of towers
 	void move_items();
 	void update_effects(float seconds);
+	// those of the level, of the story and of effects
+	void collect_lamps();
+	// The picture gets red when the hero is hurt; the story colors it as well.
+	void update_tint(float seconds);
 	void open_window(Window next);
 	// what the cheats want, before the next frame
 	void perform(const CheatWindow::Requests& requests);

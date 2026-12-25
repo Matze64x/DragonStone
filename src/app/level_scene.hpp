@@ -55,6 +55,7 @@ public:
 	void move_item(std::size_t item, const glm::mat4& transform);
 
 	// Asks for each lamp with a name whether the story has switched it on or off.
+	std::span<const render::Lamp> get_lamps() const { return lamps; }
 	void switch_lamps(const std::function<std::optional<bool>(const std::string&)>& is_on);
 
 	// Lets fires burn. Once per frame, after collect_instances().

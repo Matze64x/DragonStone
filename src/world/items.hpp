@@ -53,6 +53,8 @@ struct Item
 	std::string key;
 	// of the lock, for those who can pick it; 0 if nobody can
 	int lock_level = 0;
+	// that whoever uses it sets off, in lower case; empty for most
+	std::string trap;
 	bool can_pick_up = false;
 	bool can_be_used = false;
 	// although it is in the way

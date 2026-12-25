@@ -31,7 +31,7 @@ public:
 
 	// Everything becomes silent, for another game.
 	void clear();
-	void enter(world::Episode episode, const world::Level& level);
+	void enter(const game::Game& game, const world::Level& level);
 	// Once per frame. The listener is where the camera looks at, or the camera itself in dialogs.
 	void update(game::Game& game, glm::vec3 listener, glm::vec3 right);
 	// what the models do; the player's one is at the given place
@@ -72,6 +72,7 @@ private:
 	// what belongs to the level
 	void leave();
 	void update_talk(const game::DialogPlayer& dialog, bool is_near, const game::Game& game);
+	void start(const world::LevelSounds::Point& point);
 	void end_talk(Talk& talk);
 	void play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision);
 	void perform(const game::Game::Sound& sound, const game::Game& game);

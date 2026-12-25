@@ -109,6 +109,11 @@ void read_atmosphere(const formats::XmlElement& atmosphere, Lighting& lighting, 
 }
 } // namespace
 
+glm::vec3 make_lamp_color(glm::vec3 color, float strength)
+{
+	return glm::pow(glm::max(color, glm::vec3(0.0f)), glm::vec3(light_gamma)) * std::max(strength, 0.0f) * lamp_strength;
+}
+
 std::vector<std::string> find_lightings(const formats::GameFiles& files, std::string_view level_directory)
 {
 	const std::string start = formats::to_lower(level_directory) + "/lights/";

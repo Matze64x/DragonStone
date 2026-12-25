@@ -4,6 +4,8 @@ struct Constants
 {
 	vkte.ImageHandle image;
 	float exposure;
+	float3 middle_tint;
+	float3 edge_tint;
 };
 
 [[vk::push_constant]]
@@ -22,8 +24,9 @@ float3 to_srgb(float3 color)
 }
 
 [shader("fragment")]
-float4 main(float4 position : SV_Position) : SV_Target0
+float4 main(float4 position : SV_Position, float2 clip_position : TEXCOORD0) : SV_Target0
 {
 	const float3 color = vkte.get_texture(pc.image).Load(int3(int2(position.xy), 0)).rgb;
-	return float4(to_srgb(to_display_range(color * pc.exposure)), 1.0);
+	const float edge = smoothstep(0.35, 1.45, length(clip_position));
+	return float4(to_srgb(to_display_range(color * pc.exposure)) * lerp(pc.middle_tint, pc.edge_tint, edge), 1.0);
 }

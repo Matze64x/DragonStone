@@ -10,6 +10,7 @@
 #include "game/game.hpp"
 #include "rpg/treasure.hpp"
 #include "world/buildings.hpp"
+#include "world/lighting.hpp"
 
 namespace game
 {
@@ -214,7 +215,24 @@ void Game::add_story_calls()
 		{"RemoveMainRegionDiscoveredMarkers", &Game::call_forget_markers},
 		{"EngineUnloadSoundBank", &Game::call_unload_sound_bank},
 		{"TriggerSoundPointDeactivate", &Game::call_stop_sound_point},
+		{"TriggerSoundPointActivate", &Game::call_start_sound_point},
+		{"EnginePainEffectStart", &Game::call_pain_start},
+		{"EnginePainEffectStop", &Game::call_pain_stop},
+		{"EngineDragonSlowMode", &Game::call_dragon_slow},
+		{"EngineSetCreatureBonusType", &Game::call_creature_bonus},
+		{"CharacterSetLight", &Game::call_character_light},
+		{"TriggerSpawnLight", &Game::call_light_add},
+		{"TriggerRemoveLight", &Game::call_light_remove},
+		{"EngineTrapActivate", &Game::call_trap_run},
+		{"EngineTrapSetToFrame", &Game::call_trap_set},
+		// doors that nobody may touch for a while
+		{"ItemAllowPlayerReaction", &Game::call_item_set_can_interact},
 		// what only makes sense for the original
+		{"EngineSetFallOffSystem", &Game::call_nothing},
+		{"EngineEnableHintCategory", &Game::call_nothing},
+		// players may choose what is in their hands whenever they want
+		{"EngineMapWeaponSetToButton", &Game::call_nothing},
+		{"EngineAllowSkillScreen", &Game::call_nothing},
 		{"EngineCheckCrc", &Game::call_nothing},
 		{"EnginePreloadDialog", &Game::call_nothing},
 		{"EngineUnloadDialog", &Game::call_nothing},
@@ -1354,7 +1372,104 @@ void Game::call_unload_sound_bank(Values parameters)
 
 void Game::call_stop_sound_point(Values parameters)
 {
+	staging.sound_points[get_name(parameters, 0)] = false;
 	add_sound({.kind = Sound::Kind::StopPoint, .name = get_name(parameters, 0), .other_name = {}, .object = {}});
+}
+
+void Game::call_start_sound_point(Values parameters)
+{
+	staging.sound_points[get_name(parameters, 0)] = true;
+	add_sound({.kind = Sound::Kind::StartPoint, .name = get_name(parameters, 0), .other_name = {}, .object = {}});
+}
+
+std::optional<bool> Game::is_sound_point_on(const std::string& name) const
+{
+	const auto point = staging.sound_points.find(name);
+	return point == staging.sound_points.end() ? std::nullopt : std::optional(point->second);
+}
+
+void Game::call_pain_start(Values parameters)
+{
+	// Some numbers for how it moves, then two colors. The others aren't always there.
+	constexpr std::size_t first_color = 7;
+	const auto read = [&](std::size_t index) { return glm::clamp(glm::vec3(get_number(parameters, index), get_number(parameters, index + 1), get_number(parameters, index + 2)), glm::vec3(0.0f), glm::vec3(2.0f)); };
+	staging.tint = ScreenTint{.middle = read(first_color), .edge = read(first_color + 3)};
+}
+
+void Game::call_pain_stop(Values)
+{
+	staging.tint.reset();
+}
+
+void Game::call_dragon_slow(Values parameters)
+{
+	staging.is_dragon_slow = get_integer(parameters, 1) != 0;
+}
+
+void Game::call_creature_bonus(Values parameters)
+{
+	staging.creature_bonus = get_integer(parameters, 1);
+}
+
+void Game::call_character_light(Values parameters)
+{
+	const std::string character = get_name(parameters, 0);
+	if (get_integer(parameters, 1) == 0) staging.carried_lights.erase(character);
+	else staging.carried_lights[character] = world::make_lamp_color({get_number(parameters, 3), get_number(parameters, 4), get_number(parameters, 5)}, get_number(parameters, 2));
+}
+
+void Game::call_light_add(Values parameters)
+{
+	const world::Point* const point = find_point(get_name(parameters, 0));
+	if (!point) return;
+	const float outer_radius = std::max(get_number(parameters, 7), 0.0f);
+	const bool changes = get_integer(parameters, 8) != 0;
+	const float min_part = changes ? std::clamp(get_number(parameters, 9), 0.0f, 1.0f) : 1.0f;
+	staging.lights[formats::to_lower(get_text(parameters, 1))] = {.level_directory = point->level_directory, .position = point->position, .color = world::make_lamp_color({get_number(parameters, 2), get_number(parameters, 3), get_number(parameters, 4)}, get_number(parameters, 5)), .inner_radius = std::clamp(get_number(parameters, 6), 0.0f, outer_radius), .outer_radius = outer_radius, .min_part = min_part, .max_part = changes ? std::clamp(get_number(parameters, 10), min_part, 1.0f) : 1.0f};
+}
+
+void Game::call_light_remove(Values parameters)
+{
+	staging.lights.erase(formats::to_lower(get_text(parameters, 1)));
+}
+
+std::vector<Game::Light> Game::list_lights() const
+{
+	constexpr float inner_radius = 2.0f;
+	constexpr float outer_radius = 9.0f;
+	constexpr float height = 2.2f;
+	// in a second
+	constexpr float pulse = 3.0f;
+	std::vector<Light> lights;
+	for (const auto& [name, light] : staging.lights)
+	{
+		if (!is_here(light.level_directory)) continue;
+		const float part = 0.5f + 0.5f * std::sin(float(tick_count) * sim::seconds_per_tick * pulse);
+		lights.push_back({.position = light.position, .color = light.color * glm::mix(light.min_part, light.max_part, part), .inner_radius = light.inner_radius, .outer_radius = light.outer_radius});
+	}
+	for (const auto& [name, color] : staging.carried_lights)
+	{
+		std::optional<glm::vec3> position;
+		if (name == player_name) position = simulation->get_player(0).position;
+		else if (const std::optional<std::size_t> character = find_character(name); character && simulation->get_characters()->get_state(*character).is_on_stage) position = simulation->get_characters()->get_state(*character).position;
+		if (position) lights.push_back({.position = *position + glm::vec3(0.0f, 0.0f, height), .color = color, .inner_radius = inner_radius, .outer_radius = outer_radius});
+	}
+	return lights;
+}
+
+void Game::call_trap_run(Values parameters)
+{
+	const std::string trap = formats::to_lower(get_text(parameters, 1));
+	staging.broken_traps.erase(trap);
+	trigger_trap(trap);
+}
+
+void Game::call_trap_set(Values parameters)
+{
+	const std::string trap = formats::to_lower(get_text(parameters, 1));
+	staging.broken_traps.erase(trap);
+	std::erase_if(staging.trap_runs, [&](const TrapRun& run) { return run.trap == trap; });
+	begin_trap(trap, get_integer(parameters, 2));
 }
 
 void Game::call_play_video(Values parameters)
@@ -1414,7 +1529,7 @@ void Game::call_camera_shot(Values parameters)
 	const float seconds = std::max(get_number(parameters, 3), 0.0f);
 	camera_shot_text = get_text(parameters, 4);
 	camera_shot_end_tick = tick_count + uint64_t(seconds * float(sim::ticks_per_second));
-	if (point && is_here(point->level_directory)) camera_shot = CameraShot{.position = point->position, .direction = point->direction, .field_of_view = get_number(parameters, 2)};
+	if (point && is_here(point->level_directory)) camera_shot = CameraShot{.position = point->position, .direction = point->view, .field_of_view = get_number(parameters, 2)};
 }
 
 void Game::call_camera_shot_stop(Values)

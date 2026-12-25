@@ -19,8 +19,10 @@ struct PictureConstants
 {
 	vkte::ImageHandle image;
 	float exposure;
+	glm::vec3 middle_tint;
+	glm::vec3 edge_tint;
 };
-static_assert(sizeof(PictureConstants) == 12);
+static_assert(sizeof(PictureConstants) == 36);
 } // namespace
 
 void ScreenRenderer::declare_resources(vkte::ResourceDeclarations& declarations, vkte::MemoryManager&, const vkte::FrameSettings& frame_settings)
@@ -71,13 +73,13 @@ void ScreenRenderer::draw_sky(const vkte::Engine& engine, vk::CommandBuffer cb, 
 	cb.draw(3, 1, 0, 0);
 }
 
-void ScreenRenderer::draw_picture(const vkte::Engine& engine, vk::CommandBuffer cb, float exposure) const
+void ScreenRenderer::draw_picture(const vkte::Engine& engine, vk::CommandBuffer cb, float exposure, const Tint& tint) const
 {
 	engine.bind(cb, picture_pipeline);
 	cb.setCullMode(vk::CullModeFlagBits::eNone);
 	cb.setDepthTestEnable(VK_FALSE);
 	cb.setDepthWriteEnable(VK_FALSE);
-	const PictureConstants constants{.image = scene_image, .exposure = exposure};
+	const PictureConstants constants{.image = scene_image, .exposure = exposure, .middle_tint = tint.middle, .edge_tint = tint.edge};
 	cb.pushConstants(engine.get_pipeline_layout(picture_pipeline), push_constant_stages, 0, sizeof(constants), &constants);
 	cb.draw(3, 1, 0, 0);
 }

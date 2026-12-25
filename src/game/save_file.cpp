@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 18;
+constexpr uint32_t format_version = 19;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -36,6 +36,7 @@ constexpr uint32_t opinion_version = 15;
 constexpr uint32_t countdown_version = 16;
 constexpr uint32_t destruction_version = 17;
 constexpr uint32_t escort_version = 18;
+constexpr uint32_t staging_version = 19;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -358,6 +359,30 @@ void transfer(Archive& archive, rpg::Hero& value)
 }
 
 template<class Archive>
+void transfer(Archive& archive, StoryLight& value)
+{
+	transfer_all(archive, value.level_directory, value.position, value.color, value.inner_radius, value.outer_radius, value.min_part, value.max_part);
+}
+
+template<class Archive>
+void transfer(Archive& archive, TrapRun& value)
+{
+	transfer_all(archive, value.trap, value.step, value.tick);
+}
+
+template<class Archive>
+void transfer(Archive& archive, ScreenTint& value)
+{
+	transfer_all(archive, value.middle, value.edge);
+}
+
+template<class Archive>
+void transfer(Archive& archive, Staging& value)
+{
+	transfer_all(archive, value.broken_traps, value.trap_runs, value.lights, value.carried_lights, value.sound_points, value.tint, value.creature_bonus, value.is_dragon_slow);
+}
+
+template<class Archive>
 void transfer(Archive& archive, Summon& value)
 {
 	transfer_all(archive, value.name, value.end_tick);
@@ -395,6 +420,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= stone_version) transfer_all(archive, value.lamps, value.can_use_dragon_stone, value.dragon_stone_return);
 	if (archive.version >= countdown_version) transfer_all(archive, value.countdown, value.crews, value.watchers);
 	if (archive.version >= escort_version) transfer_all(archive, value.escorts, value.shown_paths);
+	if (archive.version >= staging_version) transfer(archive, value.staging);
 }
 
 // FNV-1a; against damage, not against cheating

@@ -374,6 +374,7 @@ void Mixer::mix(Voice& voice, std::span<float> samples)
 		float low_pass = 0.0f;
 		float group_gain = 1.0f;
 		const formats::SoundNode* place = nullptr;
+		uint32_t first_bus = 0;
 		uint32_t id = voice.levels.back().node;
 		for (std::size_t i = 0; i < max_depth && id != 0; i++)
 		{
@@ -388,20 +389,17 @@ void Mixer::mix(Voice& voice, std::span<float> samples)
 				if (voice.object == no_object) break;
 			}
 			if (!place && node->has_position) place = node;
-			if (node->bus != 0)
-			{
-				uint32_t bus = node->bus;
-				for (std::size_t j = 0; j < max_depth && bus != 0; j++)
-				{
-					if (const auto gain = group_gains.find(bus); gain != group_gains.end()) group_gain *= gain->second;
-					const auto found = objects.buses.find(bus);
-					if (found == objects.buses.end()) break;
-					volume += found->second.volume;
-					bus = found->second.parent;
-				}
-				break;
-			}
+			// The first one counts, but the volumes of all parents do, too: whoever reads minds has another bus than the rest of the dialog.
+			if (first_bus == 0) first_bus = node->bus;
 			id = node->parent;
+		}
+		for (std::size_t i = 0; i < max_depth && first_bus != 0; i++)
+		{
+			if (const auto gain = group_gains.find(first_bus); gain != group_gains.end()) group_gain *= gain->second;
+			const auto found = objects.buses.find(first_bus);
+			if (found == objects.buses.end()) break;
+			volume += found->second.volume;
+			first_bus = found->second.parent;
 		}
 		glm::vec2 sides(1.0f);
 		if (const auto position = positions.find(voice.object); place && place->is_in_world && position != positions.end())

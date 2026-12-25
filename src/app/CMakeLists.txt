@@ -11,6 +11,8 @@ add_executable(engine
 	fly_camera.hpp
 	creation_window.cpp
 	workshop_window.cpp
+	dialog_gestures.cpp
+	dialog_gestures.hpp
 	effect_scene.cpp
 	effect_scene.hpp
 	game_sounds.cpp

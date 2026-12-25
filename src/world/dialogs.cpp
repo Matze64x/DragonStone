@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <iterator>
 #include <utility>
 
 #include "formats/error.hpp"
@@ -70,7 +71,8 @@ Dialog::Camera read_camera(const formats::XmlElement& source)
 	Dialog::Camera camera{.start = get_number(source, "start"), .speaker = std::string(source.find_attribute("baseactor").value_or("")), .speaker_yaw = get_number(source, "actoryaw")};
 	camera.position = {get_number(source, "x"), get_number(source, "y"), get_number(source, "z")};
 	camera.yaw = get_number(source, "yaw");
-	camera.pitch = get_number(source, "pitch");
+	// here, down is positive
+	camera.pitch = -get_number(source, "pitch");
 	camera.field_of_view = get_number(source, "fov", camera.field_of_view);
 	// recorded next to somebody, but nobody knows whom
 	if (camera.speaker.empty()) camera.position += glm::vec3(get_number(source, "actorx"), get_number(source, "actory"), get_number(source, "actorz"));
@@ -111,6 +113,7 @@ Dialog::Action read_effect(const std::string& speaker, const formats::XmlElement
 Dialog::Line read_line(const formats::XmlElement& source)
 {
 	Dialog::Line line{.is_choice = source.find_attribute("npc").value_or("0") != "1", .is_end = source.find_attribute("end").value_or("0") == "1", .speaker = std::string(get_text(source, "Speaker")), .text = std::string(get_text(source, "Cue")), .sound = std::string(get_text(source, "SoundEvent"))};
+	line.reads_mind = line.is_choice && line.text == "[MindRead]";
 	if (const std::string_view length = get_text(source, "PlayLength"); !length.empty()) line.min_seconds = std::max(parse_float(length), 0.0f);
 	if (const std::optional<formats::XmlElement> checks = source.find_child("FlagChecks"))
 	{
@@ -163,7 +166,9 @@ std::optional<Dialog> load_dialog(const formats::GameFiles& files, Episode episo
 		// those that begin have no number of their own
 		if (const std::optional<std::string_view> number = source.find_attribute("id")) indices.try_emplace(std::string(*number), dialog.lines.size());
 		else dialog.beginnings.push_back(dialog.lines.size());
-		links.push_back(read_items(source.find_child("Links")));
+		// The second list leads back to what belongs to another branch. As all lists are turned around, it comes first to be the last one.
+		std::vector<std::string>& own_links = links.emplace_back(read_items(source.find_child("LinksBack")));
+		std::ranges::move(read_items(source.find_child("Links")), std::back_inserter(own_links));
 		dialog.lines.push_back(read_line(source));
 	}
 	for (const std::size_t beginning : dialog.beginnings) dialog.lines[beginning].is_choice = false;

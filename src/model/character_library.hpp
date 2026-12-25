@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -39,7 +40,12 @@ struct CharacterModel
 {
 	Model model;
 	std::shared_ptr<const AnimationSet> animations;
+	// the directory that its animations come from, in lower case, such as "humanmale"
+	std::string body;
 };
+
+// What characters only do in one dialog, by their body.
+using DialogAnimations = std::map<std::string, std::shared_ptr<const AnimationSet>>;
 
 // Loads each character only once, and the animations that many of them have in common as well. Threads can share it.
 class CharacterLibrary
@@ -52,6 +58,8 @@ public:
 	std::shared_ptr<const CharacterModel> load(const std::string& file, const std::vector<std::string>& animation_files = {}, const Outfit& outfit = {});
 	// only the animations; throws a FormatError
 	std::shared_ptr<const AnimationSet> load_set(const std::vector<std::string>& animation_files);
+	// The gestures and the lips of all these files together; those that can't be read are left out.
+	DialogAnimations load_dialog(const std::vector<std::string>& dialog_files);
 	// forgets the models that nobody uses anymore
 	void clean_up() { models.clean_up(); }
 

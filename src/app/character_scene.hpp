@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include "app/character_view.hpp"
+#include "app/dialog_gestures.hpp"
 #include "model/character_library.hpp"
 #include "render/renderer.hpp"
 #include "sim/characters.hpp"
@@ -34,7 +35,7 @@ public:
 	void remember(const sim::Characters& characters);
 	// after the ticks; part is how far it is from the last to the next one
 	// Without those on the ground, if a dragon flies: they are too small for it, and it can't do anything to them.
-	void update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position, bool hides_ground);
+	void update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position, bool hides_ground, const std::unordered_map<std::size_t, DialogGestures::Talk>& talks);
 	// What should be heard of a character since the last call. Empty for those that can't be seen.
 	std::vector<CharacterView::Cue> take_cues(std::size_t character) { return character < shown.size() && shown[character].view ? shown[character].view->take_cues() : std::vector<CharacterView::Cue>(); }
 	// valid until the next update

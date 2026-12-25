@@ -22,6 +22,7 @@ namespace game
 {
 namespace
 {
+constexpr const char* mind_reading = "mindread";
 constexpr const char* player_name = "player";
 constexpr const char* engine_object = "ENGINE_Divinity";
 constexpr const char* player_object = "CHARACTER_Player";
@@ -249,7 +250,11 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		// whoever has begun it
 		const ActingGuard guard(*this, talker);
 		const PlayerInput input = get_input(talker);
-		if (input.choice) dialog->choose(*input.choice);
+		if (input.choice)
+		{
+			if (*input.choice < dialog->get_choices().size() && dialog->get_dialog().lines[dialog->get_choices()[*input.choice]].reads_mind) add_sound({.kind = Sound::Kind::Event, .name = "Mindread_successful", .other_name = {}, .object = {}});
+			dialog->choose(*input.choice);
+		}
 		else if (input.skips && dialog->can_skip()) dialog->skip();
 	}
 	// a key that has answered something does nothing else
@@ -488,7 +493,7 @@ DialogPlayer::Flags Game::make_flags(const std::string& dialog_name)
 		if (!is_own(flag)) set_event(formats::to_lower(flag), value);
 		else if (value) dialog_flags[key].insert(flag);
 		else dialog_flags[key].erase(flag);
-	}};
+	}, .can_read_minds = [this] { return rpg::get_skill_level(heroes[talker], mind_reading) > 0; }};
 }
 
 const std::string& Game::find_character_name(const DialogPlayer& player, const std::string& speaker) const
@@ -500,6 +505,11 @@ const std::string& Game::find_character_name(const DialogPlayer& player, const s
 std::optional<Game::Speaker> Game::find_speaker(const std::string& speaker) const
 {
 	return dialog ? find_speaker(*dialog, speaker) : std::nullopt;
+}
+
+std::optional<std::size_t> Game::find_actor(const DialogPlayer& player, const std::string& speaker) const
+{
+	return find_character(formats::to_lower(find_character_name(player, speaker)));
 }
 
 std::optional<glm::vec3> Game::find_place(const Sound& sound) const
@@ -654,6 +664,7 @@ void Game::end_dialog(bool is_broken_off)
 		for (const std::size_t character : held_characters) simulation->get_characters()->hold(character, false);
 	}
 	held_characters.clear();
+	add_sound({.kind = Sound::Kind::Event, .name = "Stop_Mindread", .other_name = {}, .object = {}});
 	raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(is_broken_off ? 1 : 0)});
 }
 

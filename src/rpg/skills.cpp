@@ -12,8 +12,10 @@ namespace rpg
 namespace
 {
 constexpr const char* cheap_skills = "fatigue consumption";
-constexpr std::array<std::string_view, 61> supported_skills{"island cleaner", "zeppelin barrage", "dragon fireball", "dragon super fireball", "dragon polymorph", "dragon burst", "dragon summon friend", "dragon shield", "dragon spirit", "summon demon", "summon ghost", "summon undead", "summon mastery", "polymorph", "charm", "blind", "hide in shadows", "jump attack", "ranger stealth", "lockpick", "magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
+constexpr std::array<std::string_view, 62> supported_skills{"mindread", "island cleaner", "zeppelin barrage", "dragon fireball", "dragon super fireball", "dragon polymorph", "dragon burst", "dragon summon friend", "dragon shield", "dragon spirit", "summon demon", "summon ghost", "summon undead", "summon mastery", "polymorph", "charm", "blind", "hide in shadows", "jump attack", "ranger stealth", "lockpick", "magic missile", "fatigue consumption", "mana leech", "firewall", "fireball", "magic blast", "destruction", "healing", "way of the battle mage", "way of the wise wizard", "whirlwind", "defensive posture", "life leech", "regenerate", "death blow", "rush attack", "fatality", "battle rage", "bleed", "thousand strikes", "reflect", "poison arrows", "ranger strength", "splitting arrows", "explosive arrows", "way of the ranger", "ranger surprise", "stun arrows", "potion efficiency", "evade", "wisdom", "unarmed expertise", "single handed weapon expertise", "dual wielding expertise", "sword and shield expertise", "two handed weapon expertise", "fear", "curse", "life tap", "confusion", "encumbrance"};
 
+// Isobel gives it at the beginning. Then it can be improved.
+constexpr std::string_view given_skill = "mindread";
 constexpr std::string_view dragon_start = "dragon ";
 // two that the story lends to a dragon for its last flight
 constexpr std::array<std::string_view, 2> lent_skills{"island cleaner", "zeppelin barrage"};
@@ -79,6 +81,7 @@ LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std:
 	const int level = get_learned_level(hero, name);
 	if (!skill || !skill->place || level >= std::min(int(skill->levels.size()), get_skill_cap(hero, name))) return LearnResult::NoMoreLevels;
 	if (!is_supported(name)) return LearnResult::NotThereYet;
+	if (level == 0 && formats::to_lower(name) == given_skill) return LearnResult::NotGiven;
 	if (hero.level < skill->levels[std::size_t(level)].required_level) return LearnResult::LevelTooLow;
 	return (is_dragon_skill(name) ? get_dragon_points(hero, data) : hero.skill_points) > 0 ? LearnResult::Possible : LearnResult::NoPoints;
 }

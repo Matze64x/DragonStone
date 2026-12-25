@@ -180,3 +180,30 @@ TEST_CASE("animations and cameras follow the time")
 	player.tick(2.0f);
 	CHECK(player.is_over());
 }
+
+TEST_CASE("only who has learned it can read minds, and lips move by the time of the line")
+{
+	world::Dialog dialog;
+	dialog.lines.resize(4);
+	dialog.lines[0] = {.speaker = "Rose", .text = "Hello.", .next = {1, 2}, .animations = {{.speaker = "Rose", .name = "Nod", .start = 0.0f, .length = 1.0f}, {.speaker = "Rose", .name = "FACE_Rose_1", .start = 0.5f, .length = 1.0f, .is_layered = true}}};
+	dialog.lines[1] = {.is_choice = true, .reads_mind = true, .speaker = "Player", .text = "[MindRead]", .next = {3}};
+	dialog.lines[2] = {.is_choice = true, .is_end = true, .speaker = "Player", .text = "Goodbye."};
+	dialog.lines[3] = {.is_end = true, .speaker = "Rose", .text = "Hm."};
+	dialog.beginnings = {0};
+	bool can_read = false;
+	const auto make = [&] { return game::DialogPlayer(dialog, {.is_set = [](const std::string&) { return false; }, .set = [](const std::string&, bool) {}, .can_read_minds = [&] { return can_read; }}); };
+	game::DialogPlayer player = make();
+	CHECK(player.find_face("Rose").first.empty());
+	player.tick(0.75f);
+	CHECK(player.find_animation("Rose") == "nod");
+	CHECK(player.find_face("Rose").first == "face_rose_1");
+	CHECK(player.find_face("Rose").second == 0.25f);
+	CHECK(player.find_face("Player").first.empty());
+	player.skip();
+	CHECK(player.get_choices() == std::vector<std::size_t>{2});
+	CHECK(player.find_face("Rose").first.empty());
+	can_read = true;
+	game::DialogPlayer other = make();
+	other.skip();
+	CHECK(other.get_choices() == std::vector<std::size_t>{1, 2});
+}

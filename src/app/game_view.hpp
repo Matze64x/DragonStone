@@ -16,6 +16,7 @@
 #include <imgui.h>
 
 #include "app/character_scene.hpp"
+#include "app/dialog_gestures.hpp"
 #include "app/character_view.hpp"
 #include "app/effect_scene.hpp"
 #include "app/game_sounds.hpp"
@@ -76,6 +77,7 @@ private:
 	render::Renderer& renderer;
 	model::CharacterLibrary library;
 	CharacterScene characters;
+	DialogGestures gestures;
 	EffectScene effects;
 	// those that stay with somebody, by their numbers
 	std::vector<std::pair<uint64_t, game::Effect>> carried_effects;

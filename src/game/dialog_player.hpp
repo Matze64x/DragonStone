@@ -20,6 +20,8 @@ public:
 	{
 		std::function<bool(const std::string&)> is_set;
 		std::function<void(const std::string&, bool)> set;
+		// may be empty if nobody can
+		std::function<bool()> can_read_minds = {};
 	};
 
 	// the first line begins at once
@@ -43,6 +45,8 @@ public:
 	const std::vector<std::size_t>& get_choices() const { return choices; }
 	// what somebody does now, in lower case; empty for nothing special
 	std::string find_animation(const std::string& speaker) const;
+	// How somebody moves the lips now, in lower case, and for how many seconds already; empty for nobody who talks.
+	std::pair<std::string, float> find_face(const std::string& speaker) const;
 	// nullptr if the line has none
 	const world::Dialog::Camera* find_camera() const;
 	// where the camera is on its way to, and how far it is; nullptr if it stays

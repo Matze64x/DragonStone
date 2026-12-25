@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include "formats/text.hpp"
@@ -16,6 +18,18 @@ std::string get_set_key(const std::vector<std::string>& animation_files)
 	std::string key;
 	for (const std::string& file : animation_files) key += formats::normalize_path(file) + ";";
 	return key;
+}
+
+// such as "humanmale" of "Win32/Characters/HumanMale/Player_M_Base.kfm"
+std::string find_body(const std::vector<std::string>& animation_files)
+{
+	constexpr std::string_view start = "characters/";
+	if (animation_files.empty()) return {};
+	const std::string path = formats::normalize_path(animation_files.front());
+	const std::size_t position = path.find(start);
+	if (position == std::string::npos) return {};
+	const std::size_t begin = position + start.size();
+	return path.substr(begin, path.find('/', begin) - begin);
 }
 } // namespace
 
@@ -40,6 +54,25 @@ std::shared_ptr<const AnimationSet> CharacterLibrary::load_set(const std::vector
 	});
 }
 
+DialogAnimations CharacterLibrary::load_dialog(const std::vector<std::string>& dialog_files)
+{
+	std::map<std::string, std::vector<Animation>> all;
+	for (const std::string& file : dialog_files)
+	{
+		try
+		{
+			for (auto& [body, animations] : load_dialog_animations(files, file)) std::ranges::move(animations, std::back_inserter(all[body]));
+		}
+		catch (const std::runtime_error&)
+		{
+			// then they talk without them
+		}
+	}
+	DialogAnimations sets;
+	for (auto& [body, animations] : all) sets.emplace(body, std::make_shared<const AnimationSet>(std::move(animations)));
+	return sets;
+}
+
 std::shared_ptr<const CharacterModel> CharacterLibrary::load(const std::string& file, const std::vector<std::string>& animation_files, const Outfit& outfit)
 {
 	std::string key = formats::normalize_path(file) + "|" + get_set_key(animation_files);
@@ -47,8 +80,9 @@ std::shared_ptr<const CharacterModel> CharacterLibrary::load(const std::string& 
 	return models.get(key, [&]
 	{
 		AnimatedModel source = load_model_alone(files, catalog, file, textures, outfit);
-		CharacterModel result{.model = std::move(source.model), .animations = nullptr};
+		CharacterModel result{.model = std::move(source.model), .animations = nullptr, .body = {}};
 		const std::vector<std::string> shared_files = animation_files.empty() ? source.animation_files : animation_files;
+		result.body = find_body(shared_files);
 		if (shared_files.empty()) result.animations = std::make_shared<const AnimationSet>(std::move(source.animations));
 		else if (source.animations.empty()) result.animations = load_set(shared_files);
 		else

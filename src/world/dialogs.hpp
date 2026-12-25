@@ -79,6 +79,8 @@ struct Dialog
 		// whether the player chooses it
 		bool is_choice = false;
 		bool is_end = false;
+		// the choice to read the mind of whoever one talks to, which not everybody can. The original had a price in experience for it.
+		bool reads_mind = false;
 		std::string speaker;
 		std::string text;
 		// the event for its voice; may be empty

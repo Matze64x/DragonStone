@@ -92,7 +92,7 @@ void draw_text(const std::string& text, float height, bool grows_up, float size_
 }
 } // namespace
 
-GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), effects(files, scene.get_catalog(), scene.get_textures(), renderer), lighting_name(start.lighting_name), context(context), sounds(files, context.sounds), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
+GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::Renderer& renderer, MenuContext& context, const Start& start) : files(files), scene(scene), renderer(renderer), library(files, scene.get_catalog(), scene.get_textures()), characters(library, renderer), gestures(files, library), effects(files, scene.get_catalog(), scene.get_textures(), renderer), lighting_name(start.lighting_name), context(context), sounds(files, context.sounds), menu(context), video_directory(start.video_directory), video(renderer, start.has_sound), skill_video(renderer, start.has_sound), episode(start.episode)
 {
 	if (!start.level_name.empty())
 	{
@@ -501,7 +501,10 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
 	const float speed = glm::length(glm::vec2(state.velocity));
 	const auto get_part = [&](glm::vec2 direction) { return speed > 0.1f ? glm::dot(glm::vec2(state.velocity), direction) / speed : 0.0f; };
-	player_view->update({.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .is_dragon = state.is_dragon, .forwards = get_part(glm::vec2(std::sin(state.yaw), std::cos(state.yaw))), .sideways = get_part(glm::vec2(std::cos(state.yaw), -std::sin(state.yaw))), .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead}, seconds);
+	gestures.update(*game);
+	CharacterView::Motion motion{.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .is_dragon = state.is_dragon, .forwards = get_part(glm::vec2(std::sin(state.yaw), std::cos(state.yaw))), .sideways = get_part(glm::vec2(std::cos(state.yaw), -std::sin(state.yaw))), .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead};
+	gestures.get_player_talk().add_to(*player_view, motion);
+	player_view->update(motion, seconds);
 
 	const bool is_dialog_camera = place_story_camera() || ((window == Window::Inventory || creation) && place_inventory_camera());
 	if (!is_dialog_camera) place_camera(seconds);
@@ -548,7 +551,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	{
 		const profile::Scope scope("update: characters");
-		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position, game->is_dragon(own_player) && !game->get_dialog() && !game->get_camera_shot() && !game->is_cutscene());
+		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position, game->is_dragon(own_player) && !game->get_dialog() && !game->get_camera_shot() && !game->is_cutscene(), gestures.get_talks());
 	}
 	focus = shows_menu ? std::nullopt : game->find_focus(own_player, last_aim);
 	characters.add_instances(all, focus ? focus : get_index(game::Target::Kind::Character));

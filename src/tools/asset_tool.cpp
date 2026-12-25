@@ -834,6 +834,10 @@ private:
 		do_both([&](game::Game& one)
 		{
 			one.enter(level);
+			// or some lines would never be heard
+			rpg::Hero hero = one.get_hero(0);
+			hero.skills["mindread"] = std::max(rpg::get_learned_level(hero, "mindread"), 1);
+			one.set_hero(std::move(hero));
 			if (has_partner && one.get_player_count() == 1) one.add_player(one.get_hero(0));
 		});
 		finish_talk();

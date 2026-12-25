@@ -166,7 +166,9 @@ glm::vec3 find_closest(const Area& area, glm::vec3 position)
 	return {closest, height};
 }
 
-std::vector<std::string> find_voice_banks(const formats::GameFiles& files, const Dialog& dialog)
+namespace
+{
+std::vector<std::string> find_voice_names(const Dialog& dialog)
 {
 	std::vector<std::string> banks;
 	for (const Dialog::Line& line : dialog.lines)
@@ -175,7 +177,28 @@ std::vector<std::string> find_voice_banks(const formats::GameFiles& files, const
 		// the last part is the number of the line
 		add_unique(banks, formats::to_lower(line.sound.substr(0, line.sound.rfind('_'))));
 	}
-	if (!banks.empty()) add_unique(banks, formats::to_lower(dialog.name));
+	add_unique(banks, formats::to_lower(dialog.name));
+	return banks;
+}
+} // namespace
+
+std::vector<std::string> find_dialog_animation_files(const formats::GameFiles& files, Episode episode, const Dialog& dialog)
+{
+	std::vector<std::string> found;
+	for (const std::string& name : find_voice_names(dialog))
+	{
+		for (const char* const ending : {"", "English(US)"})
+		{
+			std::string file = std::format("Win32/Characters/{}/Dialogs/{}{}.dialog", episode == Episode::EgoDraconis ? "Episode_1_Extended" : "Episode_2", name, ending);
+			if (files.find(file)) found.push_back(std::move(file));
+		}
+	}
+	return found;
+}
+
+std::vector<std::string> find_voice_banks(const formats::GameFiles& files, const Dialog& dialog)
+{
+	std::vector<std::string> banks = find_voice_names(dialog);
 	std::erase_if(banks, [&](const std::string& name) { return !files.find(get_voice_path(name)); });
 	return banks;
 }

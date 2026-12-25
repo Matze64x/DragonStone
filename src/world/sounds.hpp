@@ -55,6 +55,8 @@ std::string find_ground_name(const std::unordered_map<std::string, std::string>&
 // the closest place in it
 glm::vec3 find_closest(const Area& area, glm::vec3 position);
 // The banks with what is said in a dialog, which has the names of the sounds. Empty if it is silent.
+// The files with the gestures and the lips of a dialog, which are called like the banks.
+std::vector<std::string> find_dialog_animation_files(const formats::GameFiles& files, Episode episode, const Dialog& dialog);
 std::vector<std::string> find_voice_banks(const formats::GameFiles& files, const Dialog& dialog);
 // fills in how long it takes to say the lines
 void load_voice_lengths(const formats::GameFiles& files, Dialog& dialog);

@@ -806,6 +806,23 @@ std::vector<Animation> load_animations(const formats::GameFiles& files, std::str
 	return animations;
 }
 
+std::map<std::string, std::vector<Animation>> load_dialog_animations(const formats::GameFiles& files, std::string_view name)
+{
+	const formats::NifFile file = read_file(files, name);
+	std::map<std::string, std::vector<Animation>> animations;
+	for (const uint32_t root : file.roots)
+	{
+		const formats::NifSequence* const sequence = file.find<formats::NifSequence>(root);
+		// the file that it comes from is told right after it
+		const formats::NifExtraData* const source = file.find<formats::NifExtraData>(root + 1);
+		const std::string* const path = source ? std::get_if<std::string>(&source->value) : nullptr;
+		if (!sequence || !path) continue;
+		const std::string normal_path = formats::normalize_path(*path);
+		animations[normal_path.substr(0, normal_path.find('/'))].emplace_back(file, *sequence);
+	}
+	return animations;
+}
+
 formats::CharacterCatalog load_character_catalog(const formats::GameFiles& files)
 {
 	const formats::GameFiles::Entry* const entry = files.find(catalog_file);

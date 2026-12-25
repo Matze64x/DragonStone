@@ -28,6 +28,8 @@ enum class LearnResult
 	LevelTooLow,
 	// more would need a trainer
 	NoMoreLevels,
+	// somebody in the story has to give it first
+	NotGiven,
 	// the engine can't do it yet
 	NotThereYet
 };

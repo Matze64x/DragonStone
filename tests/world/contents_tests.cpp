@@ -187,8 +187,8 @@ TEST_CASE("a dialog has lines that follow each other")
 		for (const std::string& text : texts) items.push_back(make_text("item", text));
 		return make_element(name, {}, items);
 	};
-	const auto make_line = [&](const Attributes& attributes, const std::vector<std::string>& links, const std::string& speaker, const std::string& text, const std::vector<std::string>& needed = {}) { return make_element("Shot", attributes, {make_items("Links", links), make_element("FlagChecks", {}, {make_items("true", needed), make_items("false", {"0;1"})}), make_element("FlagSets", {}, {make_items("true", {"0;0"})}), make_text("Speaker", speaker), make_text("Cue", text)}); };
-	const TestElement dialog = make_element("dialog", {{"name", "Rose"}, {"automated", "0"}, {"rotatecharacters", "0"}}, {make_line({{"id", "1"}}, {"0.0"}, "Player", "Goodbye."), make_line({{"id", "0"}}, {"0.0"}, "Player", "Hello!"), make_line({{"id", "0.0"}, {"npc", "1"}, {"end", "1"}}, {}, "Rose", "Hm."), make_line({{"sortkey", "1"}}, {"1", "0"}, "Rose", "Who are you?"), make_line({{"sortkey", "0"}}, {"1", "0"}, "Rose", "You again.", {"Quest_Closed_Pigs"}), make_element("Cast", {}, {make_element("Actor", {{"name", "Rose"}, {"actor", "BrokenValley_Rose"}})})});
+	const auto make_line = [&](const Attributes& attributes, const std::vector<std::string>& links, const std::string& speaker, const std::string& text, const std::vector<std::string>& needed = {}, const std::vector<std::string>& links_back = {}) { return make_element("Shot", attributes, {make_items("Links", links), make_items("LinksBack", links_back), make_element("FlagChecks", {}, {make_items("true", needed), make_items("false", {"0;1"})}), make_element("FlagSets", {}, {make_items("true", {"0;0"})}), make_text("Speaker", speaker), make_text("Cue", text)}); };
+	const TestElement dialog = make_element("dialog", {{"name", "Rose"}, {"automated", "0"}, {"rotatecharacters", "0"}}, {make_line({{"id", "1"}}, {"0.0"}, "Player", "Goodbye."), make_line({{"id", "0"}}, {"0.0"}, "Player", "Hello!"), make_line({{"id", "0.0"}, {"npc", "1"}, {"end", "1"}}, {}, "Rose", "Hm."), make_line({{"sortkey", "1"}}, {"1", "0"}, "Rose", "Who are you?"), make_line({{"sortkey", "0"}}, {"1", "0"}, "Rose", "You again.", {"Quest_Closed_Pigs"}, {"2"}), make_line({{"id", "2"}}, {"0.0"}, "Player", "[MindRead]"), make_element("Cast", {}, {make_element("Actor", {{"name", "Rose"}, {"actor", "BrokenValley_Rose"}})})});
 	const TestElement broken = make_element("dialog", {}, {make_line({{"id", "0"}}, {"7"}, "Rose", "")});
 	const TemporaryDirectory directory;
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({{episode_directory + "Dialogs\\Rose.xml", to_file(dialog)}, {episode_directory + "Dialogs\\Broken.xml", to_file(broken)}}))});
@@ -197,7 +197,7 @@ TEST_CASE("a dialog has lines that follow each other")
 	CHECK_FALSE(loaded->is_automated);
 	CHECK_FALSE(loaded->turns_characters);
 	CHECK(loaded->cast.at("Rose") == "BrokenValley_Rose");
-	REQUIRE(loaded->lines.size() == 5);
+	REQUIRE(loaded->lines.size() == 6);
 	// the special ones come first
 	REQUIRE(loaded->beginnings.size() == 2);
 	const world::Dialog::Line& first = loaded->lines[loaded->beginnings[0]];
@@ -206,10 +206,13 @@ TEST_CASE("a dialog has lines that follow each other")
 	CHECK(first.needed_flags == std::vector<std::string>{"Quest_Closed_Pigs"});
 	CHECK(first.forbidden_flags == std::vector<std::string>{"0;1"});
 	CHECK(first.set_flags == std::vector<std::string>{"0;0"});
-	REQUIRE(first.next.size() == 2);
+	// also those that belong to another branch
+	REQUIRE(first.next.size() == 3);
+	CHECK(loaded->lines[first.next[2]].reads_mind);
 	const world::Dialog::Line& choice = loaded->lines[first.next[0]];
 	CHECK(choice.text == "Hello!");
 	CHECK(choice.is_choice);
+	CHECK_FALSE(choice.reads_mind);
 	CHECK(loaded->lines[choice.next.at(0)].is_end);
 	CHECK_FALSE(world::load_dialog(files, world::Episode::EgoDraconis, "Nobody"));
 	CHECK_THROWS_AS(world::load_dialog(files, world::Episode::EgoDraconis, "Broken"), formats::FormatError);

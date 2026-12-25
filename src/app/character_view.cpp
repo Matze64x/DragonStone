@@ -17,6 +17,15 @@ constexpr float meters_per_unit = 0.01f;
 constexpr float fade_duration = 0.15f;
 // a short drop, such as from a stair, isn't worth another animation
 constexpr float fall_delay = 0.18f;
+
+model::Pose mix(const model::Pose& first, const model::Pose& second, float part)
+{
+	model::Pose pose = second;
+	pose.translation = glm::mix(first.translation, second.translation, part);
+	pose.rotation = glm::slerp(first.rotation, second.rotation, part);
+	pose.scale = glm::mix(first.scale, second.scale, part);
+	return pose;
+}
 } // namespace
 
 CharacterView::CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model) : source(std::move(source)), renderer_model(renderer_model), last_poses(this->source->model.get_poses())
@@ -29,8 +38,35 @@ CharacterView::CharacterView(std::shared_ptr<const model::CharacterModel> source
 const CharacterView::Clip& CharacterView::get_clip(const std::string& name)
 {
 	const auto [clip, is_new] = clips.try_emplace(name);
-	if (is_new && (clip->second.animation = source->animations->find(name))) clip->second.nodes = clip->second.animation->find_nodes(source->model);
+	if (!is_new) return clip->second;
+	clip->second.animation = source->animations->find(name);
+	if (!clip->second.animation && dialog_animations) clip->second.animation = dialog_animations->find(name);
+	if (clip->second.animation) clip->second.nodes = clip->second.animation->find_nodes(source->model);
 	return clip->second;
+}
+
+void CharacterView::set_dialog_animations(std::shared_ptr<const model::AnimationSet> animations)
+{
+	if (animations == dialog_animations) return;
+	dialog_animations = std::move(animations);
+	clips.clear();
+}
+
+void CharacterView::move_face(const Motion& motion, float seconds, std::vector<model::Pose>& poses)
+{
+	constexpr float change_seconds = 0.12f;
+	const bool talks = !motion.face.empty() && get_clip(motion.face).animation;
+	if (talks)
+	{
+		face = motion.face;
+		face_seconds = motion.face_seconds;
+	}
+	face_part = std::clamp(face_part + (talks ? seconds : -seconds) / change_seconds, 0.0f, 1.0f);
+	const Clip& clip = get_clip(face);
+	if (face_part <= 0.0f || !clip.animation) return;
+	std::vector<model::Pose> moved = poses;
+	clip.animation->apply(std::min(face_seconds, std::max(clip.animation->get_duration() - 0.001f, 0.0f)), clip.nodes, moved);
+	for (std::size_t i = 0; i < poses.size(); i++) poses[i] = mix(poses[i], moved[i], face_part);
 }
 
 bool CharacterView::play(const std::string& name, uint64_t start)
@@ -134,14 +170,10 @@ void CharacterView::update(const Motion& motion, float seconds)
 	if (fade_seconds < fade_duration && fade_poses.size() == poses.size())
 	{
 		const float part = fade_seconds / fade_duration;
-		for (std::size_t i = 0; i < poses.size(); i++)
-		{
-			poses[i].translation = glm::mix(fade_poses[i].translation, poses[i].translation, part);
-			poses[i].rotation = glm::slerp(fade_poses[i].rotation, poses[i].rotation, part);
-			poses[i].scale = glm::mix(fade_poses[i].scale, poses[i].scale, part);
-		}
+		for (std::size_t i = 0; i < poses.size(); i++) poses[i] = mix(fade_poses[i], poses[i], part);
 	}
 	last_poses = poses;
+	move_face(motion, seconds, poses);
 	node_places = source->model.place_nodes(poses);
 }
 

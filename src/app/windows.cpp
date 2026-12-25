@@ -709,7 +709,11 @@ void GameView::draw_dialog()
 		draw_wrapped(list, *ui.text, fit([&](float size) { return measure(size, line.text); }), place, width, bright_color, line.text);
 		return;
 	}
-	const auto get_text = [&](std::size_t i) { return std::format("{}. {}", i + 1, dialog->get_dialog().lines[choices[i]].text); };
+	const auto get_text = [&](std::size_t i)
+	{
+		const world::Dialog::Line& choice = dialog->get_dialog().lines[choices[i]];
+		return std::format("{}. {}", i + 1, choice.reads_mind ? "[Read their mind]" : choice.text);
+	};
 	constexpr float gap = 0.3f;
 	const float size = fit([&](float candidate)
 	{

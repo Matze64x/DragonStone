@@ -281,6 +281,8 @@ public:
 	const DialogPlayer* get_dialog() const { return dialog.get(); }
 	// what characters say while the game goes on
 	const std::vector<std::unique_ptr<DialogPlayer>>& get_remarks() const { return remarks; }
+	// the character of the level that says the lines of a speaker; none if it is a player or somebody who isn't there
+	std::optional<std::size_t> find_actor(const DialogPlayer& player, const std::string& speaker) const;
 	struct Speaker
 	{
 		glm::vec3 position{0.0f};

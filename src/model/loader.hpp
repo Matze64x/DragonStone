@@ -37,6 +37,9 @@ Model build_model(const formats::NifFile& file, uint32_t root, std::string_view 
 // All animations that a KFM file tells. Throws like load_model().
 std::vector<Animation> load_animations(const formats::GameFiles& files, std::string_view kfm_name);
 
+// The animations of a file for a dialog (.dialog), by the directory of the characters that they are for in lower case, such as "humanmale". Throws like load_model().
+std::map<std::string, std::vector<Animation>> load_dialog_animations(const formats::GameFiles& files, std::string_view name);
+
 // Loads a character (.cat), an item (.item) or a plain model (.nif) with its animations. Throws a std::runtime_error if there is no such file, a
 // FormatError if it isn't valid.
 AnimatedModel load_model(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, std::string_view name, TextureCache& textures);

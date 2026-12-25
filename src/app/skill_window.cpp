@@ -76,6 +76,7 @@ void GameView::draw_skill_description(const world::Skill& skill, ImVec2 start, f
 		case rpg::LearnResult::NoPoints: write(ui.text, 27.0f, dark_color, rpg::is_dragon_skill(skill.name) ? "You get a point for the dragon with every level." : "You have no points for skills."); break;
 		case rpg::LearnResult::LevelTooLow: write(ui.text, 27.0f, bad_color, std::format("You have to be of level {}.", skill.levels[std::size_t(level)].required_level)); break;
 		case rpg::LearnResult::NoMoreLevels: write(ui.text, 27.0f, dark_color, "You can't get any better without a trainer."); break;
+		case rpg::LearnResult::NotGiven: write(ui.text, 27.0f, dark_color, "Nobody has given you this power yet."); break;
 		case rpg::LearnResult::NotThereYet: write(ui.text, 27.0f, bad_color, "This skill isn't possible in this version yet."); break;
 	}
 	if (level > 0 && !rpg::is_dragon_skill(skill.name) && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, std::format("Press {} to {} to use it with that key.", context.keys.get_name(KeyAction::Skill1), context.keys.get_name(KeyAction::Skill8)));

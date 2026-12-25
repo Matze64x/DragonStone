@@ -42,7 +42,7 @@ void DialogPlayer::go_on(const std::vector<std::size_t>& candidates)
 	choices.clear();
 	for (const std::size_t candidate : candidates)
 	{
-		if (!is_possible(dialog.lines[candidate])) continue;
+		if (!is_possible(dialog.lines[candidate]) || (dialog.lines[candidate].reads_mind && !(flags.can_read_minds && flags.can_read_minds()))) continue;
 		if (!dialog.lines[candidate].is_choice) return begin(candidate);
 		choices.push_back(candidate);
 	}
@@ -134,6 +134,17 @@ std::string DialogPlayer::find_animation(const std::string& speaker) const
 		if (animation.length <= 0.0f || line_seconds < animation.start + animation.length) current = &animation;
 	}
 	return current ? formats::to_lower(current->name) : std::string();
+}
+
+std::pair<std::string, float> DialogPlayer::find_face(const std::string& speaker) const
+{
+	if (!line || !choices.empty()) return {};
+	for (const world::Dialog::Animation& animation : get_line().animations)
+	{
+		if (!animation.is_layered || animation.speaker != speaker || animation.start > line_seconds) continue;
+		if (animation.length <= 0.0f || line_seconds < animation.start + animation.length) return {formats::to_lower(animation.name), line_seconds - animation.start};
+	}
+	return {};
 }
 
 const world::Dialog::Camera* DialogPlayer::find_camera() const

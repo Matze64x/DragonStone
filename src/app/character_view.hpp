@@ -43,11 +43,17 @@ public:
 		std::string ending;
 		// it stays at the end of the animation
 		bool is_dead = false;
+		// How it moves the lips, on top of everything else, and for how long already; empty if it doesn't.
+		std::string face;
+		float face_seconds = 0.0f;
 	};
 
 	CharacterView(std::shared_ptr<const model::CharacterModel> source, uint32_t renderer_model);
 
 	void update(const Motion& motion, float seconds);
+	// What it can do besides the usual animations while a dialog goes on; null for nothing.
+	void set_dialog_animations(std::shared_ptr<const model::AnimationSet> animations);
+	const std::string& get_body() const { return source->body; }
 	// what should be heard: an animation that has begun, or a sound that belongs to its moment
 	struct Cue
 	{
@@ -68,6 +74,7 @@ private:
 	};
 
 	std::shared_ptr<const model::CharacterModel> source;
+	std::shared_ptr<const model::AnimationSet> dialog_animations;
 	uint32_t renderer_model = 0;
 	std::unordered_map<std::string, Clip> clips;
 	std::string current;
@@ -78,6 +85,10 @@ private:
 	std::vector<model::Pose> last_poses;
 	std::vector<model::Pose> fade_poses;
 	float fade_seconds = 0.0f;
+	// that is still seen, and how much of it
+	std::string face;
+	float face_seconds = 0.0f;
+	float face_part = 0.0f;
 	bool was_swimming = false;
 	bool was_on_ground = true;
 	// whoever was dead from the beginning lies there already
@@ -92,6 +103,7 @@ private:
 	// the one for the weapon if there is one
 	bool play_variant(const std::string& name, const std::string& ending);
 	bool is_over();
+	void move_face(const Motion& motion, float seconds, std::vector<model::Pose>& poses);
 	// returns how fast the animation has to go
 	float choose(const Motion& motion);
 };

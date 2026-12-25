@@ -717,6 +717,7 @@ void GameView::draw_game_overlay()
 	if (game->get_open_shrine()) return draw_shrine();
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
 	draw_text(insert_keys(context.keys, game->get_notice()), 0.6f, true, 0.8f);
+	if (const std::optional<float> countdown = game->get_countdown()) draw_text(std::format("{}:{:02}", int(std::ceil(*countdown)) / 60, int(std::ceil(*countdown)) % 60), 0.12f, false, 1.4f);
 	if (game->get_dialog() || game->get_message()) return;
 	std::string remark;
 	for (const std::unique_ptr<game::DialogPlayer>& player : game->get_remarks())

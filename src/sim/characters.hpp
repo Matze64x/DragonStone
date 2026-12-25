@@ -224,6 +224,10 @@ public:
 	// It begins from the start. A script that doesn't exist means that it stands still.
 	void set_script(std::size_t character, const std::string& script);
 	void teleport(std::size_t character, glm::vec3 position, std::optional<float> yaw);
+	// moves it as it is, also in the air
+	void shift(std::size_t character, glm::vec3 way);
+	// whether nothing is between it and the target, which has to be close enough
+	bool can_see(std::size_t character, CharacterId target) const;
 	void set_speeds(std::size_t character, std::optional<float> walking_speed, std::optional<float> running_speed);
 	// While it is held, its script waits. Whoever holds it can let it look somewhere and play animations.
 	void hold(std::size_t character, bool is_held);
@@ -254,6 +258,8 @@ public:
 	// what a character thinks of a group, or of a single one, whatever its own group thinks
 	void set_attitude(std::size_t character, const std::string& faction, int attitude);
 	void set_attitude(std::size_t character, CharacterId other, int attitude);
+	// what everybody of a group thinks of it
+	void set_opinion(std::size_t character, const std::string& faction, int attitude);
 	void set_can_attack(std::size_t character, bool can_attack);
 	// it goes back to where it was, if it is in a fight
 	void stop_fight(std::size_t character);
@@ -436,6 +442,8 @@ private:
 		// its mood has changed, so something else has to run
 		bool needs_new_run = false;
 		std::unordered_map<std::string, int> faction_attitudes;
+		// what groups think of it, instead of what they think of its group
+		std::unordered_map<std::string, int> faction_opinions;
 		std::unordered_map<CharacterId, int> character_attitudes;
 		// while it reels from a blow
 		uint64_t stagger_end_tick = 0;

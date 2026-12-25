@@ -86,6 +86,11 @@ void Characters::set_attitude(std::size_t character, CharacterId other, int atti
 	characters.at(character).character_attitudes.insert_or_assign(other, attitude);
 }
 
+void Characters::set_opinion(std::size_t character, const std::string& faction, int attitude)
+{
+	characters.at(character).faction_opinions.insert_or_assign(formats::to_lower(faction), attitude);
+}
+
 void Characters::set_can_attack(std::size_t character, bool can_attack)
 {
 	characters.at(character).can_attack = can_attack;
@@ -132,6 +137,13 @@ int Characters::get_attitude(CharacterId first, CharacterId second) const
 		for (const auto& [faction, attitude] : own->faction_attitudes)
 		{
 			if (factions.belongs_to(faction_names[other_faction], faction)) return attitude;
+		}
+	}
+	if (other)
+	{
+		for (const auto& [faction, attitude] : other->faction_opinions)
+		{
+			if (factions.belongs_to(faction_names[own_faction], faction)) return attitude;
 		}
 	}
 	if (std::max(own_faction, other_faction) < faction_attitudes.size()) return faction_attitudes[own_faction][other_faction];

@@ -212,6 +212,26 @@ TEST_CASE("characters come to somebody or follow until they are told otherwise")
 	CHECK(get_distance() > 4.0f);
 }
 
+TEST_CASE("somebody from a hostile group can be a friend")
+{
+	TestWorld world;
+	world.setup.factions.set_attitude("Evil", "Player", world::Factions::hostile);
+	world.setup.factions.set_attitude("Player", "Evil", world::Factions::hostile);
+	world.add("Abram", {0.0f, 0.0f, 0.0f}, "Script.Wait(100)");
+	world.setup.characters.back().faction = "Evil";
+	world.run(0.1f);
+	const sim::CharacterId abram = sim::Characters::to_id(0);
+	CHECK(world.characters->are_enemies(0, abram));
+	// one side isn't enough
+	world.characters->set_attitude(0, "Player", world::Factions::friendly);
+	CHECK(world.characters->are_enemies(0, abram));
+	world.characters->set_opinion(0, "Player", world::Factions::friendly);
+	CHECK_FALSE(world.characters->are_enemies(0, abram));
+	CHECK_FALSE(world.characters->are_enemies(abram, 0));
+	world.characters->set_attitude(0, "Player", world::Factions::hostile);
+	CHECK(world.characters->are_enemies(0, abram));
+}
+
 TEST_CASE("whoever is held waits and looks at somebody")
 {
 	TestWorld world;

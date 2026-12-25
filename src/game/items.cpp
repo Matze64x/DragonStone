@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <utility>
 
 #include "formats/text.hpp"
@@ -124,6 +125,7 @@ void Game::use_item(const world::Item& item)
 	if (item.type == "Ladder") return climb(item);
 	if (item.type == "Container") return open(item);
 	if (!item.can_pick_up) return;
+	steal_from(item.owner);
 	if (item.belongs_to_story) return give_item(item.id, player_name);
 	item_records[item.id].owner = player_name;
 	visibility_version++;
@@ -140,8 +142,10 @@ void Game::use_door(const world::Item& door)
 		return;
 	}
 	const world::Point* const point = find_point(door.destination);
+	// a few lead nowhere in the original's files
+	if (!point) return show_notice("The way is blocked.");
 	// the story may have sent the player elsewhere already
-	if (point) go_to(*point);
+	go_to(*point);
 }
 
 void Game::go_to(const world::Point& point)
@@ -204,6 +208,8 @@ void Game::run_command(const PlayerInput::Command& command)
 		case Kind::TakeAll:
 		{
 			if (!open_container) return;
+			const auto source = std::ranges::find(level->items, *open_container, &world::Item::id);
+			const std::string owner = source == level->items.end() ? std::string() : source->owner;
 			std::vector<rpg::ItemStack>& contents = item_records[*open_container].contents;
 			std::vector<rpg::ItemStack> taken;
 			if (command.kind == Kind::TakeAll) taken = std::exchange(contents, {});
@@ -218,6 +224,7 @@ void Game::run_command(const PlayerInput::Command& command)
 				if (!stack.name.empty()) give_item(stack.name, player_name);
 				else receive(std::move(stack));
 			}
+			steal_from(owner);
 			break;
 		}
 		case Kind::CloseContainer: open_container.reset(); break;
@@ -253,8 +260,10 @@ void Game::run_command(const PlayerInput::Command& command)
 			else
 			{
 				const std::string worn = prototype ? bag[command.number].prototype : std::string();
+				const std::map<std::string, rpg::ItemStack> before = hero.inventory.get_worn();
 				if (!hero.inventory.wear(command.number, item_data)) break;
 				outfit_version++;
+				tell_equipment(before);
 				add_item_sound(worn, "ItemEquipSucces");
 			}
 			break;
@@ -269,9 +278,13 @@ void Game::run_command(const PlayerInput::Command& command)
 			break;
 		}
 		case Kind::TakeOff:
+		{
+			const std::map<std::string, rpg::ItemStack> before = hero.inventory.get_worn();
 			hero.inventory.take_off(command.slot, item_data);
 			outfit_version++;
+			tell_equipment(before);
 			break;
+		}
 		case Kind::Buy: return buy(command.number);
 		case Kind::Sell: return sell(command.number);
 		case Kind::CloseTrade:

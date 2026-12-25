@@ -206,6 +206,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_areas();
 	tick_burns();
 	tick_encounters();
+	tick_watchers();
 	if (open_container && glm::distance(open_container_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_container.reset();
 	if (open_shrine && glm::distance(open_shrine_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_shrine = nullptr;
 	if (is_watching)
@@ -233,6 +234,14 @@ glm::mat4 Game::get_item_transform(const world::Item& item) const
 
 void Game::tick_timers()
 {
+	if (std::exchange(has_loaded, false)) raise("EngineLoadingSaveGameFinished", {std::string(engine_object)});
+	if (countdown && tick_count >= countdown->end_tick)
+	{
+		const std::string name = std::exchange(countdown, std::nullopt)->name;
+		raise("EngineCountDownTimerFinished", {std::string(engine_object), name});
+		// some rules don't care which one it was
+		raise("EngineCountDownTimerFinished", {std::string(engine_object)});
+	}
 	if (tick_count >= notice_end_tick) notice.clear();
 	if ((camera_shot || !camera_shot_text.empty()) && tick_count >= camera_shot_end_tick) end_camera_shot();
 	for (std::size_t i = 0; i < later_events.size();)

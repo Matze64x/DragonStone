@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 14;
+constexpr uint32_t format_version = 16;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -32,6 +32,8 @@ constexpr uint32_t motion_version = 11;
 constexpr uint32_t area_version = 12;
 constexpr uint32_t encounter_version = 13;
 constexpr uint32_t stone_version = 14;
+constexpr uint32_t opinion_version = 15;
+constexpr uint32_t countdown_version = 16;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -283,6 +285,9 @@ void transfer(Archive& archive, CharacterRecord& value)
 	if (archive.version >= crafting_version) transfer(archive, value.lesson_limit);
 	if (archive.version >= area_version) transfer_all(archive, value.is_fixed, value.leader);
 	if (archive.version >= stone_version) transfer(archive, value.outfit);
+	if (archive.version >= opinion_version) transfer(archive, value.faction_opinions);
+	// the story always sets both
+	else value.faction_opinions = value.faction_attitudes;
 }
 
 template<class Archive>
@@ -378,6 +383,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= area_version) transfer_all(archive, value.choosy_areas, value.lighting);
 	if (archive.version >= encounter_version) transfer(archive, value.encounters);
 	if (archive.version >= stone_version) transfer_all(archive, value.lamps, value.can_use_dragon_stone, value.dragon_stone_return);
+	if (archive.version >= countdown_version) transfer_all(archive, value.countdown, value.crews, value.watchers);
 }
 
 // FNV-1a; against damage, not against cheating

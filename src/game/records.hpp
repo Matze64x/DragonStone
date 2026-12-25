@@ -44,6 +44,8 @@ struct CharacterRecord
 	// what it thinks of groups and characters, instead of what its group does
 	std::map<std::string, int> faction_attitudes;
 	std::map<std::string, int> character_attitudes;
+	// what groups think of it, instead of what they think of its group
+	std::map<std::string, int> faction_opinions;
 	std::optional<std::string> script;
 	std::optional<std::string> dialog;
 	std::optional<LevelRequest> place;
@@ -226,6 +228,12 @@ struct SaveData
 	// the Dragon Stone works, and where it leads back to
 	bool can_use_dragon_stone = true;
 	std::optional<LevelRequest> dragon_stone_return;
+	// that the players see running; only one at a time
+	std::optional<Timer> countdown;
+	// who flies along with a building, by its name
+	std::map<std::string, std::string> crews;
+	// the story wants to know when the first one sees the second one
+	std::vector<std::pair<std::string, std::string>> watchers;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

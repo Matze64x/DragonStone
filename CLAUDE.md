@@ -74,6 +74,7 @@ ctest --preset debug
 ./build/release/src/tools/asset_tool verify-scripts gamedata/Divinity2   # the two that nothing uses fail
 ./build/release/src/tools/asset_tool verify-story gamedata/Divinity2     # for src/story
 ./build/release/src/tools/asset_tool verify-game gamedata/Divinity2      # plays in all levels; run it for parts of the names at once, such as BrokenValley_, DZ1, Exp_
+./build/release/src/tools/asset_tool review gamedata/Divinity2           # doors that don't lead back, enemies who want to talk, people who can't be reached; read what it says, some of it is meant to be so
 ./build/release/src/tools/asset_tool verify-levels gamedata/Divinity2    # and for src/world and src/sim; takes a minute, or with a part of a name only some levels
 ```
 

@@ -47,6 +47,8 @@ struct Item
 	// the name of the point that a door leads to; empty for doors that only open
 	std::string destination;
 	bool is_locked = false;
+	// Whoever takes it, or something out of it, steals it from this one. Only the story knows who that is; may be empty.
+	std::string owner;
 	// of the lock, for those who can pick it; 0 if nobody can
 	int lock_level = 0;
 	bool can_pick_up = false;

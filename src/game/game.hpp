@@ -313,6 +313,8 @@ public:
 	const std::string& get_notice() const { return notice; }
 	std::optional<Target> find_target(std::size_t player) const;
 	bool is_item_visible(const world::Item& item) const;
+	// what a character has to say at the moment; empty for nothing
+	std::string get_dialog_name(std::size_t character) const;
 	// an animation that an item plays or has played, and for how long; it stays at its end
 	struct ItemMotion
 	{
@@ -354,6 +356,10 @@ public:
 	float get_darkness() const;
 	// how much the camera shakes, from 0 to 1
 	float get_shaking() const;
+	// the seconds until something happens that the players should know about
+	std::optional<float> get_countdown() const;
+	// The last video of the story has been shown.
+	bool is_story_over() const { return has_ended; }
 	// the name of the light that the level has now; empty for the usual one
 	const std::string& get_lighting() const { return lighting; }
 	// whether the story has switched a lamp of this level on or off; the name is in lower case
@@ -545,6 +551,12 @@ private:
 	uint64_t lamp_version = 0;
 	bool can_use_dragon_stone = true;
 	std::optional<LevelRequest> dragon_stone_return;
+	std::optional<Timer> countdown;
+	std::map<std::string, std::string> crews;
+	std::vector<std::pair<std::string, std::string>> watchers;
+	bool has_ended = false;
+	// the story hasn't been told yet
+	bool has_loaded = false;
 	std::set<std::string> choosy_areas;
 	// the groups of enemies that can appear, by the zone
 	std::unordered_map<std::string, std::vector<world::Encounter>> encounter_zones;
@@ -625,7 +637,6 @@ private:
 	void update_character(const std::string& name);
 	// in the simulation
 	std::optional<std::size_t> find_character(const std::string& name) const;
-	std::string get_dialog_name(std::size_t character) const;
 	const world::Point* find_point(const std::string& name) const;
 	// those that are known from the beginning
 	void reset_markers();
@@ -767,6 +778,26 @@ private:
 	void tick_burns();
 	// lets enemies appear near the players
 	void tick_encounters();
+	void tick_watchers();
+	void steal_from(const std::string& owner);
+	// tells the story what the hero wears now, but didn't before
+	void tell_equipment(const std::map<std::string, rpg::ItemStack>& before);
+	// behind the player or at the sides, if there is room
+	glm::vec3 find_unseen_place(float distance, float radius) const;
+	void call_launch_countdown(Values parameters);
+	void call_stop_countdown(Values parameters);
+	void call_building_move(Values parameters);
+	void call_building_link(Values parameters);
+	void call_building_unlink(Values parameters);
+	void call_game_over(Values parameters);
+	void call_shut_down(Values parameters);
+	void call_watch_for(Values parameters);
+	void call_stop_watching(Values parameters);
+	void call_use_item_in_world(Values parameters);
+	void call_character_come_unseen(Values parameters);
+	void call_character_look_at_point(Values parameters);
+	void call_take_off(Values parameters);
+	void call_set_mana(Values parameters);
 	void begin_encounter(const std::string& point);
 	// others come instead of those that there were
 	void repeat_encounter(const std::string& point);

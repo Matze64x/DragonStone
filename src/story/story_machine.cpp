@@ -177,10 +177,14 @@ std::vector<StoryMachine::Call> StoryMachine::prepare(const std::vector<OsirisSt
 void StoryMachine::start()
 {
 	is_busy = true;
+	std::vector<uint32_t> first_goals;
 	for (uint32_t i = 1; i < story.goals.size(); i++)
 	{
-		if (story.goals[i].parents.empty()) begin_goal(i);
+		if (state.goals[i] == GoalState::Waiting && story.goals[i].parents.empty()) first_goals.push_back(i);
 	}
+	// all of them at once, as the first ones already call procedures of the last ones
+	for (const uint32_t goal : first_goals) state.goals[goal] = GoalState::Active;
+	for (const uint32_t goal : first_goals) run_all(story.goals[goal].init_calls);
 	is_busy = false;
 	handle_events();
 }

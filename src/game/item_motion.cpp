@@ -4,9 +4,11 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "game/game.hpp"
+#include "world/buildings.hpp"
 
 namespace game
 {
@@ -60,6 +62,13 @@ void Game::move_item(const std::string& item, glm::vec3 way, int depth)
 		if (!state.is_on_stage || characters.get_source(i).building || glm::distance(state.position, position) > 30.0f) continue;
 		const bool is_passenger = passenger != passengers.end() && find_character(passenger->second) == i && glm::distance(state.position, position) < passenger_distance;
 		if (is_passenger || collision->is_standing_on(body, state.position)) characters.teleport(i, state.position + way, state.yaw);
+	}
+	if (item.starts_with(world::building_start))
+	{
+		// it is a character as well, and may have a crew
+		if (const std::optional<std::size_t> building = characters.find_index(item)) characters.shift(*building, way);
+		const auto crew = crews.find(item.substr(std::string_view(world::building_start).size()));
+		if (const std::optional<std::size_t> member = crew == crews.end() ? std::nullopt : find_character(crew->second)) characters.shift(*member, way);
 	}
 	collision->move(body, way);
 	item_records[item].position = position + way;

@@ -2,18 +2,21 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <utility>
 #include <numbers>
 
 #include "formats/text.hpp"
 #include "game/game.hpp"
 #include "rpg/treasure.hpp"
+#include "world/buildings.hpp"
 
 namespace game
 {
 namespace
 {
 constexpr const char* player_name = "player";
+constexpr const char* player_object = "CHARACTER_Player";
 constexpr const char* engine_object = "ENGINE_Divinity";
 
 const std::string& get_text(std::span<const story::Value> parameters, std::size_t index)
@@ -67,6 +70,22 @@ void Game::add_story_calls()
 		{"CharacterSetScript", &Game::call_character_set_script},
 		{"CharacterSetOnStage", &Game::call_character_set_on_stage},
 		{"CharacterTeleport", &Game::call_character_teleport},
+		{"CharacterTeleportNoLoadingScreen", &Game::call_character_teleport},
+		{"CharacterTeleportOutOfSightRunTo", &Game::call_character_come_unseen},
+		{"CharacterStopFollow", &Game::call_character_cancel_orders},
+		{"CharacterTrackTargetBysight", &Game::call_watch_for},
+		{"CharacterStopTrackTargetBysight", &Game::call_stop_watching},
+		{"CharacterLookAtTrigger", &Game::call_character_look_at_point},
+		{"CharacterUseItemInWorld", &Game::call_use_item_in_world},
+		{"CharacterUnequipFromSlot", &Game::call_take_off},
+		{"CharacterSetEnd", &Game::call_set_mana},
+		{"LaunchCountDownTimer", &Game::call_launch_countdown},
+		{"EngineStopCountDownTimer", &Game::call_stop_countdown},
+		{"BuildingMoveToTrigger", &Game::call_building_move},
+		{"BuildingLinkCharacter", &Game::call_building_link},
+		{"BuildingUnlinkCharacter", &Game::call_building_unlink},
+		{"EngineGameOver", &Game::call_game_over},
+		{"EngineShutDown", &Game::call_shut_down},
 		{"BuildingSetOnStage", &Game::call_show_building},
 		{"BuildingSetOffStage", &Game::call_hide_building},
 		{"EngineChangeRegionAndMorph", &Game::call_teleport_and_change_form},
@@ -252,7 +271,22 @@ bool Game::query(const std::string& name, std::span<story::Value> parameters)
 		}
 		return false;
 	}
-	else if (name == "CharacterGetVitality" || name == "CharacterGetMaxHitPoints") parameters.back() = float(rpg::get_max_health(hero));
+	else if (name == "CharacterGetVitality" || name == "BuildingGetVitality" || name == "CharacterGetMaxHitPoints")
+	{
+		// the first ones are parts of it, from 0 to 1
+		const bool is_part = name != "CharacterGetMaxHitPoints";
+		const std::string character = get_name(parameters, 0);
+		if (character == player_name) parameters.back() = is_part ? std::clamp(hero.health / float(rpg::get_max_health(hero)), 0.0f, 1.0f) : float(rpg::get_max_health(hero));
+		else
+		{
+			const std::optional<std::size_t> index = find_character(name == "BuildingGetVitality" ? std::string(world::building_start) + character : character);
+			if (!index) return false;
+			const sim::CharacterState& state = simulation->get_characters()->get_state(*index);
+			parameters.back() = is_part ? state.health / std::max(state.max_health, 1.0f) : state.max_health;
+		}
+	}
+	// what somebody owes is just a negative experience with us
+	else if (name == "CharacterGetXPDebt") parameters.back() = int32_t(0);
 	else if (name == "CharacterGetStatVitality") parameters.back() = int32_t(hero.stats.vitality);
 	else if (name == "CharacterGetStatStrength") parameters.back() = int32_t(hero.stats.strength);
 	else if (name == "CharacterGetStatDexterity") parameters.back() = int32_t(hero.stats.dexterity);
@@ -469,6 +503,148 @@ void Game::call_area_set_choosy(Values parameters)
 	else choosy_areas.erase(area);
 }
 
+void Game::call_launch_countdown(Values parameters)
+{
+	countdown = Timer{.name = get_text(parameters, 2), .end_tick = tick_count + uint64_t(std::max(get_number(parameters, 1), 0.0f) * float(sim::ticks_per_second)) + 1};
+}
+
+void Game::call_stop_countdown(Values)
+{
+	countdown.reset();
+}
+
+std::optional<float> Game::get_countdown() const
+{
+	return countdown ? std::optional(float(countdown->end_tick - std::min(tick_count, countdown->end_tick)) * sim::seconds_per_tick) : std::nullopt;
+}
+
+void Game::call_building_move(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const world::Point* const point = find_point(get_name(parameters, 1));
+	const std::string id = std::string(world::building_start) + name;
+	const auto item = level ? std::ranges::find(level->items, id, &world::Item::id) : std::vector<world::Item>::const_iterator();
+	float seconds = 0.0f;
+	std::erase_if(item_moves, [&](const ItemMove& move) { return move.item == id; });
+	if (point && level && item != level->items.end())
+	{
+		const glm::vec3 start(get_item_transform(*item)[3]);
+		seconds = glm::distance(start, point->position) / std::max(get_number(parameters, 2), 0.1f);
+		item_moves.push_back({.item = id, .start = start, .end = point->position, .tick = tick_count, .seconds = seconds});
+	}
+	later_events.push_back({.tick = tick_count + uint64_t(seconds * float(sim::ticks_per_second)) + 1, .name = "BuildingArrived", .parameters = {get_text(parameters, 0), get_text(parameters, 3)}});
+}
+
+void Game::call_building_link(Values parameters)
+{
+	crews[get_name(parameters, 0)] = get_name(parameters, 1);
+}
+
+void Game::call_building_unlink(Values parameters)
+{
+	crews.erase(get_name(parameters, 0));
+}
+
+void Game::call_game_over(Values parameters)
+{
+	if (!simulation || is_dead(0)) return;
+	show_notice(get_text(parameters, 1));
+	heroes.front().health = 0.0f;
+	simulation->kill_player(0);
+	open_container.reset();
+}
+
+void Game::call_shut_down(Values)
+{
+	has_ended = true;
+}
+
+void Game::call_watch_for(Values parameters)
+{
+	std::pair watcher(get_name(parameters, 0), get_name(parameters, 1));
+	if (std::ranges::find(watchers, watcher) == watchers.end()) watchers.push_back(std::move(watcher));
+}
+
+void Game::call_stop_watching(Values parameters)
+{
+	std::erase(watchers, std::pair(get_name(parameters, 0), get_name(parameters, 1)));
+}
+
+void Game::tick_watchers()
+{
+	constexpr uint64_t interval = 15;
+	if (watchers.empty() || tick_count % interval != 0) return;
+	// the rules may change them
+	for (const auto& [name, target] : std::vector(watchers))
+	{
+		const std::optional<std::size_t> character = find_character(name);
+		const std::optional<std::size_t> other = find_character(target);
+		if (!character || (!other && target != player_name)) continue;
+		if (simulation->get_characters()->can_see(*character, other ? sim::Characters::to_id(*other) : sim::CharacterId(0))) raise("CharacterSeesCharacter", {"CHARACTER_" + name, "CHARACTER_" + target});
+	}
+}
+
+void Game::steal_from(const std::string& owner)
+{
+	if (!owner.empty()) raise("CharacterStealsItemFromCharacter", {std::string(player_object), owner});
+}
+
+void Game::tell_equipment(const std::map<std::string, rpg::ItemStack>& before)
+{
+	const std::map<std::string, rpg::ItemStack> now = heroes.front().inventory.get_worn();
+	const auto tell_new = [&](const std::map<std::string, rpg::ItemStack>& from, const std::map<std::string, rpg::ItemStack>& to, const char* event)
+	{
+		for (const auto& [slot, stack] : to)
+		{
+			const auto old = from.find(slot);
+			if (old == from.end() || old->second.prototype != stack.prototype) raise(event, {"ITEMPROTOTYPE_" + stack.prototype});
+		}
+	};
+	tell_new(now, before, "ItemPrototypeUnequiped");
+	tell_new(before, now, "ItemPrototypeEquiped");
+}
+
+void Game::call_use_item_in_world(Values parameters)
+{
+	if (!level || !simulation) return;
+	const auto item = std::ranges::find(level->items, get_name(parameters, 1), &world::Item::id);
+	if (item != level->items.end()) use_item(*item);
+}
+
+void Game::call_character_come_unseen(Values parameters)
+{
+	const std::string name = get_name(parameters, 0);
+	const std::optional<std::size_t> character = find_character(name);
+	if (!character) return;
+	constexpr float distance = 12.0f;
+	simulation->get_characters()->teleport(*character, find_unseen_place(distance, simulation->get_characters()->get_source(*character).radius), std::nullopt);
+	const std::optional<std::size_t> other = find_character(get_name(parameters, 1));
+	simulation->get_characters()->order_approach(*character, other ? sim::Characters::to_id(*other) : sim::CharacterId(0), get_text(parameters, 2));
+}
+
+void Game::call_character_look_at_point(Values parameters)
+{
+	const std::optional<std::size_t> character = find_character(get_name(parameters, 0));
+	const world::Point* const point = find_point(get_name(parameters, 1));
+	if (!character || !point) return;
+	const glm::vec3 way = point->position - simulation->get_characters()->get_state(*character).position;
+	simulation->get_characters()->order_turn(*character, std::atan2(way.x, way.y));
+}
+
+void Game::call_take_off(Values parameters)
+{
+	if (get_name(parameters, 0) != player_name) return;
+	const std::map<std::string, rpg::ItemStack> before = heroes.front().inventory.get_worn();
+	heroes.front().inventory.take_off(formats::to_lower(get_text(parameters, 1)), item_data);
+	outfit_version++;
+	tell_equipment(before);
+}
+
+void Game::call_set_mana(Values parameters)
+{
+	if (get_name(parameters, 0) == player_name) heroes.front().mana = float(rpg::get_max_mana(heroes.front())) * std::clamp(get_number(parameters, 1), 0.0f, 1.0f);
+}
+
 void Game::call_prevent_encounter(Values parameters)
 {
 	encounters[get_name(parameters, 0)].is_prevented = get_integer(parameters, 1) != 0;
@@ -595,26 +771,28 @@ void Game::call_create_character(Values parameters)
 	simulation->get_characters()->add(std::move(character));
 }
 
-void Game::call_create_character_unseen(Values parameters)
+glm::vec3 Game::find_unseen_place(float distance, float radius) const
 {
-	const auto prototype = character_prototypes.find(get_name(parameters, 1));
-	if (!simulation || prototype == character_prototypes.end()) return;
 	const sim::PlayerState& player = simulation->get_player(0);
-	const float wanted = std::clamp(get_number(parameters, 2), 1.0f, 20.0f);
 	const glm::vec3 middle = player.position + glm::vec3(0.0f, 0.0f, 1.0f);
-	world::Character character = prototype->second;
-	character.position = player.position;
-	// behind the player if there is room and ground, else further to the sides
 	for (const float turn : {0.0f, 0.4f, -0.4f, 0.8f, -0.8f, 1.2f, -1.2f})
 	{
 		const float yaw = player.yaw + std::numbers::pi_v<float> + turn;
 		const glm::vec3 direction(std::sin(yaw), std::cos(yaw), 0.0f);
-		character.direction = -direction;
-		const glm::vec3 place = middle + direction * wanted;
-		if (collision->cast_ray(middle, direction, wanted + character.radius) || !collision->cast_ray(place, glm::vec3(0.0f, 0.0f, -1.0f), 3.0f)) continue;
-		character.position = place - glm::vec3(0.0f, 0.0f, 0.8f);
-		break;
+		const glm::vec3 place = middle + direction * distance;
+		if (!collision->cast_ray(middle, direction, distance + radius) && collision->cast_ray(place, glm::vec3(0.0f, 0.0f, -1.0f), 3.0f)) return place - glm::vec3(0.0f, 0.0f, 0.8f);
 	}
+	return player.position;
+}
+
+void Game::call_create_character_unseen(Values parameters)
+{
+	const auto prototype = character_prototypes.find(get_name(parameters, 1));
+	if (!simulation || prototype == character_prototypes.end()) return;
+	world::Character character = prototype->second;
+	character.position = find_unseen_place(std::clamp(get_number(parameters, 2), 1.0f, 20.0f), character.radius);
+	const glm::vec2 way(simulation->get_player(0).position - character.position);
+	if (glm::length(way) > 0.1f) character.direction = glm::vec3(glm::normalize(way), 0.0f);
 	character.name = std::format("{}_created_{}", character.prototype, ++created_count);
 	character.level_directory = level_name;
 	equip(character);
@@ -698,9 +876,11 @@ void Game::call_align_faction_to_faction(Values parameters)
 void Game::call_align_faction_to_character(Values parameters)
 {
 	parameters = skip_engine(parameters);
-	// the rules only do that with the players
-	if (get_name(parameters, 1) != player_name) return;
-	align_factions(get_text(parameters, 0), player_name, get_integer(parameters, 2));
+	const std::string name = get_name(parameters, 1);
+	if (name == player_name) return align_factions(get_text(parameters, 0), player_name, get_integer(parameters, 2));
+	CharacterRecord& record = character_records[name];
+	record.faction_opinions[formats::to_lower(get_text(parameters, 0))] = get_integer(parameters, 2);
+	if (const std::optional<std::size_t> character = find_character(name)) apply_attitudes(*character, record);
 }
 
 void Game::call_add_quest(Values parameters)

@@ -60,7 +60,7 @@ public:
 	void draw_debug_ui() override;
 	void draw_overlay() override;
 	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container() && !game->get_open_shrine() && !game->get_trade() && !game->get_workshop() && !shows_menu && !video.is_playing() && !is_loading(); }
-	bool is_over() const override { return wants_to_leave; }
+	bool is_over() const override { return wants_to_leave || (game && game->is_story_over()); }
 
 private:
 	// what is seen of a list of items

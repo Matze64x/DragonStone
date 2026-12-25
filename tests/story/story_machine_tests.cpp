@@ -263,6 +263,18 @@ TEST_CASE("questions are answered by the game, or calculated")
 	CHECK(game.said == std::vector<Tuple>{{int32_t(7)}});
 }
 
+TEST_CASE("the first goals can call procedures of the last ones when they begin")
+{
+	TestStory test = make_story();
+	test.add_goal("First", {{"Greet", {text("Rose")}}});
+	const uint32_t last = test.add_goal("Procedures");
+	test.add_rule(last, 1, {{"Greet", {0_v}}}, {{"Say", {0_v}}});
+	TestGame game;
+	story::StoryMachine machine(test.story, game);
+	machine.start();
+	CHECK(game.said == std::vector<Tuple>{{std::string("Rose")}});
+}
+
 TEST_CASE("goals follow each other")
 {
 	TestStory test = make_story();

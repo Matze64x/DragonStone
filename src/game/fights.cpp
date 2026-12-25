@@ -137,6 +137,11 @@ void Game::handle_blow(const sim::Characters::Report& report)
 	const auto get_prototype = [&](sim::CharacterId id) { return is_player(id) ? std::string("CHARACTERPROTOTYPE_Player") : "CHARACTERPROTOTYPE_" + characters.get_source(std::size_t(id - sim::first_character_id)).prototype; };
 	const std::string attacker = get_object(report.attacker);
 	const std::string victim = get_object(report.victim);
+	if (report.attacker >= sim::first_character_id && !victim.empty())
+	{
+		const world::Character& source = characters.get_source(std::size_t(report.attacker - sim::first_character_id));
+		if (source.building) raise("BuildingAttacksCharacter", {"BUILDING_" + source.name.substr(source.name.find_last_of('/') + 1), victim});
+	}
 	if (report.blow.damage > 0.0f)
 	{
 		const std::string tag = is_player(report.victim) ? (is_dragon() ? "PlayerDragon" : "Player") : characters.get_source(std::size_t(report.victim - sim::first_character_id)).sound_tag;
@@ -220,6 +225,7 @@ void Game::apply_attitudes(std::size_t character, const CharacterRecord& record)
 {
 	sim::Characters& characters = *simulation->get_characters();
 	for (const auto& [faction, attitude] : record.faction_attitudes) characters.set_attitude(character, faction, attitude);
+	for (const auto& [faction, attitude] : record.faction_opinions) characters.set_opinion(character, faction, attitude);
 	for (const auto& [name, attitude] : record.character_attitudes)
 	{
 		if (name == player_name)

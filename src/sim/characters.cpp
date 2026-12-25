@@ -104,6 +104,22 @@ void Characters::teleport(std::size_t index, glm::vec3 position, std::optional<f
 	put_on_ground(character, 1.0f, 2.0f);
 }
 
+void Characters::shift(std::size_t index, glm::vec3 way)
+{
+	characters.at(index).state.position += way;
+}
+
+bool Characters::can_see(std::size_t index, CharacterId target) const
+{
+	constexpr glm::vec3 eyes(0.0f, 0.0f, 1.5f);
+	const Character& character = characters.at(index);
+	const std::optional<glm::vec3> position = find_position(target);
+	if (!position || character.state.is_dead || !character.state.is_on_stage) return false;
+	const glm::vec3 way = *position - character.state.position;
+	const float distance = glm::length(way);
+	return distance < character.source.sight && (distance < 0.1f || !collision.cast_ray(character.state.position + eyes, way / distance, distance));
+}
+
 CharacterMemory Characters::remember(std::size_t index) const
 {
 	const CharacterState& state = characters.at(index).state;

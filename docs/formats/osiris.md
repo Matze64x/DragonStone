@@ -38,7 +38,7 @@ rule's variables belongs to each column. The numbers of the variables are the sa
 - The conditions are checked from the first to the last one; the rule is done once for each way in which they are true.
 - An event or the call of a procedure begins the rules that have it as their first condition. A new fact begins all rules with this database, at any place, unless it is negated.
 - A database in a call adds a fact; with `NOT`, it removes it. A fact that is already there changes nothing.
-- A call without a name completes the goal of the rule. Then the calls at its end are done, and the goals after it begin. Goals without others before them begin with the game.
+- A call without a name completes the goal of the rule. Then the calls at its end are done, and the goals after it begin. Goals without others before them begin with the game, all at once: the calls at the beginning of the first ones already need procedures that belong to one of the last ones.
 - The case of texts doesn't matter. `SysCompleteGoal` and `SysActivateGoal` sometimes name goals that don't exist.
 - `Random(FUNCTION_Math, n, x)` gives at least 0 and less than n.
 - `EngineDialogEnds(ENGINE_Divinity, name, x)`: x is 1 if the dialog was broken off; the story often begins it again then.

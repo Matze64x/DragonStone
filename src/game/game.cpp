@@ -148,7 +148,12 @@ void Game::enter(const world::Level& new_level)
 	std::vector<world::Character> characters = new_level.characters;
 	for (world::Character& character : characters) equip(character);
 	simulation->set_characters(std::make_unique<sim::Characters>(*collision, *navigation, sim::Characters::Setup{.level_directory = new_level.name, .characters = std::move(characters), .get_animation_times = setup.get_animation_times, .points = triggers.points, .paths = paths, .read_script = read, .factions = factions, .seed = setup.seed + tick_count}));
-	for (std::size_t i = 0; i < heroes.size(); i++) simulation->add_player(find_place_beside(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw, i), request.yaw);
+	const std::vector<std::pair<glm::vec3, float>> places = std::exchange(returning_places, {});
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		if (is_return && i < places.size()) simulation->add_player(places[i].first, places[i].second);
+		else simulation->add_player(find_place_beside(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw, i), request.yaw);
+	}
 	created_characters.clear();
 	awake_encounters.clear();
 	transformations.clear();
@@ -201,7 +206,19 @@ std::optional<std::size_t> Game::find_player(const std::string& name)
 
 void Game::tick(std::span<const PlayerInput> inputs)
 {
-	if (!simulation || level_request || !videos.empty() || creation) return;
+	if (!simulation || level_request) return;
+	const PlayerInput first = inputs.empty() ? PlayerInput() : inputs.front();
+	if (!videos.empty())
+	{
+		if (first.ends_video) end_video();
+		return;
+	}
+	if (creation)
+	{
+		if (!first.look) return;
+		set_hero_look(*first.look);
+		return end_creation();
+	}
 	tick_count++;
 	const auto get_input = [&](std::size_t player) { return player < inputs.size() ? inputs[player] : PlayerInput(); };
 	const auto for_all = [&](const auto& function)

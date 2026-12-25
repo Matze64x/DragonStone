@@ -37,7 +37,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/game`: `Game` is the whole campaign without a picture: the current level's simulation, the story (`story_calls.cpp` has what it can tell the game to do), dialogs, quests, and what
   is kept about characters and items while the players are elsewhere. There may be several players: what one of them does at the moment is in its `Session`, `acting` is the one whose deed is looked at
   (`own_hero()`, `own()`; set it with an `ActingGuard`), and `for_everyone` is for rewards. Whoever runs it loads the levels that it asks for. What a saved game has is `SaveData` (`records.hpp`); `save_file.cpp`
-  describes it once for reading and writing. New state has to be added there, and `save_version` raised. `verify-game` compares games after loading.
+  describes it once for reading and writing. New state has to be added there, and `save_version` raised. `packets.cpp` does the same for what machines that play together send: inputs, ticks, heroes and `Snapshot`s, from which all of them go on. `verify-game` compares games after loading.
 - `src/net`: the connection between machines that play together, over TCP. Each of them runs the whole `Game` with the inputs of everybody, which the `Host` orders tick by tick; the `Client`s compare
   checksums with it (`Game::get_checksum`). A `World` is a snapshot that all load: that is how somebody joins, and how games that have become different are repaired. It knows nothing about the game.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the

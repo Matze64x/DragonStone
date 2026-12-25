@@ -1,6 +1,7 @@
 #include <array>
 #include <algorithm>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,6 +18,7 @@
 #include "formats/nif_writer.hpp"
 #include "formats/xml_writer.hpp"
 #include "game/game.hpp"
+#include "game/packets.hpp"
 #include "model/texture_cache.hpp"
 #include "world/level.hpp"
 
@@ -266,6 +268,17 @@ TEST_CASE("players take things, open containers and put on clothes")
 		REQUIRE(game.get_dropped_bags().size() == 1);
 		CHECK(game.list_loot(0).size() == 1);
 		CHECK(game::read_save(game::write_save(game.save())).dropped_bags.begin()->second.contents.at(0).prototype == "coat");
+		// a third machine would get everything, also where everybody is
+		constexpr std::array<uint32_t, 2> players{0, 2};
+		const std::vector<std::byte> shared = game::write_snapshot(game.take_snapshot(players));
+		game::Game other(files, {});
+		other.load(game::read_snapshot(shared));
+		other.enter(level);
+		CHECK(other.get_player_count() == 2);
+		CHECK(other.get_hero(1).gold == game.get_hero(1).gold);
+		CHECK(other.get_hero(1).inventory.count("coat") == 0);
+		CHECK(glm::distance(other.get_simulation()->get_player(1).position, game.get_simulation()->get_player(1).position) < 1e-4f);
+		CHECK(other.get_dropped_bags().size() == 1);
 		game.get_simulation()->move_player(0, game.get_dropped_bags().begin()->second.position, 0.0f);
 		game.tick(std::array{game::PlayerInput{.interacts = true}, game::PlayerInput()});
 		REQUIRE(game.get_open_container(0));
@@ -821,6 +834,62 @@ TEST_CASE("quests have rewards to choose from, and points can be given back")
 	tell({.kind = Kind::SetSlot, .number = 1000, .slot = "item:apple"});
 	tell({.kind = Kind::SetSlot, .number = 4, .slot = ""});
 	CHECK(hero.slots[4].empty());
+}
+
+TEST_CASE("what players do can be sent, and damaged data is rejected")
+{
+	const game::PlayerInput input{
+		.movement = {.direction = {0.6f, -0.8f}, .walks = true, .attacks = true, .climb = -1.0f, .aim = {0.0f, 1.0f, 0.0f}},
+		.interacts = true,
+		.choice = 3,
+		.command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::Enchant, .number = 7, .slot = "f_sharp", .target = "weapon"},
+		.skill = 5,
+		.ends_video = true,
+		.look = game::HeroLook{.is_female = true, .head = "Head_F", .hair = "Hair", .voice = "Voice"}
+	};
+	const auto check = [&](const game::PlayerInput& other)
+	{
+		CHECK(other.movement.direction == input.movement.direction);
+		CHECK((other.movement.walks && !other.movement.jumps && other.movement.attacks && other.interacts && !other.skips && other.ends_video));
+		CHECK(other.movement.climb == -1.0f);
+		CHECK(other.movement.aim == input.movement.aim);
+		CHECK(other.choice == input.choice);
+		CHECK(other.skill == input.skill);
+		REQUIRE(other.command);
+		CHECK(other.command->kind == input.command->kind);
+		CHECK(other.command->number == 7);
+		CHECK(other.command->slot == "f_sharp");
+		CHECK(other.command->target == "weapon");
+		REQUIRE(other.look);
+		CHECK(other.look->voice == "Voice");
+	};
+	const std::vector<std::byte> data = game::write_input(input);
+	check(game::read_input(data));
+	check_damaged(data, [](std::span<const std::byte> bytes) { game::read_input(bytes); });
+	const std::vector<std::byte> tick = game::write_tick({.seats = {{}, {.input = input, .used_count = 12}}});
+	const game::Tick read = game::read_tick(tick);
+	REQUIRE(read.seats.size() == 2);
+	CHECK(read.seats[1].used_count == 12);
+	check(read.seats[1].input);
+	check_damaged(tick, [](std::span<const std::byte> bytes) { game::read_tick(bytes); });
+
+	const auto change = [&](const auto& function)
+	{
+		game::PlayerInput changed = input;
+		function(changed);
+		return game::write_input(changed);
+	};
+	// nobody runs faster or sends whole books
+	CHECK_THROWS_AS(game::read_input(change([](game::PlayerInput& one) { one.movement.direction = {5.0f, 0.0f}; })), formats::FormatError);
+	CHECK_THROWS_AS(game::read_input(change([](game::PlayerInput& one) { one.command->slot = std::string(5000, 'a'); })), formats::FormatError);
+	CHECK_THROWS_AS(game::read_input(change([](game::PlayerInput& one) { one.movement.aim.x = std::numeric_limits<float>::quiet_NaN(); })), formats::FormatError);
+
+	rpg::Hero hero;
+	hero.level = 12;
+	hero.skills["fireball"] = 3;
+	const std::vector<std::byte> hero_data = game::write_hero(hero);
+	CHECK(game::read_hero(hero_data).skills.at("fireball") == 3);
+	check_damaged(hero_data, [](std::span<const std::byte> bytes) { game::read_hero(bytes); });
 }
 
 TEST_CASE("cheats change the hero and lead everywhere")

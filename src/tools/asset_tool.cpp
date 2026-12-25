@@ -45,6 +45,7 @@
 #include "formats/text.hpp"
 #include "formats/xml_document.hpp"
 #include "game/game.hpp"
+#include "game/packets.hpp"
 #include "model/animation.hpp"
 #include "model/character_library.hpp"
 #include "model/loader.hpp"
@@ -740,7 +741,7 @@ public:
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		std::println("  {} trades, {} things bought, {} workshops", trade_count, bought_count, workshop_count);
-		if (has_partner) std::println("  the same game twice: {} ticks compared", compared_count);
+		if (has_partner) std::println("  the same game twice: {} ticks compared, shared {} times", compared_count, share_count);
 		if (has_partner) std::println("  the second player: level {}, {} gold, {} kinds of things, {} times loot, {} times helped", game.get_hero(1).level, game.get_hero(1).gold, game.get_hero(1).inventory.get_bag().size(), partner_loot_count, partner_help_count);
 		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded, {} enemies who weren't there at the beginning, {} levels left dead", fight_count, answer_count, hit_count, death_count, load_count, enemy_count, dead_end_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
@@ -778,6 +779,7 @@ private:
 	std::size_t dead_end_count = 0;
 	std::size_t partner_loot_count = 0;
 	std::size_t partner_help_count = 0;
+	std::size_t share_count = 0;
 	rpg::Random partner_random{2};
 	game::PlayerInput partner_input;
 	std::optional<std::vector<std::byte>> last_save;
@@ -890,7 +892,10 @@ private:
 	{
 		if (game.get_player_count() > 1)
 		{
-			const std::array inputs{input, find_partner_input()};
+			// the way they come from other machines
+			const game::Tick sent{.seats = {{.input = input}, {.input = find_partner_input()}}};
+			std::vector<game::PlayerInput> inputs;
+			for (game::Tick::Seat& seat : game::read_tick(game::write_tick(sent)).seats) inputs.push_back(std::move(seat.input));
 			do_both([&](game::Game& one) { one.tick(inputs); });
 			compare();
 		}
@@ -911,9 +916,32 @@ private:
 		finish_talk();
 	}
 
+	// all go on from the state of one of them, as when somebody joins
+	void share()
+	{
+		constexpr int max_ticks = 20 * sim::ticks_per_second;
+		do_both([](game::Game& one) { one.get_cheats().is_invulnerable = true; });
+		for (int i = 0; i < max_ticks && !game.can_share(0) && !game.get_level_request(); i++) tick({});
+		do_both([](game::Game& one) { one.get_cheats().is_invulnerable = false; });
+		if (!mirror || !game.can_share(0)) return;
+		const std::vector<glm::vec3> places{game.get_simulation()->get_player(0).position, game.get_simulation()->get_player(1).position};
+		constexpr std::array<uint32_t, 2> players{0, 3};
+		const std::vector<std::byte> data = game::write_snapshot(game.take_snapshot(players));
+		do_both([&](game::Game& one)
+		{
+			one.load(game::read_snapshot(data));
+			one.enter(level);
+		});
+		share_count++;
+		const bool are_there = game.get_player_count() == 2 && glm::distance(game.get_simulation()->get_player(0).position, places[0]) < 0.01f && glm::distance(game.get_simulation()->get_player(1).position, places[1]) < 0.01f;
+		if (!are_there) problems.insert(std::format("The players aren't where they were after sharing {}", level.name));
+		compare();
+	}
+
 	// walks up to some of the enemies in the level and strikes
 	void fight(const game::LevelRequest& place)
 	{
+		if (has_partner) share();
 		constexpr std::size_t max_fights = 8;
 		constexpr int max_ticks = 10 * sim::ticks_per_second;
 		std::size_t count = 0;

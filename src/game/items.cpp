@@ -36,13 +36,13 @@ void Game::begin_hero()
 	hero.mana = float(rpg::get_max_mana(hero));
 }
 
-void Game::set_hero_look(bool is_female, std::string head, std::string hair, std::string voice)
+void Game::set_hero_look(HeroLook look)
 {
 	rpg::Hero& hero = own_hero();
-	hero.is_female = is_female;
-	hero.head = std::move(head);
-	hero.hair = std::move(hair);
-	hero.voice = std::move(voice);
+	hero.is_female = look.is_female;
+	hero.head = std::move(look.head);
+	hero.hair = std::move(look.hair);
+	hero.voice = std::move(look.voice);
 	own().outfit_version++;
 }
 

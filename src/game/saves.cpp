@@ -11,15 +11,16 @@
 
 namespace game
 {
-bool Game::can_save() const
+bool Game::can_share(uint32_t ignored_players) const
 {
-	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && is_everybody_calm() && transformations.empty();
+	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && is_everybody_calm(ignored_players) && transformations.empty();
 }
 
-bool Game::is_everybody_calm() const
+bool Game::is_everybody_calm(uint32_t ignored_players) const
 {
 	for (std::size_t i = 0; i < heroes.size(); i++)
 	{
+		if ((ignored_players >> i & 1u) != 0) continue;
 		if (is_busy(i) || is_dead(i) || simulation->is_fighting(i) || !simulation->get_player(i).is_on_ground) return false;
 	}
 	return true;
@@ -82,7 +83,8 @@ SaveData Game::save()
 		if (source.name == creature_name) continue;
 		const std::string name = formats::to_lower(source.name);
 		data.characters.push_back({.name = name, .prototype = created_characters.contains(name) ? formats::to_lower(source.prototype) : std::string(), .memory = characters.remember(i)});
-	}	// those that came later are in another order after loading
+	}
+	// those that came later are in another order after loading
 	std::ranges::sort(data.characters, {}, &SaveData::Present::name);
 
 	return data;
@@ -184,6 +186,36 @@ void Game::load(SaveData data)
 	level_request = std::move(data.place);
 	returning_characters = std::move(data.characters);
 	returns = true;
+}
+
+Snapshot Game::take_snapshot(std::span<const uint32_t> players)
+{
+	Snapshot snapshot{.save = save(), .seed = setup.seed, .seats = {}};
+	for (std::size_t i = 0; i < heroes.size() && i < players.size(); i++)
+	{
+		const sim::PlayerState& state = simulation->get_player(i);
+		snapshot.seats.push_back({.player = players[i], .hero = heroes[i], .position = state.position, .yaw = state.yaw});
+	}
+	return snapshot;
+}
+
+void Game::load(Snapshot snapshot)
+{
+	if (snapshot.seats.empty()) throw formats::FormatError("Nobody plays in this game");
+	load(std::move(snapshot.save));
+	setup.seed = snapshot.seed;
+	heroes.clear();
+	returning_places.clear();
+	for (Snapshot::Seat& seat : snapshot.seats)
+	{
+		heroes.push_back(std::move(seat.hero));
+		returning_places.emplace_back(seat.position, seat.yaw);
+	}
+	const uint64_t version = sessions.front().outfit_version;
+	sessions.assign(heroes.size(), {});
+	for (Session& session : sessions) session.outfit_version = version;
+	burns.assign(heroes.size(), {});
+	stuns.assign(heroes.size(), {});
 }
 
 void Game::bring_back_characters()

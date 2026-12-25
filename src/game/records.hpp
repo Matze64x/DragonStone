@@ -317,6 +317,23 @@ struct SaveData
 	uint64_t tick_count = 0;
 };
 
+// Everything that several machines go on from together. A saved game only has the hero of the first player.
+struct Snapshot
+{
+	struct Seat
+	{
+		// who it is for the network; the heroes are in the order of the seats
+		uint32_t player = 0;
+		rpg::Hero hero;
+		glm::vec3 position{0.0f};
+		float yaw = 0.0f;
+	};
+
+	SaveData save;
+	uint64_t seed = 0;
+	std::vector<Seat> seats;
+};
+
 std::vector<std::byte> write_save(const SaveData& data);
 // Throws a FormatError if it is damaged or of a version that can't be continued.
 SaveData read_save(std::span<const std::byte> file);

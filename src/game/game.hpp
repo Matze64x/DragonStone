@@ -47,6 +47,15 @@
 
 namespace game
 {
+// how a hero looks and sounds; the names are those of meshes, see rpg::Hero
+struct HeroLook
+{
+	bool is_female = false;
+	std::string head;
+	std::string hair;
+	std::string voice;
+};
+
 // What a player wants during a tick; all that a player's machine has to send.
 struct PlayerInput
 {
@@ -119,6 +128,10 @@ struct PlayerInput
 	std::optional<Command> command;
 	// one of the slots with skills
 	std::optional<uint32_t> skill;
+	// The video is over, or nobody wants to see the rest. Only the first player decides this, like the next one.
+	bool ends_video = false;
+	// what was chosen for the hero, which ends its creation
+	std::optional<HeroLook> look;
 };
 
 // something that a player could use
@@ -257,12 +270,18 @@ public:
 	void end_creation();
 
 	// not while something goes on that isn't saved, such as a fight or a dialog
-	bool can_save() const;
+	bool can_save() const { return can_share(0); }
+	// The same for take_snapshot(). What the players of these bits do doesn't matter, as they are gone.
+	bool can_share(uint32_t ignored_players) const;
 	// Whether the game should be saved now, as the story has got further. Only once for each time.
 	bool take_autosave_request();
 	SaveData save();
 	// Afterwards, a level is requested. Throws a FormatError if it belongs to another story.
 	void load(SaveData data);
+	// The whole game for other machines. Only when it can be shared. The players are those of the network, in the order of the heroes.
+	Snapshot take_snapshot(std::span<const uint32_t> players);
+	// Like load(), with all heroes. Every machine has to do it, also the one that it comes from: only then are they really the same.
+	void load(Snapshot snapshot);
 	// for a moment, on the screen
 	void show_notice(std::string text);
 
@@ -273,8 +292,8 @@ public:
 	// Lets all groups of enemies of the level appear at once, for tests. Tells how many enemies there are.
 	std::size_t begin_all_encounters();
 	void set_hero(rpg::Hero hero);
-	// For a new game, before the first tick. The names are those of meshes, see rpg::Hero.
-	void set_hero_look(bool is_female, std::string head, std::string hair, std::string voice);
+	// for a new game, before the first tick
+	void set_hero_look(HeroLook look);
 	// lets the hero begin with everything that belongs to the preset
 	void begin_as(const world::HeroPreset& preset);
 	// what everybody has in Flames of Vengeance, whose points the player spends
@@ -655,6 +674,8 @@ private:
 	// in the level that is entered next, out of a saved game
 	std::vector<SaveData::Present> returning_characters;
 	bool returns = false;
+	// where the players were
+	std::vector<std::pair<glm::vec3, float>> returning_places;
 	bool wants_autosave = false;
 	std::deque<std::string> videos;
 	rpg::Random random;
@@ -798,7 +819,7 @@ private:
 	void tick_hiding();
 	// trades or learns, and does nothing else meanwhile
 	bool is_busy(std::size_t player) const;
-	bool is_everybody_calm() const;
+	bool is_everybody_calm(uint32_t ignored_players) const;
 	// everything that a player has opened
 	void close_windows(std::size_t player);
 	// where one of several players stands who arrive together

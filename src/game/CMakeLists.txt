@@ -1,4 +1,5 @@
 add_library(game STATIC
+	archive.hpp
 	buildings.cpp
 	cheats.cpp
 	creature.cpp
@@ -12,6 +13,8 @@ add_library(game STATIC
 	item_motion.cpp
 	items.cpp
 	magic.cpp
+	packets.cpp
+	packets.hpp
 	records.hpp
 	save_file.cpp
 	save_version.hpp

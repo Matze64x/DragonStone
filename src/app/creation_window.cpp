@@ -55,7 +55,7 @@ void GameView::choose_look()
 {
 	const world::HeroLooks& looks = creation->looks[creation->is_female ? 1 : 0];
 	const auto get_name = [](const std::vector<world::HeroLooks::Choice>& all, std::size_t index) { return index < all.size() ? all[index].name : std::string(); };
-	game->set_hero_look(creation->is_female, get_name(looks.faces, creation->head), creation->hair < looks.hairs.size() ? get_name(looks.hairs[creation->hair].colors, creation->hair_color) : std::string(), get_name(looks.voices, creation->voice));
+	game->set_hero_look({creation->is_female, get_name(looks.faces, creation->head), creation->hair < looks.hairs.size() ? get_name(looks.hairs[creation->hair].colors, creation->hair_color) : std::string(), get_name(looks.voices, creation->voice)});
 }
 
 void GameView::draw_creation()

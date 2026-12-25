@@ -1,6 +1,8 @@
 #include "game/dialog_player.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <utility>
 
 #include "formats/text.hpp"
@@ -13,16 +15,16 @@ float get_duration(const world::Dialog::Line& line)
 	constexpr float pause = 0.3f;
 	constexpr float characters_per_second = 15.0f;
 	constexpr float min_seconds = 1.5f;
-	if (line.voice_seconds > 0.0f) return line.voice_seconds + pause;
+	if (line.voice_seconds > 0.0f) return std::max(line.voice_seconds + pause, line.min_seconds);
 	float duration = 0.0f;
 	// the lips move as long as somebody talks
 	for (const world::Dialog::Animation& animation : line.animations)
 	{
 		if (animation.name.starts_with(face_start)) duration = std::max(duration, animation.start + animation.length);
 	}
-	if (duration > 0.0f) return duration + pause;
-	if (line.text.empty()) return 0.0f;
-	return std::max(float(line.text.size()) / characters_per_second, min_seconds);
+	if (duration > 0.0f) return std::max(duration + pause, line.min_seconds);
+	if (line.text.empty()) return line.min_seconds;
+	return std::max({float(line.text.size()) / characters_per_second, min_seconds, line.min_seconds});
 }
 
 DialogPlayer::DialogPlayer(world::Dialog dialog, Flags flags) : dialog(std::move(dialog)), flags(std::move(flags))
@@ -107,5 +109,19 @@ const world::Dialog::Camera* DialogPlayer::find_camera() const
 		if (camera.start <= line_seconds) current = &camera;
 	}
 	return current;
+}
+
+std::pair<const world::Dialog::Camera*, float> DialogPlayer::find_next_camera() const
+{
+	// larger changes are cuts; in a talk, there are some between any two of them
+	constexpr float max_turn = 1.5f;
+	constexpr float max_turn_in_talk = 0.6f;
+	constexpr float max_way_in_talk = 1.0f;
+	const world::Dialog::Camera* const current = find_camera();
+	if (!current || current == &get_line().cameras.back()) return {nullptr, 0.0f};
+	const world::Dialog::Camera* const next = current + 1;
+	const float turn = std::abs(std::remainder(next->yaw - current->yaw, 2.0f * std::numbers::pi_v<float>));
+	if (next->speaker != current->speaker || next->start <= current->start || turn > (dialog.is_automated ? max_turn : max_turn_in_talk) || (!dialog.is_automated && glm::distance(next->position, current->position) > max_way_in_talk)) return {nullptr, 0.0f};
+	return {next, std::clamp((line_seconds - current->start) / (next->start - current->start), 0.0f, 1.0f)};
 }
 } // namespace game

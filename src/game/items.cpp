@@ -138,6 +138,9 @@ bool Game::unlock(const world::Item& item)
 	const auto key = std::ranges::find_if(known_items, [&](const auto& known)
 	{
 		if (item.key.empty() || known.second.key != item.key) return false;
+		// the story itself looks after quest items that open something
+		const world::ItemPrototype* const prototype = item_data.find(known.second.prototype);
+		if (!prototype || prototype->type != "Key") return false;
 		const auto record = item_records.find(known.first);
 		return record != item_records.end() && record->second.owner == player_name;
 	});

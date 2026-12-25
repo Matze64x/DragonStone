@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,6 +53,8 @@ struct Dialog
 		std::string sound;
 		// 0 if it isn't known, see load_voice_lengths()
 		float voice_seconds = 0.0f;
+		// how long it takes at least, even if nothing is said
+		float min_seconds = 0.0f;
 		// It is only possible if the first ones are set and the others aren't. Those that begin with "0;" belong to the dialog, the others are events of the story.
 		std::vector<std::string> needed_flags;
 		std::vector<std::string> forbidden_flags;
@@ -67,11 +70,16 @@ struct Dialog
 	// nobody has to do anything, and the game goes on meanwhile
 	bool is_automated = false;
 	bool turns_characters = true;
+	// whether one can go on while nothing is said
+	bool can_skip_pauses = true;
 	std::vector<Line> lines;
 	// the first one that is possible begins
 	std::vector<std::size_t> beginnings;
 	// the names of the characters that belong to the speakers
 	std::unordered_map<std::string, std::string> cast;
+
+	// The player watches it, though nobody talks to the player.
+	bool is_scene() const { return is_automated && std::ranges::any_of(lines, [](const Line& line) { return !line.cameras.empty(); }); }
 };
 
 // None if there is no such dialog. Throws a FormatError if it isn't valid.

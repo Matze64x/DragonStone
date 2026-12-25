@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "world/dialogs.hpp"
@@ -29,6 +30,8 @@ public:
 	void choose(std::size_t choice);
 	// goes on without waiting for the end of the line
 	void skip();
+	// the story may rely on how long a scene takes
+	bool can_skip() const { return line && (dialog.can_skip_pauses || !get_line().text.empty()); }
 
 	const world::Dialog& get_dialog() const { return dialog; }
 	bool is_over() const { return !line; }
@@ -42,6 +45,8 @@ public:
 	std::string find_animation(const std::string& speaker) const;
 	// nullptr if the line has none
 	const world::Dialog::Camera* find_camera() const;
+	// where the camera is on its way to, and how far it is; nullptr if it stays
+	std::pair<const world::Dialog::Camera*, float> find_next_camera() const;
 
 private:
 	world::Dialog dialog;

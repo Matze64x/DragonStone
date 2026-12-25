@@ -677,6 +677,8 @@ void GameView::draw_dialog()
 	const float top = screen.y - frame_height * scale;
 	const world::Dialog::Line& line = dialog->get_line();
 	const std::vector<std::size_t>& choices = dialog->get_choices();
+	// there is only something to see
+	if (choices.empty() && line.text.empty()) return;
 	list.AddRectFilled(ImVec2(0.0f, top + 8.0f * scale), screen, back_color);
 	const GameUi::Picture& middle = ui.find("dialog_IB");
 	const GameUi::Picture& right = ui.find("dialog_I11");

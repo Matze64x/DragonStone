@@ -97,6 +97,8 @@ void Game::enter(const world::Level& new_level)
 		raise("EngineRegionEnded", {std::string(engine_object), old.region, old.part});
 	}
 	end_dialog(true);
+	// they belong to where the players were, but the story may wait for their end
+	for (const std::string& name : std::exchange(next_dialogs, {})) raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(1)});
 	level = &new_level;
 	level_name = new_level.name;
 	remarks.clear();
@@ -177,7 +179,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	if (dialog)
 	{
 		if (input.choice) dialog->choose(*input.choice);
-		else if (input.skips) dialog->skip();
+		else if (input.skips && dialog->can_skip()) dialog->skip();
 	}
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, is_watching || i >= inputs.size() ? sim::PlayerInput() : inputs[i].movement);
 	const bool is_dragon_knight = global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed;
@@ -480,13 +482,20 @@ void Game::begin_dialog(const std::string& name)
 		raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(0)});
 		return;
 	}
-	if (source->is_automated) return begin_remark(name);
+	const bool is_scene = source->is_scene();
+	if (source->is_automated && !is_scene) return begin_remark(name);
+	if (dialog && (is_scene || dialog->get_dialog().is_scene()))
+	{
+		if (!std::ranges::contains(next_dialogs, name)) next_dialogs.push_back(name);
+		return;
+	}
 	world::load_voice_lengths(files, *source);
 	end_dialog(true);
 	const bool turns_characters = source->turns_characters;
 	raise("EngineDialogStarts", {std::string(engine_object), name});
 	dialog = std::make_unique<DialogPlayer>(std::move(*source), make_flags(name));
-	if (!simulation) return;
+	// those in a scene do what the story tells them
+	if (!simulation || is_scene) return;
 	sim::Characters& characters = *simulation->get_characters();
 	// whoever is closest is the one that the player looks at
 	float distance = max_interaction_distance * 2.0f;
@@ -537,6 +546,12 @@ void Game::end_dialog(bool is_broken_off)
 
 void Game::tick_dialogs()
 {
+	if (!dialog && !next_dialogs.empty())
+	{
+		const std::string name = std::move(next_dialogs.front());
+		next_dialogs.pop_front();
+		begin_dialog(name);
+	}
 	if (dialog)
 	{
 		dialog->tick(sim::seconds_per_tick);

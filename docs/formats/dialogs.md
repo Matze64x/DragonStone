@@ -2,7 +2,8 @@
 
 ## Dialogs
 
-`Episodes/<episode>/Dialogs/<name>.xml`. `automated` is 1 if characters only talk among themselves while the game goes on.
+`Episodes/<episode>/Dialogs/<name>.xml`. `automated` is 1 if characters only talk among themselves while the game goes on. If it has cameras, it
+is a scene that the player watches. `skippauzes` is 1 if one can go on while nothing is said; the story relies on the length of the others.
 
 A `Shot` is a line. Its `id` is its place in the tree, such as `3.0.0`; those without an `id` are the beginnings. `npc` is 1 if a character says it; the others are what the player can choose
 (but beginnings are always said by characters). `end` is 1 for the last line.
@@ -11,10 +12,12 @@ A `Shot` is a line. Its `id` is its place in the tree, such as `3.0.0`; those wi
   usually possible in any case. If the player goes on, all possible ones can be chosen. The same applies to the beginnings with their `sortkey`.
 - `FlagChecks` has the flags that have to be set (`true`) or not set (`false`), `FlagSets` those that the line changes. `0;<number>` is a flag of this dialog, which is kept;
   anything else is an event of the story, which knows it as `EVENT_<name>`.
+- `PlayLength` is how many seconds the line takes at least. Scenes without a word only have this.
 - `Speaker`, `Cue` (the English text; two others are Spanish and Italian), `SoundEvent`
 - `AnimationData` and `CameraData` have tracks with animations by `start` and `length` in seconds. The animations `FACE_...` move the lips. A camera's place (`x`, `y`, `z`) is relative to
   the feet of `baseactor`; `actorx` and so on tell where this one stood, and `actoryaw` in which direction it looked (0 is along the
-  second axis, and it grows to the right). `yaw` is relative to that direction, but the place isn't turned.
+  second axis, and it grows to the right). `yaw` is relative to that direction, but the place isn't turned. The camera moves from
+  each place to the next one; two at almost the same time are a cut.
 
 `Cast` tells which character a speaker is; `Flags` has names for the flags.
 

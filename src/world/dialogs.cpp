@@ -79,6 +79,7 @@ Dialog::Camera read_camera(const formats::XmlElement& source)
 Dialog::Line read_line(const formats::XmlElement& source)
 {
 	Dialog::Line line{.is_choice = source.find_attribute("npc").value_or("0") != "1", .is_end = source.find_attribute("end").value_or("0") == "1", .speaker = std::string(get_text(source, "Speaker")), .text = std::string(get_text(source, "Cue")), .sound = std::string(get_text(source, "SoundEvent"))};
+	if (const std::string_view length = get_text(source, "PlayLength"); !length.empty()) line.min_seconds = std::max(parse_float(length), 0.0f);
 	if (const std::optional<formats::XmlElement> checks = source.find_child("FlagChecks"))
 	{
 		line.needed_flags = read_items(checks->find_child("true"));
@@ -109,6 +110,7 @@ std::optional<Dialog> load_dialog(const formats::GameFiles& files, Episode episo
 	if (!document) return std::nullopt;
 	const formats::XmlElement root = document->get_root();
 	Dialog dialog{.name = std::string(name), .is_automated = root.find_attribute("automated").value_or("0") == "1", .turns_characters = root.find_attribute("rotatecharacters").value_or("1") == "1"};
+	dialog.can_skip_pauses = !dialog.is_automated || root.find_attribute("skippauzes").value_or("0") == "1";
 	std::unordered_map<std::string, std::size_t> indices;
 	std::vector<std::vector<std::string>> links;
 	for (const formats::XmlElement source : root.get_children())

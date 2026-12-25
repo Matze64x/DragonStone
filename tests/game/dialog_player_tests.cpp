@@ -39,6 +39,31 @@ Dialog make_dialog()
 }
 } // namespace
 
+TEST_CASE("a scene without a word takes its time, and the camera moves")
+{
+	TestFlags flags;
+	Dialog scene{.name = "Scene", .is_automated = true, .can_skip_pauses = false};
+	scene.lines.push_back({.is_end = true, .min_seconds = 4.0f, .cameras = {{.start = 0.0f}, {.start = 2.0f, .position = {4.0f, 0.0f, 0.0f}}, {.start = 3.0f, .yaw = 3.0f}}});
+	scene.beginnings = {0};
+	CHECK(scene.is_scene());
+	game::DialogPlayer player(scene, flags.get());
+	CHECK_FALSE(player.can_skip());
+	player.tick(1.0f);
+	CHECK(player.find_next_camera().first == &player.get_line().cameras[1]);
+	CHECK(player.find_next_camera().second == 0.5f);
+	player.tick(1.5f);
+	// a cut
+	CHECK(player.find_camera() == &player.get_line().cameras[1]);
+	CHECK(player.find_next_camera().first == nullptr);
+	player.tick(1.0f);
+	CHECK_FALSE(player.is_over());
+	player.tick(1.0f);
+	CHECK(player.is_over());
+	// what is said can be skipped
+	scene.lines[0].text = "Look!";
+	CHECK(game::DialogPlayer(scene, flags.get()).can_skip());
+}
+
 TEST_CASE("a dialog goes from line to line and to the choices")
 {
 	TestFlags flags;

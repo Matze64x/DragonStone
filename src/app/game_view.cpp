@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <string_view>
@@ -624,17 +625,20 @@ bool GameView::place_story_camera()
 	const game::DialogPlayer* const dialog = game->get_dialog();
 	const world::Dialog::Camera* const source = dialog ? dialog->find_camera() : nullptr;
 	if (!source) return false;
-	camera.position = source->position;
-	camera.yaw = source->yaw;
-	if (!source->speaker.empty())
+	const auto place = [&](const world::Dialog::Camera& wanted)
 	{
-		const std::optional<game::Game::Speaker> speaker = game->find_speaker(source->speaker);
+		camera.position = wanted.position;
+		camera.yaw = wanted.yaw;
+		camera.pitch = wanted.pitch;
+		field_of_view = wanted.field_of_view;
+		if (wanted.speaker.empty()) return true;
+		const std::optional<game::Game::Speaker> speaker = game->find_speaker(wanted.speaker);
 		if (!speaker) return false;
 		// it turns with whoever talks
-		const float turn = speaker->yaw - source->speaker_yaw;
-		const glm::vec3 offset = source->position;
+		const float turn = speaker->yaw - wanted.speaker_yaw;
+		const glm::vec3 offset = wanted.position;
 		camera.position = speaker->position + glm::vec3(offset.x * std::cos(turn) + offset.y * std::sin(turn), offset.y * std::cos(turn) - offset.x * std::sin(turn), offset.z);
-		camera.yaw = speaker->yaw + source->yaw;
+		camera.yaw = speaker->yaw + wanted.yaw;
 		// whoever stands in front of the camera is left out
 		constexpr float body_radius = 0.6f;
 		const glm::vec2 way = glm::vec2(speaker->position - camera.position);
@@ -642,9 +646,19 @@ bool GameView::place_story_camera()
 		const float part = glm::dot(player, way) / std::max(glm::dot(way, way), 0.01f);
 		const bool is_speaker = glm::distance(speaker->position, shown_position) < 0.1f;
 		hides_player = !is_speaker && part > -0.3f && part < 1.0f && glm::distance(player, way * part) < body_radius;
-	}
-	camera.pitch = source->pitch;
-	field_of_view = source->field_of_view;
+		return true;
+	};
+	const auto [next, part] = dialog->find_next_camera();
+	if (!next || !place(*next)) return place(*source);
+	const glm::vec3 next_position = camera.position;
+	const float next_yaw = camera.yaw;
+	const float next_pitch = camera.pitch;
+	const float next_field_of_view = *field_of_view;
+	if (!place(*source)) return false;
+	camera.position = glm::mix(camera.position, next_position, part);
+	camera.yaw += std::remainder(next_yaw - camera.yaw, 2.0f * std::numbers::pi_v<float>) * part;
+	camera.pitch = std::lerp(camera.pitch, next_pitch, part);
+	field_of_view = std::lerp(*field_of_view, next_field_of_view, part);
 	return true;
 }
 

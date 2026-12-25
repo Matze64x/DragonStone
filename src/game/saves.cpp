@@ -44,6 +44,7 @@ void Game::load(SaveData data)
 	// whatever goes on now has never happened
 	dialog.reset();
 	remarks.clear();
+	next_dialogs.clear();
 	held_characters.clear();
 	message.reset();
 	videos.clear();

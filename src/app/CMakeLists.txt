@@ -37,6 +37,8 @@ add_executable(engine
 	model_viewer.cpp
 	model_viewer.hpp
 	options.cpp
+	own_effects.cpp
+	own_effects.hpp
 	options.hpp
 	options_panel.cpp
 	options_panel.hpp

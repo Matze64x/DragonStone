@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -30,6 +31,9 @@ public:
 
 	// for a new level, when the renderer has forgotten its models
 	void clear();
+	// shows effects as they are in the original, without what this engine changes about them
+	void set_original(bool is_original);
+	bool is_original() const { return shows_original; }
 	void stop_all();
 	// Plays one once. The matrix leads from the effect into the world. Returns what move() needs, 0 if there is no such effect.
 	uint64_t begin(const std::string& name, const glm::mat4& transform, float max_seconds = std::numeric_limits<float>::max());
@@ -104,8 +108,9 @@ private:
 	model::TextureCache& textures;
 	render::Renderer& renderer;
 	world::EffectData data;
-	// by file; null if it can't be loaded
-	std::map<std::string, std::unique_ptr<Kind>> kinds;
+	bool shows_original = false;
+	// by file, and whether it is as in the original; null if it can't be loaded
+	std::map<std::pair<std::string, bool>, std::unique_ptr<Kind>> kinds;
 	std::map<uint64_t, Playing> playing;
 	std::map<std::string, uint64_t> lasting;
 	uint64_t next_number = 1;

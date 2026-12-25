@@ -299,8 +299,10 @@ void run(const app::Options& options, app::Updates* updates)
 	app::LevelScene scene(files, *renderer);
 	if (options.flies)
 	{
+		app::EffectScene effects(files, scene.get_catalog(), scene.get_textures(), *renderer);
+		effects.set_original(options.shows_original_effects);
 		const std::string level_name = options.level_name.empty() ? "BrokenValley_2/Main" : options.level_name;
-		app::LevelViewer viewer(files, scene, *renderer, app::LevelViewer::Start{.level_name = level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name});
+		app::LevelViewer viewer(files, scene, *renderer, app::LevelViewer::Start{.level_name = level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .effect_names = options.effect_names, .effects = &effects, .has_fixed_steps = options.is_automated()});
 		while (shell.show(viewer)) {}
 		return;
 	}

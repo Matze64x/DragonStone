@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "app/effect_scene.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
 #include "app/viewer.hpp"
@@ -28,6 +29,11 @@ public:
 		std::optional<std::array<float, 2>> direction;
 		// a part of the name of the light, such as "night"; daylight if there is none
 		std::string lighting_name;
+		// shown again and again, with commas in between; the scene has to outlive the viewer if there are some
+		std::string effect_names;
+		EffectScene* effects = nullptr;
+		// for automated checks, every frame lasts equally long for the effects
+		bool has_fixed_steps = false;
 	};
 
 	// the scene has to outlive it
@@ -51,8 +57,15 @@ private:
 	// in meters per second
 	float speed = 15.0f;
 	bool is_turning = false;
-	std::span<const render::ModelInstance> instances;
+	std::vector<render::ModelInstance> instances;
+	std::vector<render::ParticleBatch> particles;
+	std::vector<render::Lamp> lamps;
+	EffectScene* effects = nullptr;
+	std::vector<std::string> effect_names;
+	float effect_seconds = 0.0f;
+	bool has_fixed_steps = false;
 
+	void show_effects(float seconds);
 	void load(std::size_t name, const std::string& lighting_name);
 };
 } // namespace app

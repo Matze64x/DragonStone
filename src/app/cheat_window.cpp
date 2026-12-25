@@ -226,6 +226,7 @@ void CheatWindow::draw_world(game::Game& game, std::span<const std::string> ligh
 	game::Cheats& cheats = game.get_cheats();
 	ImGui::Checkbox("Fly through everything", &cheats.is_flying);
 	ImGui::Checkbox("Become a dragon anywhere", &cheats.is_dragon_allowed);
+	ImGui::Checkbox("Show spells and explosions as in the original", &has_original_effects);
 	ImGui::TextWrapped("Forwards goes where you look. Walking (instead of running) is slow.");
 	if (ImGui::Button("Kill all enemies within 40 m")) game.kill_enemies(40.0f);
 	if (ImGui::Button("Show all places on the map")) game.show_all_markers();

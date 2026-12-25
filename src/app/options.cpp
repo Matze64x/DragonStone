@@ -14,6 +14,8 @@ const char* const usage =
 	"  --fly                fly through the level instead of walking\n"
 	"  --at <x>,<y>,<z>     at this place, in meters\n"
 	"  --look <yaw>,<pitch> in this direction, in degrees\n"
+	"  --effect <names>     with --fly: shows these effects again and again, such as FireBall_Impact,MagicMissile_Travel\n"
+	"  --original-effects   with --effect: as they are in the original\n"
 	"  --light <name>       with this light of the level, such as night\n"
 	"  --model <name>       show the first of the game's models whose name contains <name> instead\n"
 	"  --animation <name>   and its first animation whose name contains <name>\n"
@@ -31,7 +33,7 @@ const char* const usage =
 
 namespace
 {
-constexpr std::array<std::string_view, 15> options_with_value{"--game", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 16> options_with_value{"--game", "--effect", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -90,6 +92,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 		else if (name == "--validation") options.validation = true;
 		else if (name == "--profile") options.profiles = true;
 		else if (name == "--fly") options.flies = true;
+		else if (name == "--original-effects") options.shows_original_effects = true;
 		else if (std::ranges::contains(options_with_value, name))
 		{
 			if (++i == arguments.size()) return std::unexpected(std::string(name) + " needs a value");
@@ -103,6 +106,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			else if (name == "--input") options.input_path = value;
 			else if (name == "--screenshot") options.screenshot_path = value;
 			else if (name == "--level") options.level_name = value;
+			else if (name == "--effect") options.effect_names = value;
 			else if (name == "--light") options.lighting_name = value;
 			else if (name == "--at")
 			{

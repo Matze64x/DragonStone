@@ -606,6 +606,7 @@ void GameView::update_effects(float seconds)
 		if (!place) return std::nullopt;
 		return effect.carrier == game::Effect::Carrier::Character ? to_character(place->position, place->yaw) : to_transform(place->position, place->yaw);
 	};
+	effects.set_original(context.cheats.shows_original_effects());
 	for (game::Effect& effect : game->take_effects())
 	{
 		if (effect.end)

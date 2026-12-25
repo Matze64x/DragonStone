@@ -24,6 +24,9 @@ struct Options
 	std::optional<std::array<float, 3>> position;
 	std::optional<std::array<float, 2>> direction;
 	std::string lighting_name;
+	// Shows these effects again and again in front of the camera, with commas between their names; only while flying. They can be shown as they are in the original.
+	std::string effect_names;
+	bool shows_original_effects = false;
 	// what the model viewer starts with instead: a part of the name of a model and of one of its animations
 	std::string model_name;
 	std::string animation_name;

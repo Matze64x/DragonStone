@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <spdlog/spdlog.h>
 
+#include "app/own_effects.hpp"
 #include "formats/text.hpp"
 
 namespace app
@@ -61,6 +62,12 @@ void EffectScene::clear()
 	kinds.clear();
 }
 
+void EffectScene::set_original(bool is_original)
+{
+	if (shows_original != is_original) stop_all();
+	shows_original = is_original;
+}
+
 void EffectScene::stop_all()
 {
 	playing.clear();
@@ -108,7 +115,7 @@ const EffectScene::Kind* EffectScene::find_kind(const std::string& name)
 	const world::EffectData::Kind* const known = name.ends_with(".item") ? nullptr : data.find(name);
 	if (!known && !name.ends_with(".item")) return nullptr;
 	const std::string& file = known ? known->model_file : name;
-	const auto [found, is_new] = kinds.try_emplace(file);
+	const auto [found, is_new] = kinds.try_emplace({file, shows_original});
 	if (!is_new) return found->second.get();
 	try
 	{
@@ -117,6 +124,7 @@ const EffectScene::Kind* EffectScene::find_kind(const std::string& name)
 		else kind->source = model::load_model_alone(files, catalog, file, textures);
 		// they also have one for the time before
 		std::ranges::stable_partition(kind->source.animations, [](const model::Animation& animation) { return formats::to_lower(animation.get_name()) == "destruct"; });
+		if (!shows_original) improve_effect(file, kind->source.model);
 		kind->renderer_model = renderer.add_model(kind->source.model);
 		kind->light = find_light(file);
 		kind->is_dust = formats::to_lower(file).ends_with("particlesdestruct.item");

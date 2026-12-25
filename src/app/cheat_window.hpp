@@ -32,6 +32,8 @@ public:
 		std::optional<Travel> travel;
 		std::optional<std::size_t> lighting;
 	};
+	// whether effects are shown as they are in the original, to compare them
+	bool shows_original_effects() const { return has_original_effects; }
 	// Hides the mouse from what is below the window, as long as it exists.
 	class MouseGuard
 	{
@@ -56,6 +58,7 @@ public:
 	Requests draw(const GameUi& ui, const std::string& key, game::Game* game, std::span<const std::string> lightings, std::size_t current_lighting);
 
 private:
+	bool has_original_effects = false;
 	struct Level
 	{
 		std::string directory;

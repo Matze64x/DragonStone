@@ -59,7 +59,6 @@ void Game::load(SaveData data)
 	videos.clear();
 	creation.reset();
 	next_messages.clear();
-	offers.clear();
 	camera_shot.reset();
 	camera_shot_text.clear();
 	hint.clear();

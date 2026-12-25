@@ -118,11 +118,13 @@ struct Target
 	enum class Kind
 	{
 		Character,
-		Item
+		Item,
+		// one who needs help
+		Player
 	};
 
 	Kind kind = Kind::Item;
-	// among the characters of the simulation or the items of the level
+	// among the characters of the simulation, the items of the level or the players
 	std::size_t index = 0;
 };
 
@@ -145,6 +147,8 @@ struct Message
 	std::string name;
 	// the buttons are rewards, see Game::offers
 	bool is_offer = false;
+	// the player who answers; the others see it
+	std::size_t player = 0;
 };
 
 // what the players have turned on; it isn't saved
@@ -247,6 +251,7 @@ public:
 	void set_hero_level(int new_level);
 	void add_to_hero(int stat_points, int skill_points, int gold);
 	void heal_hero();
+	void hurt_player(std::size_t player, float damage);
 	void teach_all_skills();
 	// anywhere; a trainer is found for training
 	void open_workshop(Workshop::Kind kind);
@@ -331,7 +336,8 @@ public:
 	};
 	// nullopt if it isn't in the level
 	std::optional<EffectPlace> find_place(const Effect& effect) const;
-	const std::optional<Message>& get_message() const { return message; }
+	// one for everybody comes before one that is only for this player
+	const std::optional<Message>& get_message(std::size_t player) const { return message ? message : sessions.at(player).message; }
 	// a hint for the player; empty if there is none
 	const std::string& get_hint() const { return hint; }
 	// what has just happened, such as what was found; empty most of the time
@@ -366,14 +372,18 @@ public:
 	std::string get_weapon_sound(std::size_t player) const;
 	bool is_dead(std::size_t player) const { return heroes.at(player).health <= 0.0f; }
 	// what is left of a character that has died
-	bool has_loot(std::size_t character) const;
+	bool has_loot(std::size_t player, std::size_t character) const;
 	// what is marked with a bag: the dead who had something, and what was in destroyed things
 	struct Loot
 	{
 		std::string id;
 		glm::vec3 position{0.0f};
 	};
-	std::vector<Loot> list_loot() const;
+	std::vector<Loot> list_loot(std::size_t player) const;
+	// how far a player is with helping a fallen one, or with being helped, from 0 to 1; nullopt if nobody helps
+	std::optional<float> get_help_progress(std::size_t player) const;
+	// only a saved game helps then
+	bool is_everybody_dead() const;
 	// the character that everything flies to that the player shoots now
 	std::optional<std::size_t> find_focus(std::size_t player, glm::vec3 aim) const;
 	// the ticks of the game when a player was hit last
@@ -572,6 +582,20 @@ private:
 		glm::vec3 open_shrine_position{0.0f};
 		std::string notice;
 		uint64_t notice_end_tick = 0;
+		// such as rewards, only for this player
+		std::optional<Message> message;
+		std::deque<Message> next_messages;
+		// rewards that it may choose from, one after the other
+		std::deque<Offer> offers;
+		// What the first player finds is in the records of the items; the others find something of their own. By the item, or the body.
+		std::unordered_map<std::string, std::vector<rpg::ItemStack>> contents;
+		// a fallen player that it helps up, and since when
+		std::optional<std::size_t> helped;
+		uint64_t help_tick = 0;
+		// nothing hurts somebody who has just got up
+		uint64_t safe_end_tick = 0;
+		// since when nobody has fought while it lies there
+		uint64_t calm_tick = 0;
 	};
 	std::vector<Session> sessions{1};
 	// The player whose deeds are looked at just now: what the story or a rule does to "the player" is meant for this one. The host if it is nobody's.
@@ -688,8 +712,6 @@ private:
 	std::map<std::string, std::string> passengers;
 	// when it can come again after its death
 	uint64_t creature_tick = 0;
-	// rewards that the player may choose from, one after the other
-	std::deque<Offer> offers;
 	bool cutscene = false;
 	// when something last happened in it
 	uint64_t cutscene_tick = 0;
@@ -757,6 +779,29 @@ private:
 	void end_camera_shot();
 	void show_message(Message next);
 	void answer_message(uint32_t button);
+	// only to the acting player
+	void show_own_message(Message next);
+	void answer_own_message(uint32_t button);
+	// lets the function be called with each player acting
+	template<class Function>
+	void for_everyone(const Function& function)
+	{
+		for (std::size_t i = 0; i < heroes.size(); i++)
+		{
+			const ActingGuard guard(*this, i);
+			function();
+		}
+	}
+	// null if this player has never found anything there
+	std::vector<rpg::ItemStack>* find_contents(std::size_t player, const std::string& container);
+	const std::vector<rpg::ItemStack>* find_contents(std::size_t player, const std::string& container) const;
+	// what the story knows is found by everybody at once: keys and the like go to the first player, who has them for the group
+	void take_story_items(const std::string& container);
+	std::size_t find_holder(const rpg::ItemStack& stack) const;
+	void tick_help();
+	// that all players have together
+	int count_items(const std::string& prototype) const;
+	void get_up(std::size_t player, float health);
 	void interact(std::size_t player);
 	void use_item(const world::Item& item);
 
@@ -926,7 +971,7 @@ private:
 	void destroy_container(const std::string& id);
 	void place_breakables();
 	// whether something destroyed has left something, and the dust has settled
-	bool has_remains(const world::Item& item) const;
+	bool has_remains(std::size_t player, const world::Item& item) const;
 	void tell_equipment(const std::map<std::string, rpg::ItemStack>& before);
 	// behind the player or at the sides, if there is room
 	glm::vec3 find_unseen_place(float distance, float radius) const;
@@ -955,7 +1000,6 @@ private:
 	std::vector<std::string> list_encounter_enemies(const std::string& point) const;
 	void call_prevent_encounter(Values parameters);
 	void call_repeat_encounter(Values parameters);
-	void hurt_player(std::size_t player, float damage);
 	void afflict_player(std::size_t player, const sim::Condition& condition);
 	bool is_stunned(std::size_t player) const { return player < stuns.size() && stuns[player].end_tick > tick_count; }
 	void switch_weapons();

@@ -17,6 +17,7 @@ namespace
 {
 constexpr const char* player_object = "CHARACTER_Player";
 constexpr const char* player_name = "player";
+constexpr uint64_t help_ticks = 5 * sim::ticks_per_second / 2;
 
 bool is_player(sim::CharacterId id)
 {
@@ -198,14 +199,18 @@ void Game::handle_death(const sim::Characters::Report& report)
 	const bool is_own_deed = is_player(report.attacker) || simulation->get_characters()->serves_players(report.attacker);
 	if (is_own_deed && source.combat.experience > 0)
 	{
-		show_notice(std::format("+ {} experience", source.combat.experience));
-		give_experience(source.combat.experience);
+		for_everyone([&]
+		{
+			show_notice(std::format("+ {} experience", source.combat.experience));
+			give_experience(source.combat.experience);
+		});
 	}
 	if (source.building) return destroy_building(source, simulation->get_characters()->get_state(report.character).position);
 	ItemRecord& body = item_records[get_body_id(name)];
 	body.has_treasure = true;
 	body.position = simulation->get_characters()->get_state(report.character).position;
 	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
+	for (std::size_t i = 1; i < heroes.size(); i++) sessions[i].contents[get_body_id(name)] = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
 	leave_belongings(name);
 	const std::string victim = "CHARACTER_" + source.name;
 	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
@@ -237,26 +242,30 @@ void Game::leave_belongings(const std::string& name)
 	if (!belongings.empty()) item_records[body].contents.append_range(std::move(belongings));
 }
 
-bool Game::has_loot(std::size_t character) const
+bool Game::has_loot(std::size_t player, std::size_t character) const
 {
 	// first it has to lie there
 	if (!simulation->get_characters()->is_at_rest(character)) return false;
-	const auto body = item_records.find(get_body_id(simulation->get_characters()->get_source(character).name));
-	return body != item_records.end() && !body->second.contents.empty();
+	const std::string body = get_body_id(simulation->get_characters()->get_source(character).name);
+	const auto record = item_records.find(body);
+	if (record == item_records.end()) return false;
+	const std::vector<rpg::ItemStack>* const contents = find_contents(player, body);
+	// what the story knows is there for everybody
+	return (contents && !contents->empty()) || std::ranges::any_of(record->second.contents, [](const rpg::ItemStack& stack) { return !stack.name.empty(); });
 }
 
-std::vector<Game::Loot> Game::list_loot() const
+std::vector<Game::Loot> Game::list_loot(std::size_t player) const
 {
 	std::vector<Loot> all;
 	if (!simulation) return all;
 	const sim::Characters& characters = *simulation->get_characters();
 	for (std::size_t i = 0; i < characters.get_count(); i++)
 	{
-		if (characters.get_state(i).is_on_stage && characters.get_state(i).is_dead && has_loot(i)) all.push_back({.id = characters.get_source(i).name, .position = characters.get_state(i).position});
+		if (characters.get_state(i).is_on_stage && characters.get_state(i).is_dead && has_loot(player, i)) all.push_back({.id = characters.get_source(i).name, .position = characters.get_state(i).position});
 	}
 	for (const world::Item& item : level->items)
 	{
-		if (!item.debris_file.empty() && has_remains(item)) all.push_back({.id = item.id, .position = glm::vec3(get_item_transform(item)[3])});
+		if (!item.debris_file.empty() && has_remains(player, item)) all.push_back({.id = item.id, .position = glm::vec3(get_item_transform(item)[3])});
 	}
 	return all;
 }
@@ -270,7 +279,11 @@ std::optional<std::size_t> Game::find_focus(std::size_t player, glm::vec3 aim) c
 
 void Game::loot(std::size_t character)
 {
-	own().open_container = get_body_id(simulation->get_characters()->get_source(character).name);
+	const std::string body = get_body_id(simulation->get_characters()->get_source(character).name);
+	take_story_items(body);
+	const std::vector<rpg::ItemStack>* const contents = find_contents(acting, body);
+	if (!contents || contents->empty()) return;
+	own().open_container = body;
 	own().open_container_position = simulation->get_characters()->get_state(character).position;
 }
 
@@ -298,14 +311,71 @@ void Game::align_factions(const std::string& first, const std::string& second, i
 
 void Game::hurt_player(std::size_t player, float damage)
 {
-	if (is_dead(player)) return;
+	if (is_dead(player) || tick_count < sessions.at(player).safe_end_tick) return;
 	const ActingGuard guard(*this, player);
 	rpg::Hero& hero = heroes.at(player);
 	own().last_hit_tick = tick_count;
 	if (!cheats.is_invulnerable) hero.health = std::max(hero.health - absorb_damage(damage), 0.0f);
 	if (!is_dead(player)) return;
 	simulation->kill_player(player);
-	own().open_container.reset();
+	close_windows(player);
+	own().calm_tick = tick_count;
+	if (heroes.size() > 1) for_everyone([&] { if (acting != player) show_notice("Somebody has fallen and needs your help."); });
+}
+
+bool Game::is_everybody_dead() const
+{
+	return std::ranges::all_of(heroes, [](const rpg::Hero& hero) { return hero.health <= 0.0f; });
+}
+
+std::optional<float> Game::get_help_progress(std::size_t player) const
+{
+	std::optional<float> progress;
+	for (std::size_t i = 0; i < sessions.size(); i++)
+	{
+		if (!sessions[i].helped || (i != player && sessions[i].helped != player)) continue;
+		progress = std::max(progress.value_or(0.0f), std::min(float(tick_count - sessions[i].help_tick) / float(help_ticks), 1.0f));
+	}
+	return progress;
+}
+
+void Game::get_up(std::size_t player, float health)
+{
+	constexpr uint64_t safe_ticks = 2 * sim::ticks_per_second;
+	const ActingGuard guard(*this, player);
+	rpg::Hero& hero = own_hero();
+	hero.health = float(rpg::get_max_health(hero)) * health;
+	own().safe_end_tick = tick_count + safe_ticks;
+	if (player < burns.size()) burns[player] = {};
+	if (player < stuns.size()) stuns[player] = {};
+	if (!simulation) return;
+	simulation->revive_player(player);
+	add_player_effect("Healing_Impact");
+}
+
+void Game::tick_help()
+{
+	constexpr float max_distance = 2.4f;
+	constexpr float helped_health = 0.4f;
+	// if nobody can come, but nobody fights either
+	constexpr uint64_t calm_ticks = 12 * sim::ticks_per_second;
+	constexpr float rested_health = 0.25f;
+	if (heroes.size() < 2 || is_everybody_dead()) return;
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		std::optional<std::size_t>& helped = sessions[i].helped;
+		if (!helped) continue;
+		const bool is_disturbed = is_dead(i) || sessions[i].last_hit_tick > sessions[i].help_tick || is_stunned(i) || glm::distance(simulation->get_player(i).position, simulation->get_player(*helped).position) > max_distance;
+		if (is_disturbed || !is_dead(*helped)) helped.reset();
+		else if (tick_count >= sessions[i].help_tick + help_ticks) get_up(*std::exchange(helped, std::nullopt), helped_health);
+	}
+	bool is_calm = true;
+	for (std::size_t i = 0; i < heroes.size(); i++) is_calm = is_calm && (is_dead(i) || !simulation->is_fighting(i));
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		if (!is_dead(i) || !is_calm) sessions[i].calm_tick = tick_count;
+		else if (tick_count >= sessions[i].calm_tick + calm_ticks) get_up(i, rested_health);
+	}
 }
 
 std::vector<std::string> Game::get_burn_looks(std::size_t player) const

@@ -93,6 +93,8 @@ public:
 	void carry_player(std::size_t player, glm::vec3 way);
 	void set_weapon(std::size_t player, PlayerWeapon weapon);
 	void kill_player(std::size_t player);
+	// gets up where it lies
+	void revive_player(std::size_t player);
 	// goes where it aims, through everything
 	void set_flying(std::size_t player, bool is_flying);
 	// Changes its body. Returns false if there isn't enough room for the larger one.

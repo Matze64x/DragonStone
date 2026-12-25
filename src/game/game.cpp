@@ -131,6 +131,14 @@ void Game::enter(const world::Level& new_level)
 	navigation = std::make_unique<sim::Navigation>(geometry, setup.cache_directory);
 	collision = measure("load: game/collision", [&] { return std::make_unique<sim::Collision>(*geometry); });
 	simulation = std::make_unique<sim::Simulation>(*collision);
+	// whoever has fallen has been carried here
+	if (heroes.size() > 1)
+	{
+		for (rpg::Hero& hero : heroes)
+		{
+			if (hero.health <= 0.0f) hero.health = float(rpg::get_max_health(hero)) * 0.25f;
+		}
+	}
 	const auto read = [this](const std::string& name) -> std::optional<std::string>
 	{
 		const formats::GameFiles::Entry* const entry = files.find("Scripts/" + name);
@@ -205,16 +213,32 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	};
 	for_all([&](std::size_t i) { if (const PlayerInput input = get_input(i); input.command && !level_request) run_command(*input.command); });
 	// the game only stands still while somebody trades if nobody else plays
-	if (heroes.size() == 1 && is_busy(0)) return;
+	const bool is_alone = heroes.size() == 1;
+	if (is_alone && (sessions.front().trader || sessions.front().workshop)) return;
+	// what a player answers; nothing if it hasn't
+	const auto find_answer = [&](const Message& asked, std::size_t player) -> std::optional<uint32_t>
+	{
+		const PlayerInput input = get_input(player);
+		if (input.choice) return input.choice;
+		// there is nothing to choose
+		return asked.buttons.size() == 1 && !asked.is_offer && (input.skips || input.interacts) ? std::optional(0u) : std::nullopt;
+	};
 	// everybody waits for the answer
 	if (message)
 	{
-		const PlayerInput input = get_input(0);
-		if (input.choice) answer_message(*input.choice);
-		// there is nothing to choose
-		else if (message->buttons.size() == 1 && !message->is_offer && (input.skips || input.interacts)) answer_message(0);
+		const ActingGuard guard(*this, message->player < heroes.size() ? message->player : 0);
+		if (const std::optional<uint32_t> answer = find_answer(*message, acting)) answer_message(*answer);
 		return;
 	}
+	const bool waits = is_alone && sessions.front().message;
+	std::vector<bool> has_answered(heroes.size());
+	for_all([&](std::size_t i)
+	{
+		if (!own().message) return;
+		has_answered[i] = true;
+		if (const std::optional<uint32_t> answer = find_answer(*own().message, i)) answer_own_message(*answer);
+	});
+	if (waits) return;
 	// the story forgets to end some if the player does things in an unusual order
 	constexpr uint64_t max_idle_ticks = 20 * sim::ticks_per_second;
 	if (dialog || camera_shot || !remarks.empty()) cutscene_tick = tick_count;
@@ -228,7 +252,8 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		if (input.choice) dialog->choose(*input.choice);
 		else if (input.skips && dialog->can_skip()) dialog->skip();
 	}
-	const auto can_act = [&](std::size_t i) { return !is_watching && !is_busy(i); };
+	// a key that has answered something does nothing else
+	const auto can_act = [&](std::size_t i) { return !is_watching && !is_busy(i) && !has_answered[i]; };
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++) simulation->set_input(i, can_act(i) && !is_stunned(i) ? get_input(i).movement : sim::PlayerInput());
 	const bool is_dragon_knight = global_events.contains("player_isdragonknight") || cheats.is_dragon_allowed;
 	for (std::size_t i = 0; i < simulation->get_player_count(); i++)
@@ -272,6 +297,11 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_magic();
 	tick_buildings();
 	for_all([&](std::size_t) { tick_hiding(); tick_auras(); });
+	tick_help();
+	// Two are more than twice as good as one, as enemies only fight with one of them at a time. The health makes up for that; a blow hurts as much as ever.
+	constexpr float health_per_player = 0.7f;
+	constexpr uint64_t strength_interval = 15;
+	if (tick_count % strength_interval == 0) simulation->get_characters()->strengthen_enemies(1.0f + health_per_player * float(heroes.size() - 1));
 	tick_creature();
 	tick_dialogs();
 	tick_timers();
@@ -730,6 +760,7 @@ void Game::show_dialog_animations()
 
 void Game::show_message(Message next)
 {
+	next.player = dialog ? talker : acting;
 	if (message) next_messages.push_back(std::move(next));
 	else message = std::move(next);
 }
@@ -747,15 +778,34 @@ void Game::answer_message(uint32_t button)
 {
 	if (button >= message->buttons.size()) return;
 	const std::string name = message->name;
-	const bool is_offer = message->is_offer;
 	message.reset();
 	if (!next_messages.empty())
 	{
 		message = std::move(next_messages.front());
 		next_messages.pop_front();
 	}
-	if (is_offer) return take_offer(button);
 	raise("EngineMessageBoxClosed", {std::string(engine_object), name, int32_t(button)});
+}
+
+void Game::show_own_message(Message next)
+{
+	next.player = acting;
+	if (own().message) own().next_messages.push_back(std::move(next));
+	else own().message = std::move(next);
+}
+
+void Game::answer_own_message(uint32_t button)
+{
+	Session& session = own();
+	if (button >= session.message->buttons.size()) return;
+	const bool is_offer = session.message->is_offer;
+	session.message.reset();
+	if (!session.next_messages.empty())
+	{
+		session.message = std::move(session.next_messages.front());
+		session.next_messages.pop_front();
+	}
+	if (is_offer) take_offer(button);
 }
 
 std::optional<Target> Game::find_target(std::size_t player) const
@@ -778,22 +828,33 @@ std::optional<Target> Game::find_target(std::size_t player) const
 		distance = value;
 		nearest = target;
 	};
+	// those who need help come first
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		if (i != player && is_dead(i)) consider({.kind = Target::Kind::Player, .index = i}, simulation->get_player(i).position, 1.0f);
+	}
+	if (nearest) return nearest;
+	const auto is_empty_for = [&](const std::string& container)
+	{
+		const std::vector<rpg::ItemStack>* const contents = find_contents(player, container);
+		return !contents || contents->empty();
+	};
 	const sim::Characters& characters = *simulation->get_characters();
 	for (std::size_t i = 0; i < characters.get_count(); i++)
 	{
 		const sim::CharacterState& other = characters.get_state(i);
 		const bool can_talk = !other.is_dead && !other.is_fighting && !get_dialog_name(i).empty() && !characters.are_enemies(sim::CharacterId(player), sim::Characters::to_id(i));
-		if (other.is_on_stage && (can_talk || (other.is_dead && has_loot(i)))) consider({.kind = Target::Kind::Character, .index = i}, other.position, 1.0f);
+		if (other.is_on_stage && (can_talk || (other.is_dead && has_loot(player, i)))) consider({.kind = Target::Kind::Character, .index = i}, other.position, 1.0f);
 	}
 	for (std::size_t i = 0; i < level->items.size(); i++)
 	{
 		const world::Item& item = level->items[i];
 		// scenery with a name that nobody can do anything with
-		if (has_remains(item)) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(get_item_transform(item)[3]), 1.5f);
+		if (has_remains(player, item)) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(get_item_transform(item)[3]), 1.5f);
 		if (!is_item_visible(item) || !(item.can_pick_up || item.type == "Container" || item.type == "Door" || item.type == "Ladder" || (item.can_be_used && item.belongs_to_story))) continue;
 		const auto record = item_records.find(item.id);
 		// the origin of some doors is at their top
-		const bool is_empty = record != item_records.end() && item.type == "Container" && record->second.has_treasure && record->second.contents.empty();
+		const bool is_empty = record != item_records.end() && item.type == "Container" && record->second.has_treasure && is_empty_for(item.id);
 		const bool is_open = record != item_records.end() && record->second.is_open;
 		if (is_empty || is_open || (record != item_records.end() && !record->second.can_be_used)) continue;
 		// a platform may have taken it along
@@ -808,7 +869,7 @@ std::optional<Target> Game::find_target(std::size_t player) const
 
 bool Game::is_busy(std::size_t player) const
 {
-	return sessions.at(player).trader || sessions.at(player).workshop;
+	return sessions.at(player).trader || sessions.at(player).workshop || sessions.at(player).message;
 }
 
 void Game::close_windows(std::size_t player)
@@ -843,6 +904,10 @@ glm::vec3 Game::find_place_beside(glm::vec3 position, float yaw, std::size_t num
 
 std::size_t Game::add_player(rpg::Hero hero)
 {
+	// whoever comes is well rested
+	rpg::update_bonuses(hero, item_data);
+	hero.health = float(rpg::get_max_health(hero));
+	hero.mana = float(rpg::get_max_mana(hero));
 	heroes.push_back(std::move(hero));
 	sessions.emplace_back();
 	burns.resize(heroes.size());
@@ -860,10 +925,17 @@ void Game::interact(std::size_t player)
 {
 	const std::optional<Target> target = find_target(player);
 	if (!target) return;
+	if (target->kind == Target::Kind::Player)
+	{
+		if (sessions[player].helped == target->index) return;
+		sessions[player].helped = target->index;
+		sessions[player].help_tick = tick_count;
+		return;
+	}
 	if (target->kind == Target::Kind::Character && simulation->get_characters()->get_state(target->index).is_dead) loot(target->index);
 	else if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
 	// the lock is broken as well
-	else if (has_remains(level->items[target->index])) open(level->items[target->index]);
+	else if (has_remains(player, level->items[target->index])) open(level->items[target->index]);
 	else use_item(level->items[target->index]);
 }
 
@@ -974,7 +1046,11 @@ void Game::move_character(const std::string& name, const std::string& point_name
 	const LevelRequest place{.level_directory = point->level_directory, .position = point->position, .yaw = to_yaw(point->direction)};
 	if (name == player_name)
 	{
-		if (is_here(point->level_directory)) simulation->move_player(acting, place.position, place.yaw);
+		// the story wants to have all of them there
+		if (is_here(point->level_directory))
+		{
+			for (std::size_t i = 0; i < heroes.size(); i++) simulation->move_player(i, find_place_beside(place.position, place.yaw, i), place.yaw);
+		}
 		else level_request = place;
 		return;
 	}

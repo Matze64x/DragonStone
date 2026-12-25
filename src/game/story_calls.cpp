@@ -272,6 +272,13 @@ void Game::call(const std::string& name, Values parameters)
 	else if (unknown_calls.insert(name).second) problems.push_back(std::format("{} doesn't do anything yet", name));
 }
 
+int Game::count_items(const std::string& prototype) const
+{
+	int count = 0;
+	for (const rpg::Hero& hero : heroes) count += hero.inventory.count(prototype);
+	return count;
+}
+
 bool Game::query(const std::string& name, std::span<story::Value> parameters)
 {
 	const rpg::Hero& hero = own_hero();
@@ -280,7 +287,7 @@ bool Game::query(const std::string& name, std::span<story::Value> parameters)
 	// whether the players come from the first game
 	else if (name == "ContinuedFromED") parameters.back() = int32_t(0);
 	else if (name == "CharacterGetGold") parameters.back() = int32_t(hero.gold);
-	else if (name == "CharacterGetItemPrototypeAmount") parameters.back() = int32_t(hero.inventory.count(get_name(parameters, 1)));
+	else if (name == "CharacterGetItemPrototypeAmount") parameters.back() = int32_t(count_items(get_name(parameters, 1)));
 	else if (name == "CharacterCheckTriggerForEnemies")
 	{
 		if (!simulation) return false;
@@ -517,13 +524,16 @@ void Game::call_character_apply_damage(Values parameters)
 
 void Game::call_add_dragon_points(Values parameters)
 {
-	own_hero().dragon_points += std::max(get_integer(parameters, 1), 0);
+	for_everyone([&] { own_hero().dragon_points += std::max(get_integer(parameters, 1), 0); });
 }
 
 void Game::call_set_skill_cap(Values parameters)
 {
-	int& cap = own_hero().skill_caps[formats::to_lower(get_text(parameters, 1))];
-	cap = std::max(cap, get_integer(parameters, 2));
+	for_everyone([&]
+	{
+		int& cap = own_hero().skill_caps[formats::to_lower(get_text(parameters, 1))];
+		cap = std::max(cap, get_integer(parameters, 2));
+	});
 }
 
 void Game::call_area_set_choosy(Values parameters)
@@ -597,11 +607,15 @@ void Game::call_show_path(Values parameters)
 
 void Game::call_game_over(Values parameters)
 {
-	if (!simulation || is_dead(acting)) return;
-	show_notice(get_text(parameters, 1));
-	own_hero().health = 0.0f;
-	simulation->kill_player(acting);
-	own().open_container.reset();
+	if (!simulation) return;
+	for_everyone([&]
+	{
+		if (is_dead(acting)) return;
+		show_notice(get_text(parameters, 1));
+		own_hero().health = 0.0f;
+		simulation->kill_player(acting);
+		own().open_container.reset();
+	});
 }
 
 void Game::call_shut_down(Values)
@@ -692,7 +706,7 @@ void Game::call_take_off(Values parameters)
 
 void Game::call_set_mana(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) own_hero().mana = float(rpg::get_max_mana(own_hero())) * std::clamp(get_number(parameters, 1), 0.0f, 1.0f);
+	if (get_name(parameters, 0) == player_name) for_everyone([&] { own_hero().mana = float(rpg::get_max_mana(own_hero())) * std::clamp(get_number(parameters, 1), 0.0f, 1.0f); });
 }
 
 void Game::call_prevent_encounter(Values parameters)
@@ -803,8 +817,7 @@ void Game::call_character_set_health(Values parameters)
 {
 	const std::string name = get_name(parameters, 0);
 	const float part = std::clamp(get_number(parameters, 1), 0.0f, 1.0f);
-	rpg::Hero& hero = own_hero();
-	if (name == player_name && !is_dead(acting)) hero.health = std::max(float(rpg::get_max_health(hero)) * part, 1.0f);
+	if (name == player_name) for_everyone([&] { if (!is_dead(acting)) own_hero().health = std::max(float(rpg::get_max_health(own_hero())) * part, 1.0f); });
 	else if (const std::optional<std::size_t> character = find_character(name)) simulation->get_characters()->set_health(*character, part);
 }
 
@@ -948,18 +961,28 @@ void Game::call_set_quest_status(Values parameters)
 	const auto source = quests.find(quest);
 	const world::Quest::Status* const status = source == quests.end() ? nullptr : source->second.find_status(get_text(parameters, 2));
 	if (!status) return;
-	for (const std::string& reward : status->rewards) give_reward(reward);
+	for (const std::string& reward : status->rewards) for_everyone([&] { give_reward(reward); });
 }
 
 void Game::call_add_gold(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) own_hero().gold = std::max(own_hero().gold + get_integer(parameters, 1), 0);
+	if (get_name(parameters, 0) != player_name) return;
+	const int amount = get_integer(parameters, 1);
+	const auto change = [&] { own_hero().gold = std::max(own_hero().gold + amount, 0); };
+	// everybody gets it, but only one pays
+	if (amount > 0) for_everyone(change);
+	else change();
 }
 
 void Game::call_add_items(Values parameters)
 {
 	// what others have isn't kept yet
-	if (get_name(parameters, 0) == player_name) receive({.prototype = get_name(parameters, 1), .name = {}, .amount = std::max(get_integer(parameters, 2), 1)});
+	if (get_name(parameters, 0) != player_name) return;
+	const rpg::ItemStack stack{.prototype = get_name(parameters, 1), .name = {}, .amount = std::max(get_integer(parameters, 2), 1)};
+	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+	// the group needs each thing for a quest once
+	if (prototype && (prototype->type == "QuestItem" || prototype->type == "Key")) receive(stack);
+	else for_everyone([&] { receive(stack); });
 }
 
 void Game::call_open_training(Values parameters)
@@ -1042,22 +1065,22 @@ void Game::call_remove_items(Values parameters)
 
 void Game::call_add_experience(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) give_experience(get_integer(parameters, 1));
+	if (get_name(parameters, 0) == player_name) for_everyone([&] { give_experience(get_integer(parameters, 1)); });
 }
 
 void Game::call_set_skill_level(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) rpg::set_skill_level(own_hero(), skill_data, get_text(parameters, 1), get_integer(parameters, 2));
+	if (get_name(parameters, 0) == player_name) for_everyone([&] { rpg::set_skill_level(own_hero(), skill_data, get_text(parameters, 1), get_integer(parameters, 2)); });
 }
 
 void Game::call_add_stat_points(Values parameters)
 {
-	own_hero().stat_points += std::max(get_integer(parameters, 1), 0);
+	for_everyone([&] { own_hero().stat_points += std::max(get_integer(parameters, 1), 0); });
 }
 
 void Game::call_add_skill_points(Values parameters)
 {
-	own_hero().skill_points += std::max(get_integer(parameters, 1), 0);
+	for_everyone([&] { own_hero().skill_points += std::max(get_integer(parameters, 1), 0); });
 }
 
 void Game::call_set_vitality(Values parameters)
@@ -1325,7 +1348,9 @@ void Game::call_allow_dragon(Values parameters)
 
 void Game::call_change_form(Values)
 {
-	change_form();
+	// all the same as the one whom it is about
+	const bool was_dragon = is_dragon(acting);
+	for_everyone([&] { if (is_dragon(acting) == was_dragon) change_form(); });
 }
 
 void Game::call_set_dragon_zone(Values parameters)

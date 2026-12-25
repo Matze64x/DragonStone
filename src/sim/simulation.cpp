@@ -237,6 +237,13 @@ void Simulation::kill_player(std::size_t index)
 	player.state.animation_tick = tick_count;
 }
 
+void Simulation::revive_player(std::size_t index)
+{
+	PlayerState& state = players.at(index)->state;
+	state.is_dead = false;
+	state.animation.clear();
+}
+
 void Simulation::set_flying(std::size_t player, bool is_flying)
 {
 	players.at(player)->is_flying = is_flying;

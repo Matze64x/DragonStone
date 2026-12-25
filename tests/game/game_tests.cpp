@@ -1,3 +1,4 @@
+#include <array>
 #include <algorithm>
 #include <initializer_list>
 #include <span>
@@ -138,9 +139,9 @@ std::string make_level_file()
 std::vector<std::string> read_messages(game::Game& game)
 {
 	std::vector<std::string> texts;
-	while (game.get_message())
+	while (game.get_message(0))
 	{
-		texts.push_back(game.get_message()->name + " " + game.get_message()->text);
+		texts.push_back(game.get_message(0)->name + " " + game.get_message(0)->text);
 		const game::PlayerInput input{.choice = 0};
 		game.tick(std::span(&input, 1));
 	}
@@ -209,6 +210,34 @@ TEST_CASE("players take things, open containers and put on clothes")
 		game.get_simulation()->move_player(0, {float(number * 10), 0.0f, 0.0f}, 0.0f);
 		tick({.interacts = true});
 	};
+	SECTION("everybody finds something of its own")
+	{
+		REQUIRE(game.add_player({}) == 1);
+		CHECK(game.get_player_count() == 2);
+		for (std::size_t i = 0; i < 2; i++) game.get_simulation()->move_player(i, {30.0f, float(i), 0.0f}, 0.0f);
+		const std::array both{game::PlayerInput{.interacts = true}, game::PlayerInput{.interacts = true}};
+		game.tick(both);
+		REQUIRE(game.get_open_container(0));
+		REQUIRE(game.get_open_container(1));
+		const game::PlayerInput takes{.command = game::PlayerInput::Command{.kind = Kind::TakeAll}};
+		game.tick(std::array{game::PlayerInput(), takes});
+		CHECK(game.get_hero(1).gold == 30);
+		CHECK(game.get_hero(0).gold == 0);
+		CHECK_FALSE(game.get_open_container(1));
+		CHECK(game.get_open_container(0)->size() == 2);
+		game.tick(std::array{takes, game::PlayerInput()});
+		CHECK(game.get_hero(0).gold == 30);
+		// the first one has the keys for the group
+		game.get_simulation()->move_player(1, {60.0f, 0.0f, 0.0f}, 0.0f);
+		game.tick(std::array{game::PlayerInput(), game::PlayerInput{.interacts = true}});
+		CHECK(game.get_hero(0).inventory.count("key") == 1);
+		CHECK(game.get_hero(1).inventory.count("key") == 0);
+		game.get_simulation()->move_player(1, {40.0f, 0.0f, 0.0f}, 0.0f);
+		game.tick(std::array{game::PlayerInput(), game::PlayerInput{.interacts = true}});
+		CHECK(game.get_open_container(1));
+		CHECK(game.get_hero(0).inventory.count("key") == 0);
+		return;
+	}
 	const rpg::Hero& hero = game.get_hero(0);
 	CHECK(game.get_outfit(0, false) == model::Outfit{{"torso", "Torso_Coat"}});
 
@@ -246,6 +275,54 @@ TEST_CASE("players take things, open containers and put on clothes")
 	CHECK(game.get_open_container(0));
 	CHECK(hero.inventory.count("key") == 0);
 	tick({.command = game::PlayerInput::Command{.kind = Kind::CloseContainer}});
+
+	SECTION("somebody joins")
+	{
+		REQUIRE(game.add_player({.level = 3}) == 1);
+		const auto tick_both = [&](const game::PlayerInput& first, const game::PlayerInput& second)
+		{
+			const std::array inputs{first, second};
+			game.tick(inputs);
+		};
+		const rpg::Hero& other = game.get_hero(1);
+		game.get_simulation()->move_player(0, {0.0f, 0.0f, 0.0f}, 0.0f);
+		// what others have found before is gone
+		game.get_simulation()->move_player(1, {30.0f, 0.0f, 0.0f}, 0.0f);
+		tick_both({}, {.interacts = true});
+		CHECK_FALSE(game.get_open_container(1));
+
+		// each finds something of its own, and only the one who looks sees it
+		game.get_simulation()->move_player(1, {40.0f, 0.0f, 0.0f}, 0.0f);
+		tick_both({}, {.interacts = true});
+		CHECK_FALSE(game.get_open_container(0));
+		// the chest was opened before the other one came
+		CHECK_FALSE(game.get_open_container(1));
+
+		// one falls, and the other one helps
+		tick_both({}, {});
+		game.get_simulation()->move_player(1, {1.0f, 0.0f, 0.0f}, 0.0f);
+		game.hurt_player(0, 1000000.0f);
+		CHECK(game.is_dead(0));
+		CHECK_FALSE(game.is_everybody_dead());
+		REQUIRE(game.find_target(1));
+		CHECK(game.find_target(1)->kind == game::Target::Kind::Player);
+		tick_both({}, {.interacts = true});
+		CHECK(game.get_help_progress(1));
+		for (int i = 0; i < 160; i++) tick_both({}, {});
+		CHECK_FALSE(game.is_dead(0));
+		CHECK_FALSE(game.get_simulation()->get_player(0).is_dead);
+		CHECK(hero.health > 0.0f);
+
+		// nobody is left to help
+		for (int i = 0; i < 200; i++) tick_both({}, {});
+		game.hurt_player(0, 1000000.0f);
+		game.hurt_player(1, 1000000.0f);
+		CHECK(game.is_everybody_dead());
+		for (int i = 0; i < 1000; i++) tick_both({}, {});
+		CHECK(game.is_everybody_dead());
+		CHECK(other.health == 0.0f);
+		return;
+	}
 
 	const uint64_t version = game.get_outfit_version(0);
 	tick({.command = game::PlayerInput::Command{.kind = Kind::TakeOff, .slot = "torso"}});
@@ -345,7 +422,7 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	game.tick({});
 	CHECK(get_state(0).is_dead);
 	CHECK(game.get_hero(0).experience == 13);
-	CHECK_FALSE(game.has_loot(0));
+	CHECK_FALSE(game.has_loot(0, 0));
 
 	const std::vector<std::byte> save = game::write_save(game.save());
 	fight(50.0f, 600, [&] { return game.is_dead(0); });
@@ -368,7 +445,7 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	// the body lies there, and the story isn't told again that the players come
 	CHECK(get_state(0).is_on_stage);
 	CHECK(get_state(0).is_dead);
-	CHECK_FALSE(game.get_message());
+	CHECK_FALSE(game.get_message(0));
 	CHECK(game::write_save(game.save()) == save);
 
 	// the same if the program has just been started
@@ -376,7 +453,7 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	other.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
 	other.load(game::read_save(save));
 	other.enter(level);
-	CHECK_FALSE(other.get_message());
+	CHECK_FALSE(other.get_message(0));
 	CHECK_FALSE(other.take_autosave_request());
 	CHECK(game::write_save(other.save()) == save);
 
@@ -389,8 +466,8 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	other.enter(level);
 	CHECK(other.get_simulation()->get_characters()->get_state(0).is_on_stage);
 	CHECK(other.get_simulation()->get_characters()->get_state(0).is_dead);
-	for (int i = 0; i < 600 && !other.has_loot(0); i++) other.tick({});
-	CHECK(other.has_loot(0));
+	for (int i = 0; i < 600 && !other.has_loot(0, 0); i++) other.tick({});
+	CHECK(other.has_loot(0, 0));
 }
 
 TEST_CASE("groups of enemies appear near the players and stay dead")

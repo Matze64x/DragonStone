@@ -179,6 +179,21 @@ void Characters::hold(std::size_t index, bool is_held)
 	character.order.reset();
 }
 
+void Characters::strengthen_enemies(float factor)
+{
+	constexpr CharacterId first_player = 0;
+	for (std::size_t i = 0; i < characters.size(); i++)
+	{
+		Character& character = characters[i];
+		const float wanted = are_enemies(first_player, to_id(i)) ? factor : 1.0f;
+		if (character.strength == wanted || character.state.is_dead) continue;
+		const float change = wanted / std::exchange(character.strength, wanted);
+		character.state.health *= change;
+		character.state.max_health *= change;
+		character.fighter.max_health *= change;
+	}
+}
+
 bool Characters::has_order(std::size_t index) const
 {
 	const Character& character = characters.at(index);

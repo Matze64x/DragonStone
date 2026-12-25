@@ -726,7 +726,7 @@ void GameView::draw_dialog()
 
 void GameView::draw_message()
 {
-	const std::optional<game::Message>& message = game->get_message();
+	const std::optional<game::Message>& message = game->get_message(own_player);
 	if (!message) return;
 	// the frame, and what is free in it
 	constexpr float enlargement = 1.75f;

@@ -351,7 +351,7 @@ void GameView::change_level()
 
 bool GameView::has_choices() const
 {
-	return game->get_message() || (game->get_dialog() && !game->get_dialog()->get_choices().empty());
+	return game->get_message(own_player) || (game->get_dialog() && !game->get_dialog()->get_choices().empty());
 }
 
 void GameView::read_input(const vkte::EventHandler& event_handler)
@@ -375,7 +375,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (keys.was_pressed(KeyAction::QuickSave)) save_game(context.saves.get_quick_path(), "Saved");
 	if (keys.was_pressed(KeyAction::Health)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreHealth, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Mana)) input.command = {.kind = game::PlayerInput::Command::Kind::RestoreMana, .number = 0, .slot = {}};
-	const bool is_free = !game->get_dialog() && !game->get_message() && !game->get_trade(own_player) && !game->get_workshop(own_player) && !game->is_cutscene();
+	const bool is_free = !game->get_dialog() && !game->get_message(own_player) && !game->get_trade(own_player) && !game->get_workshop(own_player) && !game->is_cutscene();
 	for (const auto& [key, wanted] : {std::pair(KeyAction::Inventory, Window::Inventory), std::pair(KeyAction::Skills, Window::Skills), std::pair(KeyAction::Map, Window::Map), std::pair(KeyAction::Quests, Window::Quests)})
 	{
 		if (!keys.was_pressed(key) || !is_free) continue;
@@ -469,7 +469,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	else if (!creation) read_input(event_handler);
 	play_skill_video(seconds);
 	seconds = std::min(seconds, max_seconds_per_frame);
-	dead_seconds = game->is_dead(own_player) ? dead_seconds + seconds : 0.0f;
+	dead_seconds = game->is_everybody_dead() ? dead_seconds + seconds : 0.0f;
 	if (dead_seconds > end_delay && !shows_menu) open_menu(MenuScreen::Page::End);
 	if (!shows_menu && !creation) remaining_seconds += seconds;
 	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video() && !game->get_creation())
@@ -531,7 +531,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	scene.adapt_exposure(is_dialog_camera ? camera.position : shown_position, seconds);
 	load_icons();
-	target = game->get_trade(own_player) || game->get_workshop(own_player) || game->get_message() || game->get_open_container(own_player) || game->get_open_shrine(own_player) ? std::nullopt : game->find_target(own_player);
+	target = game->get_trade(own_player) || game->get_workshop(own_player) || game->get_message(own_player) || game->get_open_container(own_player) || game->get_open_shrine(own_player) ? std::nullopt : game->find_target(own_player);
 	const auto get_index = [&](game::Target::Kind kind) { return target && target->kind == kind ? std::optional(target->index) : std::nullopt; };
 	std::vector<render::ModelInstance>& all = [&]() -> std::vector<render::ModelInstance>&
 	{
@@ -644,7 +644,7 @@ void GameView::update_effects(float seconds)
 		const float pitch = std::atan2(projectile.velocity.z, glm::length(glm::vec2(projectile.velocity)));
 		effects.show(std::format("projectile {}", projectile.number), projectile.impact.flight_look, glm::rotate(to_transform(projectile.position + projectile.velocity * ahead, yaw), pitch, glm::vec3(1.0f, 0.0f, 0.0f)));
 	}
-	for (const game::Game::Loot& loot : game->list_loot())
+	for (const game::Game::Loot& loot : game->list_loot(own_player))
 	{
 		constexpr float max_distance = 50.0f;
 		constexpr float floating_height = 0.5f;
@@ -848,7 +848,7 @@ void GameView::draw_game_overlay()
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
 	draw_text(insert_keys(context.keys, game->get_notice(own_player)), 0.6f, true, 0.8f);
 	if (const std::optional<float> countdown = game->get_countdown()) draw_text(std::format("{}:{:02}", int(std::ceil(*countdown)) / 60, int(std::ceil(*countdown)) % 60), 0.17f, false, 1.4f);
-	if (game->get_dialog() || game->get_message()) return;
+	if (game->get_dialog() || game->get_message(own_player)) return;
 	std::string remark;
 	for (const std::unique_ptr<game::DialogPlayer>& player : game->get_remarks())
 	{
@@ -1014,6 +1014,11 @@ void GameView::draw_target()
 		action = is_dead ? "Search" : "Talk";
 		if (is_dead && !name.empty()) name += " (dead)";
 		place = all.get_state(target->index).position + glm::vec3(0.0f, 0.0f, is_dead ? 0.6f : all.get_source(target->index).height + 0.25f);
+	}
+	else if (target->kind == game::Target::Kind::Player)
+	{
+		action = "Help up";
+		place = game->get_simulation()->get_player(target->index).position + glm::vec3(0.0f, 0.0f, 0.8f);
 	}
 	else
 	{

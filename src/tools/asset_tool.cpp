@@ -910,7 +910,7 @@ private:
 		constexpr int max_steps = 10000;
 		for (int i = 0; i < max_steps; i++)
 		{
-			if (game.get_level_request() || (!game.get_dialog() && !game.get_message() && !game.get_trade(0) && !game.get_workshop(0) && !game.is_cutscene())) return;
+			if (game.get_level_request() || (!game.get_dialog() && !game.get_message(0) && !game.get_trade(0) && !game.get_workshop(0) && !game.is_cutscene())) return;
 			if (game.get_workshop(0))
 			{
 				check_workshop();
@@ -922,12 +922,12 @@ private:
 				continue;
 			}
 			game::PlayerInput input{.skips = true};
-			if (!game.get_dialog() && !game.get_message())
+			if (!game.get_dialog() && !game.get_message(0))
 			{
 				tick(input);
 				continue;
 			}
-			if (game.get_message()) input.choice = uint32_t(random.next_int(0, int(game.get_message()->buttons.size()) - 1));
+			if (game.get_message(0)) input.choice = uint32_t(random.next_int(0, int(game.get_message(0)->buttons.size()) - 1));
 			else if (const std::size_t count = game.get_dialog()->get_choices().size(); count > 0) input.choice = uint32_t(random.next_int(0, int(count) - 1));
 			else line_count++;
 			tick(input);

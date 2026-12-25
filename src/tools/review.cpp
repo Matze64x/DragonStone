@@ -74,7 +74,7 @@ public:
 				game.end_video();
 			}
 			if (game.get_creation()) game.end_creation();
-			const bool is_busy = game.get_dialog() || game.get_message() || game.is_cutscene() || game.get_camera_shot();
+			const bool is_busy = game.get_dialog() || game.get_message(0) || game.is_cutscene() || game.get_camera_shot();
 			if (const game::DialogPlayer* const dialog = game.get_dialog(); dialog && dialog->get_dialog().name != last_dialog)
 			{
 				last_dialog = dialog->get_dialog().name;
@@ -116,7 +116,7 @@ public:
 				else game.send_story_command(command);
 			}
 			if (!followed.empty()) follow(game, followed, tick, defends);
-			const std::string message = game.get_message() ? game.get_message()->text : std::string();
+			const std::string message = game.get_message(0) ? game.get_message(0)->text : std::string();
 			if (std::exchange(last_message, message) != message && !message.empty()) tell(tick, std::format("MESSAGE {}", message.substr(0, 100)));
 			if (std::exchange(was_dead, game.is_dead(0)) != was_dead) tell(tick, was_dead ? "GAME OVER" : "the player lives again");
 			game::PlayerInput input{.skips = true, .choice = 0};
@@ -280,7 +280,7 @@ private:
 		constexpr int max_ticks = 4000;
 		for (int i = 0; i < max_ticks && !game.get_level_request(); i++)
 		{
-			const bool is_busy = game.get_dialog() || game.get_message() || game.is_cutscene() || game.get_camera_shot() || game.get_video() || game.get_creation();
+			const bool is_busy = game.get_dialog() || game.get_message(0) || game.is_cutscene() || game.get_camera_shot() || game.get_video() || game.get_creation();
 			if (!is_busy) return;
 			if (game.get_video()) game.end_video();
 			if (game.get_creation()) game.end_creation();

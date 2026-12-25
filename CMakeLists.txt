@@ -28,6 +28,13 @@ set(CMAKE_SKIP_INSTALL_ALL_DEPENDENCY ON)
 
 option(ENGINE_SANITIZE "Build the engine's own code with address and undefined behavior sanitizers" OFF)
 
+# with debug information, CMake only lets the compiler inline what asks for it, which makes everything slower
+if (MSVC)
+	foreach (language C CXX)
+		string(REPLACE "/Ob1" "/Ob3" CMAKE_${language}_FLAGS_RELWITHDEBINFO "${CMAKE_${language}_FLAGS_RELWITHDEBINFO}")
+	endforeach()
+endif()
+
 find_program(CCACHE_PROGRAM ccache)
 if (CCACHE_PROGRAM)
 	set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})

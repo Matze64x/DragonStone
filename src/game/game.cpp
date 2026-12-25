@@ -611,8 +611,7 @@ void Game::answer_message(uint32_t button)
 		next_messages.pop_front();
 	}
 	if (is_offer) return take_offer(button);
-	// the first one is yes
-	raise("EngineMessageBoxClosed", {std::string(engine_object), name, int32_t(button == 0 ? 1 : 0)});
+	raise("EngineMessageBoxClosed", {std::string(engine_object), name, int32_t(button)});
 }
 
 std::optional<Target> Game::find_target(std::size_t player) const

@@ -548,7 +548,7 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	{
 		const profile::Scope scope("update: characters");
-		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
+		characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position, game->is_dragon() && !game->get_dialog() && !game->get_camera_shot() && !game->is_cutscene());
 	}
 	focus = shows_menu ? std::nullopt : game->find_focus(own_player, last_aim);
 	characters.add_instances(all, focus ? focus : get_index(game::Target::Kind::Character));

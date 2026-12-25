@@ -33,7 +33,8 @@ public:
 	// Before every tick of the simulation. Loads the models of new characters.
 	void remember(const sim::Characters& characters);
 	// after the ticks; part is how far it is from the last to the next one
-	void update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position);
+	// Without those on the ground, if a dragon flies: they are too small for it, and it can't do anything to them.
+	void update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position, bool hides_ground);
 	// What should be heard of a character since the last call. Empty for those that can't be seen.
 	std::vector<CharacterView::Cue> take_cues(std::size_t character) { return character < shown.size() && shown[character].view ? shown[character].view->take_cues() : std::vector<CharacterView::Cue>(); }
 	// valid until the next update

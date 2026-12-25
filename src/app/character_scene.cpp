@@ -118,7 +118,7 @@ void CharacterScene::remember(const sim::Characters& characters)
 	}
 }
 
-void CharacterScene::update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position)
+void CharacterScene::update(const sim::Characters& characters, float part, float seconds, glm::vec3 camera_position, bool hides_ground)
 {
 	// further than that in a moment, it didn't walk
 	constexpr float max_step = 1.0f;
@@ -134,7 +134,8 @@ void CharacterScene::update(const sim::Characters& characters, float part, float
 		}
 		character.position = glm::distance(character.last_position, state.position) < max_step ? glm::mix(character.last_position, state.position, part) : state.position;
 		character.yaw = character.last_yaw + std::remainder(state.yaw - character.last_yaw, 2.0f * std::numbers::pi_v<float>) * part;
-		character.is_visible = character.view && state.is_on_stage && !(state.is_dead && state.animation.empty()) && glm::distance(camera_position, character.position) < source.max_distance;
+		const bool is_hidden = hides_ground && !source.flies && !source.building;
+		character.is_visible = character.view && !is_hidden && state.is_on_stage && !(state.is_dead && state.animation.empty()) && glm::distance(camera_position, character.position) < source.max_distance;
 		if (character.is_visible) character.view->update({.speed = state.speed, .walking_speed = source.walking_speed, .running_speed = source.running_speed, .animation = state.animation, .animation_start = state.animation_tick, .ending = state.is_fighting && !source.weapon.empty() ? "_" + source.weapon : std::string(), .is_dead = state.is_dead}, seconds);
 	}
 }

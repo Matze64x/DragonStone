@@ -983,6 +983,7 @@ private:
 	void call_cutscene_stop(Values parameters);
 	void call_autosave(Values) { wants_autosave = true; }
 	void call_nothing(Values) {}
+	void call_clear_notice(Values) { notice.clear(); }
 	void add_sound(Sound sound);
 	// one of an item, everywhere or at its place
 	void add_item_sound(const std::string& prototype, std::string_view what, const std::string& item = {});

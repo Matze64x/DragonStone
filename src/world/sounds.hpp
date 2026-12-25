@@ -50,6 +50,8 @@ struct LevelSounds
 LevelSounds load_level_sounds(const formats::GameFiles& files, Episode episode, std::string_view level_directory);
 // What the ground of each texture is called in the names of sounds, such as "GRASS". The textures are in lower case, without the end of the file's name.
 std::unordered_map<std::string, std::string> load_ground_names(const formats::GameFiles& files);
+// The same for one texture. Many that the ground is painted with aren't in the list of the original; those are told by the words in their names. Empty if nothing fits.
+std::string find_ground_name(const std::unordered_map<std::string, std::string>& names, const std::string& texture);
 // the closest place in it
 glm::vec3 find_closest(const Area& area, glm::vec3 position);
 // The banks with what is said in a dialog, which has the names of the sounds. Empty if it is silent.

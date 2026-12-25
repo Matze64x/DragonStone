@@ -30,6 +30,7 @@ add_executable(formats_tests
 	formats/spt_tests.cpp
 	formats/spt_writer.cpp
 	formats/spt_writer.hpp
+	formats/texel_tests.cpp
 	formats/xml_document_tests.cpp
 	formats/xml_writer.cpp
 	formats/xml_writer.hpp

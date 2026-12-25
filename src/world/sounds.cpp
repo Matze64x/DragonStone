@@ -1,9 +1,11 @@
 #include "world/sounds.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 
@@ -134,6 +136,14 @@ std::unordered_map<std::string, std::string> load_ground_names(const formats::Ga
 		for (const formats::XmlElement pattern : patterns->get_children()) names.try_emplace(formats::to_lower(pattern.find_attribute("TextureFilename").value_or("")), material.find_attribute("SoundEvent").value_or(""));
 	}
 	return names;
+}
+
+std::string find_ground_name(const std::unordered_map<std::string, std::string>& names, const std::string& texture)
+{
+	constexpr std::array<std::pair<std::string_view, std::string_view>, 14> words{{{"moss", "GRASS"}, {"grass", "GRASS"}, {"leaves", "GRASS"}, {"pebble", "PEBBLES2"}, {"gravel", "PEBBLES2"}, {"stones", "PEBBLES2"}, {"mud", "MUD"}, {"sand", "SAND"}, {"snow", "SOFT"}, {"lava", "LAVA"}, {"rock", "ROCK"}, {"dirt", "DIRT_DRY"}, {"soil", "DIRT_DRY"}, {"earth", "DIRT_DRY"}}};
+	if (const auto name = names.find(texture); name != names.end()) return name->second;
+	const auto word = std::ranges::find_if(words, [&](const auto& entry) { return texture.contains(entry.first); });
+	return word == words.end() ? std::string() : std::string(word->second);
 }
 
 glm::vec3 find_closest(const Area& area, glm::vec3 position)

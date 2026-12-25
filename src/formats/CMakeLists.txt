@@ -38,6 +38,8 @@ add_library(formats STATIC
 	sound_objects.hpp
 	spt.cpp
 	spt.hpp
+	texel.cpp
+	texel.hpp
 	text.cpp
 	text.hpp
 	xml_document.cpp

@@ -1,8 +1,10 @@
 #include "sim/geometry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -10,6 +12,7 @@
 
 #include <glm/glm.hpp>
 
+#include "formats/texel.hpp"
 #include "formats/text.hpp"
 #include "world/buildings.hpp"
 
@@ -17,14 +20,36 @@ namespace sim
 {
 namespace
 {
-std::string find_texture(const model::Material& material)
+std::string get_short_name(const model::Texture& texture)
 {
-	// of the painted ground, the layer that is everywhere
-	const model::Texture* const texture = material.ground && !material.ground->layers.empty() ? &material.ground->layers.front().color : material.color ? &*material.color : nullptr;
-	if (!texture) return {};
-	std::string name = formats::to_lower(texture->name);
+	std::string name = formats::to_lower(texture.name);
 	name.erase(0, name.find_last_of("/\\") + 1);
 	return name.substr(0, name.rfind('.'));
+}
+
+// The layer of a painted ground that one sees most of. It is drawn from the highest one down, like in ground.frag.slang.
+std::size_t find_top_layer(const model::Ground& ground, glm::vec2 uv)
+{
+	std::array<std::array<float, 4>, 2> strengths{};
+	for (std::size_t i = 0; i < strengths.size(); i++)
+	{
+		if (ground.masks[i] && ground.masks[i]->pixels) strengths[i] = formats::read_texel(*ground.masks[i]->pixels, uv.x, uv.y);
+	}
+	std::size_t best = 0;
+	float best_strength = 0.0f;
+	float rest = 1.0f;
+	for (std::size_t i = ground.layers.size(); i-- > 0;)
+	{
+		const std::optional<uint32_t> channel = ground.layers[i].mask_channel;
+		const float strength = channel ? strengths.at(*channel / 4)[*channel % 4] * rest : rest;
+		if (strength > best_strength)
+		{
+			best = i;
+			best_strength = strength;
+		}
+		rest -= strength;
+	}
+	return best;
 }
 
 // large things that nobody can carry away
@@ -59,9 +84,25 @@ Geometry build_geometry(const world::Level& level)
 			const glm::mat4& place = node_places[mesh.node];
 			for (const model::Vertex& vertex : mesh.vertices) meshes[i].vertices.push_back(glm::vec3(place * glm::vec4(vertex.position, 1.0f)));
 			for (const uint32_t index : mesh.indices) meshes[i].indices.push_back(first + index);
-			const auto [texture, is_new] = textures.try_emplace(find_texture(material), uint32_t(geometry.textures.size()));
-			if (is_new) geometry.textures.push_back(texture->first);
-			meshes[i].textures.resize(meshes[i].indices.size() / 3, texture->second);
+			const auto get_number = [&](const model::Texture& texture)
+			{
+				const auto [entry, is_new] = textures.try_emplace(get_short_name(texture), uint32_t(geometry.textures.size()));
+				if (is_new) geometry.textures.push_back(entry->first);
+				return entry->second;
+			};
+			std::vector<uint32_t>& mesh_textures = meshes[i].textures;
+			if (!material.ground || material.ground->layers.empty())
+			{
+				mesh_textures.resize(meshes[i].indices.size() / 3, material.color ? get_number(*material.color) : 0);
+				continue;
+			}
+			std::vector<uint32_t> layers;
+			for (const model::Ground::Layer& layer : material.ground->layers) layers.push_back(get_number(layer.color));
+			for (std::size_t j = 0; j + 2 < mesh.indices.size(); j += 3)
+			{
+				const glm::vec2 middle = (mesh.vertices[mesh.indices[j]].uv + mesh.vertices[mesh.indices[j + 1]].uv + mesh.vertices[mesh.indices[j + 2]].uv) / 3.0f;
+				mesh_textures.push_back(layers[find_top_layer(*material.ground, middle)]);
+			}
 		}
 	}
 	const auto add_placement = [&](std::size_t model, const glm::mat4& transform, bool is_door, std::string name)

@@ -157,8 +157,8 @@ void GameSounds::play_cues(const std::vector<CharacterView::Cue>& cues, const st
 		if (cue.is_animation && !weapon.empty()) events.insert(events.begin(), events.front() + weapon);
 		if (!cue.is_animation)
 		{
-			const auto ground = ground_names.find(collision.find_ground_texture(position));
-			if (ground != ground_names.end()) events.insert(events.begin(), std::format("{}_{}", events.front(), ground->second));
+			const std::string ground = world::find_ground_name(ground_names, collision.find_ground_texture(position));
+			if (!ground.empty()) events.insert(events.begin(), std::format("{}_{}", events.front(), ground));
 		}
 		// the player's character has the voice of the others
 		if (tag == player_tag) events.push_back(std::format("{}_{}", is_female ? "HumanFemale" : "HumanMale", cue.name));

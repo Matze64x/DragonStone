@@ -229,6 +229,8 @@ void Game::add_story_calls()
 		{"ItemAllowPlayerReaction", &Game::call_item_set_can_interact},
 		// what only makes sense for the original
 		{"EngineSetFallOffSystem", &Game::call_nothing},
+		{"EngineMapItemToButton", &Game::call_nothing},
+		{"EngineFlushNotifications", &Game::call_clear_notice},
 		{"EngineEnableHintCategory", &Game::call_nothing},
 		// players may choose what is in their hands whenever they want
 		{"EngineMapWeaponSetToButton", &Game::call_nothing},

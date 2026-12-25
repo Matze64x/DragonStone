@@ -173,7 +173,7 @@ TEST_CASE("players take things, open containers and put on clothes")
 {
 	const std::string episode = "Episodes\\Episode_1_Extended\\";
 	const TestElement prototypes = make_element("Items", {}, {
-		make_element("item", {{"UUID", "Apple"}, {"ItemType", "Consumable"}, {"CanPickUp", "1"}, {"CanInteract", "1"}}),
+		make_element("item", {{"UUID", "Apple"}, {"FlavourText", "Red\\n\\nand round"}, {"ItemType", "Consumable"}, {"CanPickUp", "1"}, {"CanInteract", "1"}}),
 		make_element("item", {{"UUID", "Coat"}, {"ItemType", "Armor"}, {"CanPickUp", "1"}, {"VisualUUID", "CoatVisual"}}, {make_element("preferredslots", {}, {make_element("preferredslot", {{"PreferredSlot", "torso"}})})}),
 		make_element("item", {{"UUID", "IT_Gold"}, {"ItemType", "Gold"}}),
 		make_element("item", {{"UUID", "Key"}, {"ItemType", "Key"}, {"CanPickUp", "1"}}),
@@ -211,6 +211,8 @@ TEST_CASE("players take things, open containers and put on clothes")
 		game.get_simulation()->move_player(0, {float(number * 10), 0.0f, 0.0f}, 0.0f);
 		tick({.interacts = true});
 	};
+	CHECK(game.get_item_data().find("apple")->description == "Red\n\nand round");
+
 	enum class Variant
 	{
 		Alone,

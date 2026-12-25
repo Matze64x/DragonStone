@@ -19,6 +19,13 @@ std::string get_text(const formats::XmlElement& element, std::string_view name)
 	return std::string(element.find_attribute(name).value_or(""));
 }
 
+// some texts have "\n" where a new line begins
+std::string break_lines(std::string text)
+{
+	for (std::size_t position = text.find("\\n"); position != std::string::npos; position = text.find("\\n", position + 1)) text.replace(position, 2, "\n");
+	return text;
+}
+
 std::string get_key(const formats::XmlElement& element, std::string_view name)
 {
 	return formats::to_lower(element.find_attribute(name).value_or(""));
@@ -108,7 +115,7 @@ std::unordered_map<std::string, ItemEffect> read_effects(const formats::GameFile
 
 ItemPrototype read_prototype(const formats::XmlElement& source)
 {
-	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = get_text(source, "FlavourText"), .model_file = {}, .mesh = {}, .icon = {}, .sound_tag = get_text(source, "SoundTag"), .slots = {}};
+	ItemPrototype prototype{.name = get_text(source, "UUID"), .type = get_text(source, "ItemType"), .sub_type = get_text(source, "ItemSubType"), .title = get_text(source, "Name"), .description = break_lines(get_text(source, "FlavourText")), .model_file = {}, .mesh = {}, .icon = {}, .sound_tag = get_text(source, "SoundTag"), .slots = {}};
 	prototype.can_pick_up = get_integer(source, "CanPickUp") != 0;
 	prototype.book = get_text(source, "BookContentUUID");
 	prototype.can_be_used = get_integer(source, "CanInteract") != 0;

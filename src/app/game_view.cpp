@@ -364,6 +364,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	if (keys.was_pressed(KeyAction::Menu))
 	{
 		if (context.cheats.is_open()) context.cheats.set_open(false);
+		else if (picked_slot) picked_slot.reset();
 		else if (game->get_workshop(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseWorkshop, .number = 0, .slot = {}};
 		else if (game->get_trade(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseTrade, .number = 0, .slot = {}};
 		else if (game->get_open_container(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::CloseContainer, .number = 0, .slot = {}};
@@ -384,6 +385,11 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		open_window(window == wanted ? Window::None : wanted);
 	}
 	if (!is_free) window = Window::None;
+	if (window != Window::Skills && window != Window::Inventory)
+	{
+		picked_slot.reset();
+		dragged.clear();
+	}
 	if (window != Window::Inventory) book.reset();
 	if (keys.was_pressed(KeyAction::Dragon)) input.command = {.kind = game::PlayerInput::Command::Kind::ChangeForm, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::SwitchWeapons)) input.command = {.kind = game::PlayerInput::Command::Kind::SwitchWeapons, .number = 0, .slot = {}};
@@ -423,9 +429,9 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	for (std::size_t i = 0; i < skill_key_count; i++)
 	{
 		if (!keys.was_pressed(KeyAction(std::size_t(KeyAction::Skill1) + i))) continue;
-		// in the window for skills, it puts one there
+		// in these windows, it puts something there
 		if (has_choices()) input.choice = uint32_t(i);
-		else if (window != Window::Skills) input.skill = uint32_t(i);
+		else if (window != Window::Skills && window != Window::Inventory) input.skill = uint32_t(i);
 	}
 }
 
@@ -612,6 +618,13 @@ void GameView::update_effects(float seconds)
 		if (!place) return std::nullopt;
 		return effect.carrier == game::Effect::Carrier::Character ? to_character(place->position, place->yaw) : to_transform(place->position, place->yaw);
 	};
+	std::vector<GameSounds::ShownEffect> shown;
+	// also with what is heard of it
+	const auto show = [&](std::string key, const std::string& name, const glm::mat4& transform)
+	{
+		effects.show(key, name, transform);
+		shown.push_back({.key = std::move(key), .name = name, .position = glm::vec3(transform[3])});
+	};
 	effects.set_original(context.cheats.shows_original_effects());
 	for (game::Effect& effect : game->take_effects())
 	{
@@ -627,6 +640,7 @@ void GameView::update_effects(float seconds)
 			effects.burst(effect.name, *transform, *effect.ground);
 			continue;
 		}
+		if (transform) sounds.begin_effect(effect.name, glm::vec3((*transform)[3]));
 		const uint64_t number = transform ? effects.begin(effect.name, *transform) : 0;
 		if (number != 0 && effect.carrier == game::Effect::Carrier::Character) carried_effects.emplace_back(number, std::move(effect));
 	}
@@ -637,7 +651,7 @@ void GameView::update_effects(float seconds)
 	});
 	for (const game::LastingEffect& lasting : game->get_lasting_effects())
 	{
-		if (const std::optional<glm::mat4> transform = find_transform(lasting.effect)) effects.show(std::format("story {} {} {}", int(lasting.effect.carrier), lasting.effect.object, lasting.effect.name), lasting.effect.name, *transform);
+		if (const std::optional<glm::mat4> transform = find_transform(lasting.effect)) show(std::format("story {} {} {}", int(lasting.effect.carrier), lasting.effect.object, lasting.effect.name), lasting.effect.name, *transform);
 	}
 	const sim::Characters& all = *game->get_simulation()->get_characters();
 	const float ahead = remaining_seconds - sim::seconds_per_tick;
@@ -645,13 +659,14 @@ void GameView::update_effects(float seconds)
 	{
 		const float yaw = std::atan2(projectile.velocity.x, projectile.velocity.y);
 		const float pitch = std::atan2(projectile.velocity.z, glm::length(glm::vec2(projectile.velocity)));
-		effects.show(std::format("projectile {}", projectile.number), projectile.impact.flight_look, glm::rotate(to_transform(projectile.position + projectile.velocity * ahead, yaw), pitch, glm::vec3(1.0f, 0.0f, 0.0f)));
+		show(std::format("projectile {}", projectile.number), projectile.impact.flight_look, glm::rotate(to_transform(projectile.position + projectile.velocity * ahead, yaw), pitch, glm::vec3(1.0f, 0.0f, 0.0f)));
 	}
 	for (const game::Game::Loot& loot : game->list_loot(own_player))
 	{
 		constexpr float max_distance = 50.0f;
 		constexpr float floating_height = 0.5f;
-		if (glm::distance(loot.position, shown_position) < max_distance) effects.show("loot " + loot.id, "Win32/Items/IT_Loot/IT_Loot_Bag_A.item", to_transform(loot.position + glm::vec3(0.0f, 0.0f, floating_height), 0.0f));
+		// not between the character and its picture in the inventory
+		if (window != Window::Inventory && glm::distance(loot.position, shown_position) < max_distance) effects.show("loot " + loot.id, "Win32/Items/IT_Loot/IT_Loot_Bag_A.item", to_transform(loot.position + glm::vec3(0.0f, 0.0f, floating_height), 0.0f));
 	}
 	for (const game::Game::Waypoint& waypoint : game->list_waypoints())
 	{
@@ -663,16 +678,17 @@ void GameView::update_effects(float seconds)
 		constexpr float lean = 0.9f;
 		effects.show(std::format("waypoint {:.0f} {:.0f} {:.0f}", waypoint.position.x, waypoint.position.y, waypoint.position.z), std::format("Win32/Scenery/Scenery/P_Gameplay/{}.item", waypoint.scenery), glm::rotate(to_transform(waypoint.position, yaw), pitch - lean, glm::vec3(1.0f, 0.0f, 0.0f)));
 	}
-	for (const sim::Zone& zone : all.get_zones()) effects.show(std::format("zone {}", zone.number), "Firewall", to_transform(zone.position, 0.0f));
+	for (const sim::Zone& zone : all.get_zones()) show(std::format("zone {}", zone.number), "Firewall", to_transform(zone.position, 0.0f));
 	for (std::size_t i = 0; i < all.get_count(); i++)
 	{
 		const sim::CharacterState& state = all.get_state(i);
-		for (const std::string& look : state.is_dead || !state.is_on_stage ? std::vector<std::string>() : all.get_looks(i)) effects.show(std::format("condition {} {}", i, look), look + "_Active", to_character(state.position, state.yaw));
+		for (const std::string& look : state.is_dead || !state.is_on_stage ? std::vector<std::string>() : all.get_looks(i)) show(std::format("condition {} {}", i, look), look + "_Active", to_character(state.position, state.yaw));
 	}
 	const std::vector<rpg::ActiveEffect>& own = game->get_hero(own_player).effects;
-	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "healing"; })) effects.show("healing", "Healing_Active", to_character(shown_position, shown_yaw));
-	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "hiding"; })) effects.show("hiding", "Invisibility_Active", to_character(shown_position, shown_yaw));
-	for (const std::string& look : game->get_burn_looks(own_player)) effects.show("burn " + look, look + "_Active", to_character(shown_position, shown_yaw));
+	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "healing"; })) show("healing", "Healing_Active", to_character(shown_position, shown_yaw));
+	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "hiding"; })) show("hiding", "Invisibility_Active", to_character(shown_position, shown_yaw));
+	for (const std::string& look : game->get_burn_looks(own_player)) show("burn " + look, look + "_Active", to_character(shown_position, shown_yaw));
+	sounds.update_effects(shown);
 	effects.update(camera.position, seconds);
 	collect_lamps();
 	update_tint(seconds);
@@ -835,6 +851,11 @@ void GameView::draw_game_overlay()
 	draw_message();
 	if (window != Window::None)
 	{
+		// nothing behind the list for a slot can be clicked
+		ImVec2& mouse = ImGui::GetIO().MousePos;
+		const ImVec2 real_mouse = mouse;
+		const bool was_picking = picked_slot.has_value();
+		if (was_picking) mouse = ImVec2(-10000.0f, -10000.0f);
 		switch (window)
 		{
 			case Window::None: break;
@@ -843,7 +864,12 @@ void GameView::draw_game_overlay()
 			case Window::Map: draw_map(); break;
 			case Window::Quests: draw_quests(); break;
 		}
-		return draw_window_tabs();
+		if ((window == Window::Skills || window == Window::Inventory) && !book) draw_skill_bar(window == Window::Skills ? *ImGui::GetForegroundDrawList() : *ImGui::GetBackgroundDrawList(), true);
+		draw_window_tabs();
+		mouse = real_mouse;
+		// the click that opened it isn't one beside it
+		if (was_picking) draw_slot_picker();
+		return;
 	}
 	draw_fight();
 	if (game->get_open_container(own_player)) draw_container();
@@ -919,7 +945,7 @@ void GameView::draw_fight()
 		escort_y += unit * 1.8f;
 	}
 	draw_hero_bars();
-	draw_skill_bar();
+	draw_skill_bar(*ImGui::GetBackgroundDrawList(), false);
 	if (weapon_ending == "_bow" && holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
 	// a red shade for a moment after a blow
 	constexpr float shade_ticks = 20.0f;

@@ -34,6 +34,13 @@ void put_into_slot(Hero& hero, const std::string& name)
 	const auto free = std::ranges::find(hero.slots, std::string());
 	if (free != hero.slots.end()) *free = name;
 }
+
+// how much of a skill the hero didn't pay for
+int get_given_level(const Hero& hero, const world::Skill& skill, const std::string& key)
+{
+	const auto given = hero.given_skills.find(key);
+	return std::max({given == hero.given_skills.end() ? 0 : given->second, skill.place ? skill.first_level : 0, key == given_skill ? 1 : 0});
+}
 } // namespace
 
 void begin_skills(Hero& hero, const world::SkillData& data)
@@ -94,6 +101,33 @@ bool learn(Hero& hero, const world::SkillData& data, const std::string& name)
 	return true;
 }
 
+bool can_unlearn(const Hero& hero, const world::SkillData& data, const std::string& name)
+{
+	const world::Skill* const skill = data.find(name);
+	return skill && get_learned_level(hero, name) > get_given_level(hero, *skill, formats::to_lower(name));
+}
+
+bool unlearn(Hero& hero, const world::SkillData& data, const std::string& name)
+{
+	if (!can_unlearn(hero, data, name)) return false;
+	// the points of a dragon are counted from its skills
+	if (!is_dragon_skill(name)) hero.skill_points++;
+	set_skill_level(hero, data, name, get_learned_level(hero, name) - 1);
+	return true;
+}
+
+void give_skill_level(Hero& hero, const world::SkillData& data, const std::string& name, int level)
+{
+	const std::string key = formats::to_lower(name);
+	const int before = get_learned_level(hero, name);
+	set_skill_level(hero, data, name, level);
+	const int now = get_learned_level(hero, name);
+	const auto known = hero.given_skills.find(key);
+	const int given = std::clamp((known == hero.given_skills.end() ? 0 : known->second) + now - before, 0, now);
+	if (given > 0) hero.given_skills[key] = given;
+	else hero.given_skills.erase(key);
+}
+
 void set_skill_level(Hero& hero, const world::SkillData& data, const std::string& name, int level)
 {
 	const world::Skill* const skill = data.find(name);
@@ -102,8 +136,10 @@ void set_skill_level(Hero& hero, const world::SkillData& data, const std::string
 	level = std::clamp(level, 0, int(skill->levels.size()));
 	if (level > 0)
 	{
+		const bool is_new = !hero.skills.contains(key);
 		hero.skills[key] = level;
-		if (is_active(skill->levels.front()) && !is_dragon_skill(key)) put_into_slot(hero, key);
+		// players may have taken it out of its slot
+		if (is_new && is_active(skill->levels.front()) && !is_dragon_skill(key)) put_into_slot(hero, key);
 		return;
 	}
 	hero.skills.erase(key);
@@ -162,7 +198,7 @@ int get_dragon_points(const Hero& hero, const world::SkillData& data)
 	for (const auto& [name, level] : hero.skills)
 	{
 		const world::Skill* const skill = is_dragon_skill(name) ? data.find(name) : nullptr;
-		if (skill && skill->place) points -= std::max(level - skill->first_level, 0);
+		if (skill && skill->place) points -= std::max(level - get_given_level(hero, *skill, name), 0);
 	}
 	return std::max(points, 0);
 }
@@ -174,7 +210,7 @@ std::array<std::string, 8> get_slots(const Hero& hero)
 	{
 		slots = hero.slots;
 		// without the item that gave it, a skill is gone
-		std::ranges::replace_if(slots, [&](const std::string& name) { return !name.empty() && get_skill_level(hero, name) == 0; }, std::string());
+		std::ranges::replace_if(slots, [&](const std::string& name) { return !name.empty() && !name.starts_with(item_slot_start) && get_skill_level(hero, name) == 0; }, std::string());
 		return slots;
 	}
 	for (std::size_t i = 0; i < dragon_slots.size(); i++)

@@ -62,6 +62,8 @@ struct Hero
 	// the meshes for these; the usual ones if they are empty
 	std::string head;
 	std::string hair;
+	// the bank with what the hero shouts; the usual one of the gender if it is empty
+	std::string voice;
 	int level = 1;
 	int64_t experience = 0;
 	int stat_points = 0;
@@ -75,9 +77,11 @@ struct Hero
 	Inventory inventory;
 	// their levels, by the name in lower case
 	std::map<std::string, int> skills;
+	// how many of these levels were gifts of the story instead of bought with points
+	std::map<std::string, int> given_skills;
 	// how far those can be learned that somebody has taught more about
 	std::map<std::string, int> skill_caps;
-	// what the number keys use, by the name; empty for nothing
+	// What the number keys use: the name of a skill, or of an item with item_slot_start in front of it. Empty for nothing.
 	std::array<std::string, 8> slots;
 	// The weapons of the other set, as they are in the bag; and whether the second set is in the hands.
 	std::vector<ItemStack> other_weapons;

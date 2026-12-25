@@ -22,21 +22,6 @@ constexpr ImU32 text_color = IM_COL32(222, 205, 170, 255);
 constexpr ImU32 title_color = IM_COL32(255, 200, 110, 255);
 constexpr ImU32 dark_color = IM_COL32(140, 130, 112, 255);
 
-// The meshes for players among those of a directory. The first one is empty, for the usual one.
-std::vector<std::string> find_meshes(const formats::GameFiles& files, std::string_view directory, std::string_view start)
-{
-	const std::string path = formats::to_lower(std::format("{}{}", directory, start));
-	std::vector<std::string> meshes{std::string()};
-	for (const formats::GameFiles::Entry& entry : files.get_entries())
-	{
-		if (!formats::normalize_path(entry.name).starts_with(path)) continue;
-		const std::string_view name = std::string_view(entry.name).substr(directory.size());
-		meshes.emplace_back(name.substr(0, name.rfind('.')));
-	}
-	std::ranges::sort(meshes);
-	return meshes;
-}
-
 void draw_centered(ImDrawList& list, ImFont& font, float size, ImVec2 middle, ImU32 color, const std::string& text)
 {
 	const ImVec2 extent = font.CalcTextSizeA(size, 10000.0f, 0.0f, text.c_str());
@@ -46,19 +31,31 @@ void draw_centered(ImDrawList& list, ImFont& font, float size, ImVec2 middle, Im
 
 void GameView::begin_creation()
 {
-	constexpr std::string_view male = "Win32/Characters/HumanMale/Meshes/";
-	constexpr std::string_view female = "Win32/Characters/HumanFemale/Meshes/";
 	creation.emplace();
-	creation->heads = {find_meshes(files, male, "Hero_M_Head_"), find_meshes(files, female, "Hero_F_Head_")};
-	creation->hairs = {find_meshes(files, male, "Hero_M_Hair_"), find_meshes(files, female, "Hero_F_Hair_")};
+	creation->looks = world::load_hero_looks(files);
 	// beginning with how the hero looks now
 	const rpg::Hero& hero = game->get_hero(own_player);
 	creation->is_female = hero.is_female;
-	const std::size_t kind = hero.is_female ? 1 : 0;
-	const auto find = [](const std::vector<std::string>& all, const std::string& name) { const auto found = std::ranges::find(all, name); return found == all.end() ? 0 : std::size_t(found - all.begin()); };
-	creation->head = find(creation->heads[kind], hero.head);
-	creation->hair = find(creation->hairs[kind], hero.hair);
+	const world::HeroLooks& looks = creation->looks[hero.is_female ? 1 : 0];
+	const auto find = [](const std::vector<world::HeroLooks::Choice>& all, const std::string& name) { const auto found = std::ranges::find(all, name, &world::HeroLooks::Choice::name); return found == all.end() ? 0 : std::size_t(found - all.begin()); };
+	creation->head = find(looks.faces, hero.head);
+	creation->voice = find(looks.voices, hero.voice);
+	for (std::size_t i = 0; i < looks.hairs.size(); i++)
+	{
+		if (!std::ranges::contains(looks.hairs[i].colors, hero.hair, &world::HeroLooks::Choice::name)) continue;
+		creation->hair = i;
+		creation->hair_color = find(looks.hairs[i].colors, hero.hair);
+	}
+	context.sounds.load_bank("TestVoices");
+	if (hero.head.empty()) choose_look();
 	if (episode == world::Episode::FlamesOfVengeance && game->get_creation() == game::Game::Creation::New) creation->presets = world::load_hero_presets(files);
+}
+
+void GameView::choose_look()
+{
+	const world::HeroLooks& looks = creation->looks[creation->is_female ? 1 : 0];
+	const auto get_name = [](const std::vector<world::HeroLooks::Choice>& all, std::size_t index) { return index < all.size() ? all[index].name : std::string(); };
+	game->set_hero_look(creation->is_female, get_name(looks.faces, creation->head), creation->hair < looks.hairs.size() ? get_name(looks.hairs[creation->hair].colors, creation->hair_color) : std::string(), get_name(looks.voices, creation->voice));
 }
 
 void GameView::draw_creation()
@@ -72,7 +69,7 @@ void GameView::draw_creation()
 	constexpr float right = 1480.0f;
 	constexpr float middle = (left + right) / 2.0f;
 	constexpr float row_height = 92.0f;
-	const float bottom = creation->presets.empty() ? 760.0f : 760.0f + row_height;
+	const float bottom = creation->presets.empty() ? 944.0f : 944.0f + row_height;
 	list.AddRectFilled(stage.at(left, 230.0f), stage.at(right, bottom), IM_COL32(12, 12, 15, 225), 6.0f * scale);
 	list.AddRect(stage.at(left, 230.0f), stage.at(right, bottom), IM_COL32(120, 100, 70, 255), 6.0f * scale, 0, 2.0f * scale);
 	draw_centered(list, *ui.title, 46.0f * scale, stage.at(middle, 285.0f), title_color, "Your hero");
@@ -98,7 +95,7 @@ void GameView::draw_creation()
 		if (draw_button(left + 90.0f, y + 4.0f, 40.0f, "<", 48.0f)) change = count - 1;
 		if (draw_button(right - 90.0f, y + 4.0f, 40.0f, ">", 48.0f)) change = 1;
 		y += row_height;
-		if (change == 0) return;
+		if (change == 0 || count == 0) return;
 		index = (index + change) % count;
 		has_changed = true;
 	};
@@ -107,22 +104,37 @@ void GameView::draw_creation()
 	if (gender != kind)
 	{
 		creation->is_female = gender == 1;
-		creation->head = creation->hair = 0;
+		creation->head = creation->hair = creation->hair_color = creation->voice = 0;
 	}
-	const std::vector<std::string>& heads = creation->heads[gender];
-	const std::vector<std::string>& hairs = creation->hairs[gender];
-	draw_choice("Face", std::format("{} of {}", creation->head + 1, heads.size()), creation->head, heads.size());
-	draw_choice("Hair", std::format("{} of {}", creation->hair + 1, hairs.size()), creation->hair, hairs.size());
+	const world::HeroLooks& looks = creation->looks[gender];
+	const auto get_title = [](const std::vector<world::HeroLooks::Choice>& all, std::size_t index) { return index < all.size() ? all[index].title : std::string("-"); };
+	draw_choice("Face", get_title(looks.faces, creation->head), creation->head, looks.faces.size());
+	draw_choice("Hair", creation->hair < looks.hairs.size() ? looks.hairs[creation->hair].title : "-", creation->hair, looks.hairs.size());
+	if (creation->hair < looks.hairs.size())
+	{
+		const std::vector<world::HeroLooks::Choice>& colors = looks.hairs[creation->hair].colors;
+		// the same one with another style
+		creation->hair_color = std::min(creation->hair_color, colors.size() - 1);
+		draw_choice("Hair color", get_title(colors, creation->hair_color), creation->hair_color, colors.size());
+	}
+	const std::size_t last_voice = creation->voice;
+	draw_choice("Voice", get_title(looks.voices, creation->voice), creation->voice, looks.voices.size());
+	if (creation->voice != last_voice)
+	{
+		context.sounds.post("Stop_TestVoices");
+		context.sounds.post(std::format("Test_{}{}", creation->is_female ? "Female" : "Male", creation->voice + 1));
+	}
 	if (!creation->presets.empty())
 	{
 		std::string name = creation->preset < creation->presets.size() ? creation->presets[creation->preset].name : "Your own";
 		if (!name.empty()) name.front() = char(std::toupper(static_cast<unsigned char>(name.front())));
 		draw_choice("Class", name, creation->preset, creation->presets.size() + 1);
 	}
-	if (has_changed) game->set_hero_look(creation->is_female, heads[creation->head], hairs[creation->hair]);
+	if (has_changed) choose_look();
 	if (!draw_button(middle, y + 20.0f, 150.0f, game->get_creation() == game::Game::Creation::New ? "Begin" : "Done", 48.0f)) return;
 	if (creation->preset < creation->presets.size()) game->begin_as(creation->presets[creation->preset]);
 	else if (!creation->presets.empty()) game->begin_experienced();
+	context.sounds.unload_bank("TestVoices");
 	creation.reset();
 	game->end_creation();
 }

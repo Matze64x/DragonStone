@@ -53,6 +53,15 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 	const std::array<std::string, 8> slots = rpg::get_slots(hero);
 	if (slot >= slots.size() || slots[slot].empty() || is_dead(acting)) return true;
 	const std::string name = slots[slot];
+	if (name.starts_with(rpg::item_slot_start))
+	{
+		const std::string prototype = name.substr(rpg::item_slot_start.size());
+		const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
+		const auto stack = std::ranges::find_if(bag, [&](const rpg::ItemStack& candidate) { return formats::to_lower(candidate.prototype) == prototype; });
+		if (stack == bag.end()) show_notice("You have none of these left.");
+		else run_command({.kind = PlayerInput::Command::Kind::Wear, .number = uint32_t(stack - bag.begin()), .slot = {}});
+		return true;
+	}
 	const auto tell = [&](const char* text)
 	{
 		show_notice(text);

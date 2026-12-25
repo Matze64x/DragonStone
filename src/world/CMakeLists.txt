@@ -19,6 +19,8 @@ add_library(world STATIC
 	hero_presets.hpp
 	item_data.cpp
 	item_data.hpp
+	hero_looks.cpp
+	hero_looks.hpp
 	items.cpp
 	items.hpp
 	level.cpp

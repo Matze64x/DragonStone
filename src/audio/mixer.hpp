@@ -111,6 +111,13 @@ private:
 		// what the last samples were multiplied with, so that nothing jumps
 		glm::vec2 last_gain{-1.0f};
 	};
+	// what an event does only after a while
+	struct Later
+	{
+		formats::SoundAction action;
+		Object object = no_object;
+		uint64_t frames = 0;
+	};
 	// what has been chosen before
 	struct History
 	{
@@ -124,6 +131,7 @@ private:
 	formats::SoundObjects objects;
 	std::unordered_map<uint32_t, Sound> sounds;
 	std::vector<std::unique_ptr<Voice>> voices;
+	std::vector<Later> later_actions;
 	std::unordered_map<Object, glm::vec3> positions;
 	std::map<std::pair<uint32_t, Object>, Fade> volumes;
 	std::unordered_map<uint32_t, History> histories;

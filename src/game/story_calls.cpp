@@ -1070,7 +1070,7 @@ void Game::call_add_experience(Values parameters)
 
 void Game::call_set_skill_level(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) for_everyone([&] { rpg::set_skill_level(own_hero(), skill_data, get_text(parameters, 1), get_integer(parameters, 2)); });
+	if (get_name(parameters, 0) == player_name) for_everyone([&] { rpg::give_skill_level(own_hero(), skill_data, get_text(parameters, 1), get_integer(parameters, 2)); });
 }
 
 void Game::call_add_stat_points(Values parameters)

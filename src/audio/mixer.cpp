@@ -105,7 +105,11 @@ bool Mixer::post(uint32_t event, Object object)
 	if (found == objects.events.end()) return false;
 	for (const uint32_t id : found->second)
 	{
-		if (const auto action = objects.actions.find(id); action != objects.actions.end()) act(action->second, object);
+		const auto action = objects.actions.find(id);
+		if (action == objects.actions.end()) continue;
+		// A sound that begins later already belongs to those that can be stopped.
+		if (action->second.delay_milliseconds == 0 || action->second.kind == formats::SoundAction::Kind::Play) act(action->second, object);
+		else later_actions.push_back({.action = action->second, .object = object, .frames = uint64_t(action->second.delay_milliseconds) * sample_rate / 1000});
 	}
 	return true;
 }
@@ -464,6 +468,19 @@ void Mixer::mix(std::span<float> samples)
 {
 	std::ranges::fill(samples, 0.0f);
 	const float seconds = float(samples.size() / 2) / float(sample_rate);
+	for (std::size_t i = 0; i < later_actions.size();)
+	{
+		Later& later = later_actions[i];
+		if (later.frames >= samples.size() / 2)
+		{
+			later.frames -= samples.size() / 2;
+			i++;
+			continue;
+		}
+		const Later due = std::move(later);
+		later_actions.erase(later_actions.begin() + std::ptrdiff_t(i));
+		act(due.action, due.object);
+	}
 	for (auto& [target, volume] : volumes) volume.advance(seconds);
 	for (const std::unique_ptr<Voice>& voice : voices) mix(*voice, samples);
 	std::erase_if(voices, [](const std::unique_ptr<Voice>& voice) { return voice->is_over; });

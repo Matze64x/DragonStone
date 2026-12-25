@@ -16,13 +16,26 @@ constexpr float fade_seconds = 0.1f;
 constexpr const char* player_tag = "Player";
 constexpr const char* dragon_tag = "PlayerDragon";
 // what the player's character does, and other people
-constexpr std::array<const char*, 4> player_banks{"Player_General_01", "HumanMale", "HumanFemale", "Player_Dragon"};
+constexpr std::array<const char*, 3> player_banks{"HumanMale", "HumanFemale", "Player_Dragon"};
 
 // Characters, items and places are told apart by the first letter.
 SoundPlayer::Object make_object(char kind, const std::string& name)
 {
 	return std::max<SoundPlayer::Object>(std::hash<std::string>()(kind + name), 1);
 }
+
+// what is heard while an effect is shown: the events with which it begins and ends
+struct LastingSound
+{
+	const char* effect;
+	const char* beginning;
+	const char* end;
+};
+constexpr std::array<LastingSound, 11> lasting_sounds{{{"Firewall", "EffectArea_Firewall_Start", "EffectArea_Firewall_End"}, {"Burning_Active", "Status_Burning_Enter", "Status_Burning_Exit"}, {"Blind_Active", "Status_Blind_Enter", "Status_Blind_Exit"}, {"Charm_Active", "Status_Charmed_Enter", "Status_Charmed_Exit"},
+	{"Confused_Active", "Status_Confused_Enter", "Status_Confused_Exit"}, {"Curse_Active", "Status_Cursed_Enter", "Status_Cursed_Exit"}, {"Healing_Active", "Status_Healing_Enter", "Status_Healing_Exit"}, {"Invisibility_Active", "Status_HideInShadows_Enter", "Status_HideInShadows_Exit"},
+	{"MagicMissile_Travel", "Status_MagicMissile_Enter", "Status_MagicMissile_Exit"}, {"MagicBlast_Travel", "Status_MagicMissile_Enter", "Status_MagicMissile_Exit"}, {"FireBall_Travel", "Status_Burning_Enter", "Status_Burning_Exit"}}};
+// when it hits something
+constexpr std::array<std::pair<std::string_view, const char*>, 6> sudden_sounds{{{"FireBall_Impact", "FireBall_Impact_Small"}, {"Fireball_Impact", "FireBall_Impact_Small"}, {"MeteorStrike_Impact", "Skill_MagicBlast_ImpactLarge"}, {"MagicBlast_Impact", "Skill_MagicBlast_ImpactLarge"}, {"Arrow_Explosive_Impact", "FireBall_Impact_Small"}, {"Fatality_Hit", "Skill_Fatality_Hit"}}};
 } // namespace
 
 GameSounds::GameSounds(const formats::GameFiles& files, SoundPlayer& player) : files(files), player(player), ground_names(world::load_ground_names(files))
@@ -34,6 +47,7 @@ GameSounds::~GameSounds()
 {
 	clear();
 	for (const char* const bank : player_banks) player.unload_bank(bank);
+	if (!voice_bank.empty()) player.unload_bank(voice_bank);
 }
 
 void GameSounds::clear()
@@ -48,6 +62,7 @@ void GameSounds::leave()
 	player.stop_all(fade_seconds);
 	for (auto& [dialog, talk] : talks) end_talk(talk);
 	talks.clear();
+	shown_effects.clear();
 	for (const std::string& bank : level_banks) player.unload_bank(bank);
 	for (const world::LevelSounds::Point& point : sounds.points) player.forget(make_object('p', point.name));
 	for (const world::LevelSounds::Noise& noise : sounds.noises) player.forget(make_object('p', noise.name));
@@ -171,7 +186,14 @@ void GameSounds::update_characters(game::Game& game, CharacterScene& characters,
 	// further away, nothing can be heard
 	constexpr float max_distance = 60.0f;
 	const sim::Collision& collision = *game.get_collision();
-	is_female = game.get_hero(0).is_female;
+	const rpg::Hero& hero = game.get_hero(0);
+	is_female = hero.is_female;
+	if (const std::string bank = !hero.voice.empty() ? hero.voice : is_female ? "Player_General_Female_01" : "Player_General_01"; bank != voice_bank)
+	{
+		if (!voice_bank.empty()) player.unload_bank(voice_bank);
+		voice_bank = bank;
+		player.load_bank(voice_bank);
+	}
 	play_cues(player_view.take_cues(), game.is_dragon(0) ? dragon_tag : player_tag, game.is_dragon(0) ? std::string() : game.get_weapon_sound(0), "player", player_position, collision);
 	player.set_position(make_object('c', "player"), player_position);
 	const sim::Characters& all = *game.get_simulation()->get_characters();
@@ -193,6 +215,33 @@ void GameSounds::update_characters(game::Game& game, CharacterScene& characters,
 		player.set_position(make_object('c', name), position);
 		play_cues(cues, source.sound_tag, source.weapon_sound, name, position, collision);
 	}
+}
+
+void GameSounds::update_effects(std::span<const ShownEffect> effects)
+{
+	std::unordered_map<std::string, std::string> last = std::exchange(shown_effects, {});
+	for (const ShownEffect& effect : effects)
+	{
+		// the sizes of fireballs come at the end
+		const auto sound = std::ranges::find_if(lasting_sounds, [&](const LastingSound& candidate) { return effect.name.starts_with(candidate.effect); });
+		if (sound == lasting_sounds.end()) continue;
+		const SoundPlayer::Object object = make_object('e', effect.key);
+		player.set_position(object, effect.position);
+		if (last.erase(effect.key) == 0) player.post(sound->beginning, object);
+		shown_effects.emplace(effect.key, sound->end);
+	}
+	for (const auto& [key, end] : last) player.post(end, make_object('e', key));
+}
+
+void GameSounds::begin_effect(const std::string& name, glm::vec3 position)
+{
+	// more at once can't be told apart anyway
+	constexpr uint32_t max_count = 32;
+	const auto sound = std::ranges::find_if(sudden_sounds, [&](const auto& candidate) { return name.starts_with(candidate.first); });
+	if (sound == sudden_sounds.end()) return;
+	const SoundPlayer::Object object = make_object('b', std::to_string(begun_effect_count++ % max_count));
+	player.set_position(object, position);
+	player.post(sound->second, object);
 }
 
 void GameSounds::update(game::Game& game, glm::vec3 listener, glm::vec3 right)

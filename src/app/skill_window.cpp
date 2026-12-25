@@ -9,12 +9,15 @@
 #include <utility>
 
 #include "app/game_view.hpp"
+#include "app/stage.hpp"
 #include "formats/text.hpp"
 
 namespace app
 {
 namespace
 {
+using Kind = game::PlayerInput::Command::Kind;
+
 constexpr ImU32 bright_color = IM_COL32(255, 244, 214, 255);
 constexpr ImU32 text_color = IM_COL32(222, 205, 170, 255);
 constexpr ImU32 title_color = IM_COL32(255, 200, 110, 255);
@@ -72,14 +75,14 @@ void GameView::draw_skill_description(const world::Skill& skill, ImVec2 start, f
 	if (result != rpg::LearnResult::NoMoreLevels && level < int(skill.levels.size())) write_level("Next level", level + 1, text_color);
 	switch (result)
 	{
-		case rpg::LearnResult::Possible: write(ui.text, 27.0f, title_color, "Click to learn it for a point."); break;
+		case rpg::LearnResult::Possible: write(ui.text, 27.0f, title_color, "The right arrow raises it for a point."); break;
 		case rpg::LearnResult::NoPoints: write(ui.text, 27.0f, dark_color, rpg::is_dragon_skill(skill.name) ? "You get a point for the dragon with every level." : "You have no points for skills."); break;
 		case rpg::LearnResult::LevelTooLow: write(ui.text, 27.0f, bad_color, std::format("You have to be of level {}.", skill.levels[std::size_t(level)].required_level)); break;
 		case rpg::LearnResult::NoMoreLevels: write(ui.text, 27.0f, dark_color, "You can't get any better without a trainer."); break;
 		case rpg::LearnResult::NotGiven: write(ui.text, 27.0f, dark_color, "Nobody has given you this power yet."); break;
 		case rpg::LearnResult::NotThereYet: write(ui.text, 27.0f, bad_color, "This skill isn't possible in this version yet."); break;
 	}
-	if (level > 0 && !rpg::is_dragon_skill(skill.name) && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, std::format("Press {} to {} to use it with that key.", context.keys.get_name(KeyAction::Skill1), context.keys.get_name(KeyAction::Skill8)));
+	if (level > 0 && !rpg::is_dragon_skill(skill.name) && (skill.levels.front().cost > 0 || skill.levels.front().cooldown > 0.0f)) write(ui.text, 27.0f, dark_color, std::format("Drag it into the bar below, or press {} to {}, to use it with that key.", context.keys.get_name(KeyAction::Skill1), context.keys.get_name(KeyAction::Skill8)));
 	write(ui.text, 24.0f, dark_color, skill.flavor);
 }
 
@@ -118,13 +121,15 @@ void GameView::draw_skills()
 	GameUi::draw(list, ui.crest, ImVec2((screen.x - ui.crest.width * screen.y / stage_height) / 2.0f, 0.0f), screen.y / stage_height);
 	const rpg::Hero& hero = game->get_hero(own_player);
 	const int points = shows_dragon_skills ? rpg::get_dragon_points(hero, game->get_skill_data()) : hero.skill_points;
-	draw_centered(list, *ui.title, 44.0f * scale, place(stage_width / 2.0f, 96.0f), title_color, std::format("{} - {} {} left", shows_dragon_skills ? "Dragon skills" : "Skills", points, points == 1 ? "point" : "points"));
+	// below the last schools, where there are no skills
+	draw_centered(list, *ui.title, 40.0f * scale, place(shows_dragon_skills ? stage_width / 2.0f : 1300.0f, shows_dragon_skills ? 200.0f : 735.0f), points > 0 ? title_color : dark_color, std::format("{} {} left", points, points == 1 ? "point" : "points"));
 
 	const world::Skill* hovered = nullptr;
+	ImVec2 hovered_place;
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
 	if (game->knows_dragon(own_player))
 	{
-		const ImVec2 middle = place(1290.0f, 96.0f);
+		const ImVec2 middle = shows_dragon_skills ? place(1300.0f, 735.0f) : place(1230.0f, 640.0f);
 		const std::string text = shows_dragon_skills ? "Skills of the human" : "Skills of the dragon";
 		const ImVec2 extent = ui.title->CalcTextSizeA(32.0f * scale, 10000.0f, 0.0f, text.c_str());
 		const bool is_over = std::abs(mouse.x - middle.x) < extent.x * 0.55f && std::abs(mouse.y - middle.y) < extent.y * 0.7f;
@@ -154,51 +159,86 @@ void GameView::draw_skills()
 			list.AddCircle(label, 15.0f * scale, dark_color, 0, 1.5f * scale);
 			draw_centered(list, *ui.title, 25.0f * scale, label, bright_color, std::to_string(level));
 		}
-		if (is_hovered) hovered = &skill;
+		const bool can_unlearn = rpg::can_unlearn(hero, game->get_skill_data(), key);
+		if (can_learn || can_unlearn)
+		{
+			const int change = draw_arrows(list, ImVec2(middle.x, middle.y + 42.0f * scale), 36.0f * scale, scale * 0.62f, can_unlearn, can_learn);
+			if (change != 0)
+			{
+				input.command = {.kind = change > 0 ? Kind::Learn : Kind::Unlearn, .number = 0, .slot = skill.name};
+				context.sounds.post(change > 0 ? "StatUp" : "StatDown");
+			}
+		}
+		if (is_hovered)
+		{
+			hovered = &skill;
+			hovered_place = middle;
+		}
 	}
 	hovered_skill = hovered ? hovered->name : std::string();
 	if (!hovered)
 	{
-		draw_centered(list, *ui.text, 28.0f * scale, place(stage_width / 2.0f, 1000.0f), dark_color, "Point at a skill to read about it.");
+		draw_centered(list, *ui.text, 28.0f * scale, place(stage_width / 2.0f, 930.0f), dark_color, "Point at a skill to read about it.");
 		return;
 	}
 	const bool has_video = skill_video.is_playing() && shown_skill == hovered->name;
-	draw_skill_description(*hovered, place(150.0f, 800.0f), (has_video ? 880.0f : 1300.0f) * scale, scale);
+	draw_skill_description(*hovered, place(150.0f, 792.0f), (has_video ? 880.0f : 1300.0f) * scale, scale);
 	if (has_video)
 	{
-		const ImVec2 start = place(1080.0f, 812.0f);
-		const ImVec2 end = place(1450.0f, 1090.0f);
+		const ImVec2 start = place(1100.0f, 800.0f);
+		const ImVec2 end = place(1450.0f, 1062.0f);
 		skill_video.draw(list, start, end);
 		list.AddRect(start, end, dark_color, 0.0f, 0, 2.0f * scale);
 	}
-	using Kind = game::PlayerInput::Command::Kind;
-	if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) input.command = {.kind = Kind::Learn, .number = 0, .slot = hovered->name};
-	if (rpg::get_skill_level(hero, hovered->name) == 0 || (hovered->levels.front().cost <= 0 && hovered->levels.front().cooldown <= 0.0f)) return;
+	if (rpg::get_skill_level(hero, hovered->name) == 0 || (hovered->levels.front().cost <= 0 && hovered->levels.front().cooldown <= 0.0f) || rpg::is_dragon_skill(hovered->name)) return;
+	if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && std::hypot(mouse.x - hovered_place.x, mouse.y - hovered_place.y) < icon_radius * scale)
+	{
+		dragged = formats::to_lower(hovered->name);
+		drag_start = mouse;
+	}
 	for (uint32_t i = 0; i < hero.slots.size(); i++)
 	{
 		if (context.keys.was_pressed(KeyAction(std::size_t(KeyAction::Skill1) + i))) input.command = {.kind = Kind::SetSlot, .number = i, .slot = hovered->name};
 	}
 }
 
-void GameView::draw_skill_bar()
+int GameView::draw_arrows(ImDrawList& list, ImVec2 middle, float distance, float scale, bool can_lower, bool can_raise)
+{
+	const GameUi::Picture& picture = context.ui.find("bt_necromancer_I29");
+	const ImVec2 size(picture.width * scale, picture.height * scale);
+	int change = 0;
+	for (const int side : {-1, 1})
+	{
+		const ImVec2 start(middle.x + float(side) * distance - size.x / 2.0f, middle.y - size.y / 2.0f);
+		const bool is_possible = side < 0 ? can_lower : can_raise;
+		const bool is_hovered = is_possible && is_mouse_in(start, ImVec2(start.x + size.x, start.y + size.y));
+		GameUi::draw(list, picture, start, scale, is_hovered ? IM_COL32_WHITE : is_possible ? IM_COL32(205, 195, 175, 255) : IM_COL32(85, 85, 85, 190), side < 0);
+		if (is_possible) GameUi::draw(list, context.ui.find("bt_necromancer_I2B"), start, scale, is_hovered ? IM_COL32_WHITE : IM_COL32(255, 190, 90, 255), side < 0);
+		if (is_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) change = side;
+	}
+	return change;
+}
+
+void GameView::draw_skill_bar(ImDrawList& list, bool is_open)
 {
 	// in the picture of the bar
 	constexpr std::array<float, 8> slot_x{92.0f, 169.0f, 246.0f, 326.0f, 405.0f, 482.0f, 561.0f, 639.0f};
 	constexpr float slot_y = 42.0f;
 	constexpr float slot_radius = 32.0f;
 	const rpg::Hero& hero = game->get_hero(own_player);
-	const std::array<std::string, 8> slots = rpg::get_slots(hero);
+	const std::array<std::string, 8> slots = is_open ? hero.slots : rpg::get_slots(hero);
 	const GameUi& ui = context.ui;
-	ImDrawList& list = *ImGui::GetBackgroundDrawList();
 	const ImVec2 screen = ImGui::GetIO().DisplaySize;
-	const float scale = screen.y / stage_height;
+	const float scale = std::min(screen.y / stage_height, screen.x / ui.skill_bar.width);
+	const ImVec2 mouse = ImGui::GetIO().MousePos;
 	const ImVec2 start((screen.x - ui.skill_bar.width * scale) / 2.0f, screen.y - ui.skill_bar.height * scale);
 	GameUi::draw(list, ui.skill_bar, start, scale);
 	for (std::size_t i = 0; i < slot_x.size(); i++)
 	{
 		const ImVec2 middle(start.x + (slot_x[i] + slot_radius) * scale, start.y + (slot_y + slot_radius) * scale);
 		const float radius = 28.0f * scale;
-		if (const std::string& name = slots[i]; !name.empty())
+		if (const std::string& name = slots[i]; name.starts_with(rpg::item_slot_start)) draw_slot_item(list, name.substr(rpg::item_slot_start.size()), middle, radius);
+		else if (!name.empty())
 		{
 			const bool has_mana = hero.mana >= float(rpg::get_cost(hero, game->get_skill_data(), name));
 			draw_skill_icon(list, name, middle, radius, has_mana);
@@ -218,6 +258,142 @@ void GameView::draw_skill_bar()
 			}
 		}
 		draw_centered(list, *ui.title, 22.0f * scale, ImVec2(middle.x + 22.0f * scale, middle.y + 20.0f * scale), text_color, std::to_string(i + 1));
+		if (!is_open || std::hypot(mouse.x - middle.x, mouse.y - middle.y) > slot_radius * scale) continue;
+		list.AddCircle(middle, slot_radius * scale, bright_color, 0, 2.5f * scale);
+		if (!dragged.empty())
+		{
+			if (!ImGui::IsMouseReleased(ImGuiMouseButton_Left)) continue;
+			input.command = {.kind = Kind::SetSlot, .number = uint32_t(i), .slot = dragged};
+			context.sounds.post("slotPressed");
+		}
+		else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			picked_slot = uint32_t(i);
+			picker_row = 0;
+			context.sounds.post("slotPressed");
+		}
+		else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) input.command = {.kind = Kind::SetSlot, .number = uint32_t(i), .slot = {}};
 	}
+	if (!is_open) return;
+	if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragged.clear();
+	if (dragged.empty()) return;
+	ImDrawList& front = *ImGui::GetForegroundDrawList();
+	const float radius = 32.0f * scale;
+	if (dragged.starts_with(rpg::item_slot_start)) draw_slot_item(front, dragged.substr(rpg::item_slot_start.size()), mouse, radius);
+	else draw_skill_icon(front, dragged, mouse, radius, true);
+}
+
+void GameView::draw_slot_item(ImDrawList& list, const std::string& prototype, ImVec2 middle, float radius)
+{
+	const world::ItemPrototype* const source = game->get_item_data().find(prototype);
+	if (!source) return;
+	int amount = 0;
+	for (const rpg::ItemStack& stack : game->get_hero(own_player).inventory.get_bag())
+	{
+		if (formats::to_lower(stack.prototype) == prototype) amount += stack.amount;
+	}
+	const float size = radius * 1.7f;
+	draw_stack(list, {.prototype = prototype, .name = {}, .amount = amount}, ImVec2(middle.x - size / 2.0f, middle.y - size / 2.0f), size, amount > 0);
+}
+
+void GameView::draw_slot_picker()
+{
+	struct Entry
+	{
+		// as in rpg::Hero::slots
+		std::string value;
+		std::string title;
+		std::string note;
+	};
+	constexpr std::array<const char*, 4> tabs{"Skills", "Potions", "Food", "Other"};
+	constexpr float width = 600.0f;
+	constexpr float height = 660.0f;
+	constexpr float row_height = 46.95f;
+	constexpr std::size_t shown_count = 10;
+	const rpg::Hero& hero = game->get_hero(own_player);
+	const GameUi& ui = context.ui;
+	ImDrawList& list = *ImGui::GetForegroundDrawList();
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const float scale = Stage(screen).scale;
+	const ImVec2 origin((screen.x - width * scale) / 2.0f, std::max(screen.y - (height + 135.0f) * scale, 0.0f));
+	const auto place = [&](float x, float y) { return ImVec2(origin.x + x * scale, origin.y + y * scale); };
+
+	std::vector<Entry> entries;
+	if (picker_tab == 0)
+	{
+		for (const auto& [key, level] : hero.skills)
+		{
+			const world::Skill* const skill = game->get_skill_data().find(key);
+			if (!skill || !skill->place || rpg::is_dragon_skill(key) || (skill->levels.front().cost <= 0 && skill->levels.front().cooldown <= 0.0f)) continue;
+			entries.push_back({.value = key, .title = skill->name, .note = std::format("Level {}", rpg::get_skill_level(hero, key))});
+		}
+	}
+	else
+	{
+		for (const rpg::ItemStack& stack : hero.inventory.get_bag())
+		{
+			const world::ItemPrototype* const prototype = game->can_be_in_slot(stack.prototype) ? game->get_item_data().find(stack.prototype) : nullptr;
+			const std::string value = std::string(rpg::item_slot_start) + formats::to_lower(stack.prototype);
+			if (!prototype || std::ranges::contains(entries, value, &Entry::value)) continue;
+			const bool is_consumed = rpg::can_consume(*prototype);
+			const bool is_potion = is_consumed && formats::to_lower(prototype->name).contains("potion");
+			if (picker_tab != (!is_consumed ? 3u : is_potion ? 1u : 2u)) continue;
+			entries.push_back({.value = value, .title = prototype->title.empty() ? prototype->name : prototype->title, .note = std::format("x {}", hero.inventory.count(stack.prototype))});
+		}
+	}
+	std::ranges::sort(entries, {}, &Entry::title);
+
+	list.AddRectFilled(ImVec2(0.0f, 0.0f), screen, IM_COL32(0, 0, 0, 120));
+	GameUi::draw(list, ui.find("hudSlotsPopup_I19"), place(32.0f, 81.5f), scale);
+	for (std::size_t i = 0; i < tabs.size(); i++)
+	{
+		const GameUi::Picture& picture = ui.find("hudSlotsPopup_I6");
+		constexpr float tab_scale = 0.92f;
+		const ImVec2 start = place(50.0f + float(i) * picture.width * tab_scale, 97.0f);
+		const ImVec2 end(start.x + picture.width * tab_scale * scale, start.y + picture.height * scale);
+		const bool is_hovered = is_mouse_in(start, end);
+		list.AddImage(ImTextureID(picture.id), start, end, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), i == picker_tab || is_hovered ? IM_COL32_WHITE : IM_COL32(130, 130, 130, 255));
+		draw_line(list, *ui.text, 25.0f * scale, ImVec2((start.x + end.x) / 2.0f, (start.y + end.y) / 2.0f), i == picker_tab ? title_color : text_color, tabs[i], Alignment::Middle);
+		if (!is_hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) continue;
+		picker_tab = i;
+		picker_row = 0;
+		context.sounds.post("buttonPressed");
+		return;
+	}
+	GameUi::draw(list, ui.find("hudSlotsPopup_I1E"), place(49.0f, 138.5f), scale);
+	const std::size_t last_first_row = entries.size() > shown_count ? entries.size() - shown_count : 0;
+	if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) picker_row = wheel < 0.0f ? picker_row + 1 : picker_row - std::min<std::size_t>(picker_row, 1);
+	picker_row = std::min(picker_row, last_first_row);
+	for (std::size_t i = picker_row; i < std::min(entries.size(), picker_row + shown_count); i++)
+	{
+		const Entry& entry = entries[i];
+		const float y = 158.0f + row_height * float(i - picker_row);
+		const bool is_hovered = is_mouse_in(place(45.0f, y), place(545.0f, y + row_height));
+		const GameUi::Picture& picture = ui.find("hudSlotsPopup_ID");
+		list.AddImage(ImTextureID(picture.id), place(42.0f, y), place(550.0f, y + row_height), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), is_hovered ? IM_COL32_WHITE : IM_COL32(175, 175, 175, 255));
+		const ImVec2 middle = place(82.0f, y + row_height / 2.0f);
+		const float radius = 19.0f * scale;
+		if (entry.value.starts_with(rpg::item_slot_start)) draw_slot_item(list, entry.value.substr(rpg::item_slot_start.size()), middle, radius);
+		else draw_skill_icon(list, entry.value, middle, radius, true);
+		draw_line(list, *ui.text, 27.0f * scale, place(118.0f, y + row_height / 2.0f), is_hovered ? bright_color : text_color, entry.title, Alignment::Left, 300.0f * scale);
+		draw_line(list, *ui.text, 25.0f * scale, place(532.0f, y + row_height / 2.0f), dark_color, entry.note, Alignment::Right);
+		if (!is_hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) continue;
+		input.command = {.kind = Kind::SetSlot, .number = *picked_slot, .slot = entry.value};
+		context.sounds.post("slotPressed");
+		picked_slot.reset();
+		return;
+	}
+	if (entries.empty()) draw_line(list, *ui.text, 27.0f * scale, place(width / 2.0f, 380.0f), dark_color, "You have nothing of this kind.", Alignment::Middle);
+	if (last_first_row > 0)
+	{
+		const float bar_height = 465.0f * float(shown_count) / float(entries.size());
+		const float bar_start = 158.0f + (465.0f - bar_height) * float(picker_row) / float(last_first_row);
+		list.AddRectFilled(place(553.0f, bar_start), place(558.0f, bar_start + bar_height), dark_color, 3.0f * scale);
+	}
+	GameUi::draw(list, ui.find("hudSlotsPopup_I21"), origin, scale);
+	draw_line(list, *ui.title, 31.0f * scale, place(width / 2.0f, 40.0f), title_color, std::format("Key {}", context.keys.get_name(KeyAction(std::size_t(KeyAction::Skill1) + *picked_slot))), Alignment::Middle);
+	const bool is_outside = !is_mouse_in(origin, place(width, height));
+	const bool is_closed = is_mouse_in(place(540.0f, 40.0f), place(585.0f, 82.0f)) || is_outside;
+	if (is_closed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) picked_slot.reset();
 }
 } // namespace app

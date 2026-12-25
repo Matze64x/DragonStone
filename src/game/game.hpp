@@ -77,10 +77,14 @@ struct PlayerInput
 			Drop,
 			// one of the stats, in the order of rpg::Stats
 			RaiseStat,
+			// gives a point back
+			LowerStat,
 			// the skill whose name is in the slot's place
 			Learn,
 			// puts that skill into the slot with this number; none empties it
 			SetSlot,
+			// gives a level of a skill back for its point
+			Unlearn,
 			// one of the trader's goods, or one of what is in the bag
 			Buy,
 			Sell,
@@ -248,7 +252,7 @@ public:
 	std::size_t begin_all_encounters();
 	void set_hero(rpg::Hero hero);
 	// For a new game, before the first tick. The names are those of meshes, see rpg::Hero.
-	void set_hero_look(bool is_female, std::string head, std::string hair);
+	void set_hero_look(bool is_female, std::string head, std::string hair, std::string voice);
 	// lets the hero begin with everything that belongs to the preset
 	void begin_as(const world::HeroPreset& preset);
 	// what everybody has in Flames of Vengeance, whose points the player spends
@@ -389,6 +393,8 @@ public:
 	std::vector<Loot> list_loot(std::size_t player) const;
 	// not if the story or a quest needs it
 	bool can_drop(const rpg::ItemStack& stack) const;
+	// whether it can be used with one of the number keys
+	bool can_be_in_slot(const std::string& prototype) const;
 	const std::map<std::string, DroppedBag>& get_dropped_bags() const { return dropped_bags; }
 	// how far a player is with helping a fallen one, or with being helped, from 0 to 1; nullopt if nobody helps
 	std::optional<float> get_help_progress(std::size_t player) const;

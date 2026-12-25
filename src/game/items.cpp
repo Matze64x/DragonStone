@@ -35,12 +35,13 @@ void Game::begin_hero()
 	hero.mana = float(rpg::get_max_mana(hero));
 }
 
-void Game::set_hero_look(bool is_female, std::string head, std::string hair)
+void Game::set_hero_look(bool is_female, std::string head, std::string hair, std::string voice)
 {
 	rpg::Hero& hero = own_hero();
 	hero.is_female = is_female;
 	hero.head = std::move(head);
 	hero.hair = std::move(hair);
+	hero.voice = std::move(voice);
 	own().outfit_version++;
 }
 
@@ -468,25 +469,42 @@ void Game::run_command(const PlayerInput::Command& command)
 			if (dialog || cutscene || camera_shot || message) return;
 			return call_creature();
 		case Kind::Learn: rpg::learn(hero, skill_data, command.slot); break;
+		case Kind::Unlearn: rpg::unlearn(hero, skill_data, command.slot); break;
 		case Kind::SetSlot:
 		{
 			const std::string name = formats::to_lower(command.slot);
-			if (command.number >= hero.slots.size() || rpg::is_dragon_skill(name) || (!name.empty() && rpg::get_skill_level(hero, name) == 0)) return;
+			const bool is_item = name.starts_with(rpg::item_slot_start);
+			if (command.number >= hero.slots.size() || rpg::is_dragon_skill(name)) return;
+			if (is_item ? !can_be_in_slot(name.substr(rpg::item_slot_start.size())) : !name.empty() && rpg::get_skill_level(hero, name) == 0) return;
 			// it changes places with the one that was there
 			std::ranges::replace(hero.slots, name, name.empty() ? std::string() : hero.slots[command.number]);
 			hero.slots[command.number] = name;
 			break;
 		}
 		case Kind::RaiseStat:
+		case Kind::LowerStat:
 		{
 			rpg::Stats& stats = hero.stats;
 			int* const all[] = {&stats.vitality, &stats.strength, &stats.dexterity, &stats.intelligence, &stats.spirit};
-			if (hero.stat_points <= 0 || command.number >= std::size(all)) return;
-			hero.stat_points--;
-			(*all[command.number])++;
+			if (command.number >= std::size(all)) return;
+			int& stat = *all[command.number];
+			const bool is_raised = command.kind == Kind::RaiseStat;
+			// everybody begins with one of each
+			if (is_raised ? hero.stat_points <= 0 : stat <= 1) return;
+			hero.stat_points += is_raised ? -1 : 1;
+			stat += is_raised ? 1 : -1;
+			hero.health = std::min(hero.health, float(rpg::get_max_health(hero)));
+			hero.mana = std::min(hero.mana, float(rpg::get_max_mana(hero)));
 			break;
 		}
 	}
+}
+
+bool Game::can_be_in_slot(const std::string& prototype) const
+{
+	const world::ItemPrototype* const item = item_data.find(prototype);
+	const std::string name = item ? formats::to_lower(item->name) : std::string();
+	return item && (rpg::can_consume(*item) || name == "it_unique_crystal_skull" || name == "it_unique_dragonstone");
 }
 
 bool Game::can_drop(const rpg::ItemStack& stack) const

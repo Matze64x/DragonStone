@@ -377,15 +377,10 @@ void GameView::draw_inventory()
 		write(786.0f, y, text_color, stats[i].first);
 		// green if something helps at the moment
 		write(1012.0f, y, stats[i].second > own_stats[i] ? IM_COL32(140, 225, 130, 255) : bright_color, std::to_string(stats[i].second), Alignment::Right);
-		if (hero.stat_points <= 0) continue;
-		const ImVec2 middle = stage.at(stat_circle.x, y - 1.0f);
-		const float radius = 20.0f * scale;
-		const bool is_hovered = is_mouse_in(ImVec2(middle.x - radius, middle.y - radius), ImVec2(middle.x + radius, middle.y + radius));
-		draw_line(list, *ui.title, 40.0f * scale, middle, is_hovered ? bright_color : title_color, "+", Alignment::Middle);
-		if (is_hovered) hovered = stats[i].first;
-		if (!is_hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) continue;
-		input.command = {.kind = Kind::RaiseStat, .number = uint32_t(i), .slot = {}};
-		context.sounds.post("buttonPressed");
+		const int change = draw_arrows(list, stage.at(stat_circle.x, y - 1.0f), 15.0f * scale, scale * 0.62f, own_stats[i] > 1, hero.stat_points > 0);
+		if (change == 0) continue;
+		input.command = {.kind = change > 0 ? Kind::RaiseStat : Kind::LowerStat, .number = uint32_t(i), .slot = {}};
+		context.sounds.post(change > 0 ? "StatUp" : "StatDown");
 	}
 	const rpg::Range damage = rpg::get_damage(hero, data);
 	const rpg::Armor armor = rpg::get_armor(hero, data);
@@ -406,19 +401,39 @@ void GameView::draw_inventory()
 	{
 		described = &bag[*selection.hovered];
 		hovered = std::format("bag{}", *selection.hovered);
+		for (uint32_t i = 0; i < hero.slots.size() && game->can_be_in_slot(described->prototype); i++)
+		{
+			if (context.keys.was_pressed(KeyAction(std::size_t(KeyAction::Skill1) + i))) input.command = {.kind = Kind::SetSlot, .number = i, .slot = std::string(rpg::item_slot_start) + described->prototype};
+		}
 		if (game->can_drop(*described))
 		{
 			note = "Right click: put it down, for anybody to take";
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) input.command = {.kind = Kind::Drop, .number = uint32_t(*selection.hovered), .slot = {}};
 		}
 	}
-	if (selection.clicked)
+	std::optional<std::size_t> used = selection.clicked;
+	if (used && game->can_be_in_slot(bag[*used].prototype))
 	{
-		const world::ItemPrototype* const prototype = data.find(bag[*selection.clicked].prototype);
+		// it may be on the way to a slot of the bar
+		dragged = std::string(rpg::item_slot_start) + formats::to_lower(bag[*used].prototype);
+		drag_start = ImGui::GetIO().MousePos;
+		used.reset();
+	}
+	constexpr float max_click_distance = 8.0f;
+	const ImVec2 mouse = ImGui::GetIO().MousePos;
+	if (!dragged.empty() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && std::hypot(mouse.x - drag_start.x, mouse.y - drag_start.y) < max_click_distance)
+	{
+		const auto stack = std::ranges::find_if(bag, [&](const rpg::ItemStack& candidate) { return dragged.substr(rpg::item_slot_start.size()) == formats::to_lower(candidate.prototype); });
+		if (stack != bag.end()) used = std::size_t(stack - bag.begin());
+		dragged.clear();
+	}
+	if (used)
+	{
+		const world::ItemPrototype* const prototype = data.find(bag[*used].prototype);
 		if (prototype && !prototype->slots.empty()) shows_dragon_items = prototype->type == "DragonArmor";
-		input.command = {.kind = Kind::Wear, .number = uint32_t(*selection.clicked), .slot = {}};
+		input.command = {.kind = Kind::Wear, .number = uint32_t(*used), .slot = {}};
 		context.sounds.post("slotPressed");
-		open_book(bag[*selection.clicked]);
+		open_book(bag[*used]);
 	}
 	// the red one is a part of the frame
 	if (is_mouse_in(stage.at(1536.0f, 60.0f), stage.at(1576.0f, 100.0f)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) open_window(Window::None);

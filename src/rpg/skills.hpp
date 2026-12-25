@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "rpg/hero.hpp"
 #include "world/skills.hpp"
@@ -9,6 +10,8 @@ namespace rpg
 {
 // without a trainer
 constexpr int max_learned_level = 5;
+// in front of the names of items in the slots of a hero
+constexpr std::string_view item_slot_start = "item:";
 
 // with the ones that everybody has
 void begin_skills(Hero& hero, const world::SkillData& data);
@@ -38,7 +41,13 @@ bool is_supported(const std::string& name);
 LearnResult can_learn(const Hero& hero, const world::SkillData& data, const std::string& name);
 // for a point; an active one goes to the first free slot
 bool learn(Hero& hero, const world::SkillData& data, const std::string& name);
-// what the story teaches; 0 takes it away
+// whether the hero has bought a level of it that can be given back
+bool can_unlearn(const Hero& hero, const world::SkillData& data, const std::string& name);
+// gives the last level back for its point
+bool unlearn(Hero& hero, const world::SkillData& data, const std::string& name);
+// what the story teaches; that can't be given back for points
+void give_skill_level(Hero& hero, const world::SkillData& data, const std::string& name, int level);
+// 0 takes it away
 void set_skill_level(Hero& hero, const world::SkillData& data, const std::string& name, int level);
 
 enum class UseResult

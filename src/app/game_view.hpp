@@ -27,6 +27,7 @@
 #include "app/viewer.hpp"
 #include "game/game.hpp"
 #include "model/character_library.hpp"
+#include "world/hero_looks.hpp"
 
 namespace app
 {
@@ -111,14 +112,15 @@ private:
 	// what the player can choose before a new game begins, and has chosen
 	struct Creation
 	{
-		// for men and women: names of meshes; the empty one is the usual one
-		std::array<std::vector<std::string>, 2> heads;
-		std::array<std::vector<std::string>, 2> hairs;
+		// for men and women
+		std::array<world::HeroLooks, 2> looks;
 		// only in Flames of Vengeance; after the last one comes a class of one's own
 		std::vector<world::HeroPreset> presets;
 		bool is_female = false;
 		std::size_t head = 0;
 		std::size_t hair = 0;
+		std::size_t hair_color = 0;
+		std::size_t voice = 0;
 		std::size_t preset = 0;
 	};
 	std::optional<Creation> creation;
@@ -127,6 +129,13 @@ private:
 	// in the inventory
 	bool shows_dragon_items = false;
 	std::string hovered_skill;
+	// what the mouse carries to a slot of the bar, as in rpg::Hero::slots, and where it was
+	std::string dragged;
+	ImVec2 drag_start;
+	// the slot for which something is being chosen
+	std::optional<uint32_t> picked_slot;
+	std::size_t picker_tab = 0;
+	std::size_t picker_row = 0;
 	std::string shown_skill;
 	bool has_skill_video = false;
 	// one frame says so before a level is loaded
@@ -294,6 +303,8 @@ private:
 	uint64_t find_icon(const std::string& name);
 	void load_icons();
 	void begin_creation();
+	// gives the hero what is chosen now
+	void choose_look();
 	void draw_creation();
 	// a line in a workshop, with the picture of an item or a skill
 	struct WorkshopRow
@@ -328,7 +339,13 @@ private:
 	// these are in skill_window.cpp
 	void draw_skills();
 	void play_skill_video(float seconds);
-	void draw_skill_bar();
+	// with a window, players can change what is in it
+	void draw_skill_bar(ImDrawList& list, bool is_open);
+	void draw_slot_item(ImDrawList& list, const std::string& prototype, ImVec2 middle, float radius);
+	// what a slot can have instead of what it has
+	void draw_slot_picker();
+	// The arrows of the original for lowering and raising something, at both sides of a place. Returns -1 or 1 if one was clicked.
+	int draw_arrows(ImDrawList& list, ImVec2 middle, float distance, float scale, bool can_lower, bool can_raise);
 	void draw_skill_icon(ImDrawList& list, const std::string& name, ImVec2 middle, float radius, bool is_bright);
 	void draw_skill_description(const world::Skill& skill, ImVec2 start, float width, float scale);
 	// the health of the player and of the enemies, and what flies around

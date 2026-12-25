@@ -286,6 +286,42 @@ TEST_CASE("skills are learned for points and used for mana")
 	CHECK(rpg::get_skill_level(hero, "Fireball") == 0);
 }
 
+TEST_CASE("levels of skills can be given back, but not those that were gifts")
+{
+	world::SkillData data;
+	const world::Skill::Place place{.column = 0, .row = 0};
+	data.skills["fireball"] = {.name = "Fireball", .levels = {{.cost = 20}, {.cost = 20}, {.cost = 20}, {.cost = 20}}, .place = place};
+	data.skills["dragon burst"] = {.name = "Dragon Burst", .levels = {{.cost = 20}, {.cost = 20}}, .place = place, .first_level = 1};
+	rpg::Hero hero;
+	rpg::begin_skills(hero, data);
+	hero.skill_points = 2;
+	CHECK_FALSE(rpg::unlearn(hero, data, "Fireball"));
+	CHECK(rpg::learn(hero, data, "Fireball"));
+	rpg::give_skill_level(hero, data, "Fireball", 2);
+	CHECK(rpg::learn(hero, data, "Fireball"));
+	CHECK(rpg::get_learned_level(hero, "Fireball") == 3);
+	// somebody who has taken it out of the bar doesn't get it back there
+	hero.slots[0].clear();
+	CHECK(rpg::unlearn(hero, data, "Fireball"));
+	CHECK(rpg::unlearn(hero, data, "Fireball"));
+	CHECK(hero.slots[0].empty());
+	CHECK_FALSE(rpg::unlearn(hero, data, "Fireball"));
+	CHECK(rpg::get_learned_level(hero, "Fireball") == 1);
+	CHECK(hero.skill_points == 2);
+	rpg::give_skill_level(hero, data, "Fireball", 0);
+	CHECK(hero.given_skills.empty());
+
+	CHECK(rpg::get_dragon_points(hero, data) == 1);
+	CHECK_FALSE(rpg::can_unlearn(hero, data, "Dragon Burst"));
+	CHECK(rpg::learn(hero, data, "Dragon Burst"));
+	CHECK(rpg::get_dragon_points(hero, data) == 0);
+	CHECK(rpg::unlearn(hero, data, "Dragon Burst"));
+	CHECK(rpg::get_dragon_points(hero, data) == 1);
+
+	hero.slots[3] = "item:potion";
+	CHECK(rpg::get_slots(hero)[3] == "item:potion");
+}
+
 TEST_CASE("what always works makes a hero stronger")
 {
 	const world::ItemData items = make_data();

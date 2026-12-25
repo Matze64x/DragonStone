@@ -34,6 +34,17 @@ public:
 	void enter(const game::Game& game, const world::Level& level);
 	// Once per frame. The listener is where the camera looks at, or the camera itself in dialogs.
 	void update(game::Game& game, glm::vec3 listener, glm::vec3 right);
+	// something that is shown as long as it is in the list: a spell in the air, a wall of fire, somebody who burns
+	struct ShownEffect
+	{
+		// different for all of them
+		std::string key;
+		std::string name;
+		glm::vec3 position{0.0f};
+	};
+	void update_effects(std::span<const ShownEffect> effects);
+	// one that is over soon, such as an explosion
+	void begin_effect(const std::string& name, glm::vec3 position);
 	// what the models do; the player's one is at the given place
 	void update_characters(game::Game& game, CharacterScene& characters, CharacterView& player_view, glm::vec3 player_position);
 
@@ -60,6 +71,10 @@ private:
 	std::vector<std::string> story_banks;
 	// the voice of the player's character
 	bool is_female = false;
+	std::string voice_bank;
+	// by the keys of the effects, the event with which each ends
+	std::unordered_map<std::string, std::string> shown_effects;
+	uint32_t begun_effect_count = 0;
 	// of the characters that are or were in the level
 	std::set<std::string> character_banks;
 	std::size_t known_character_count = 0;

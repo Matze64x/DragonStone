@@ -9,6 +9,7 @@
 #include <numbers>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -436,25 +437,42 @@ void Game::tick_areas()
 	discover_markers();
 	// the feet may be a bit below the lower end of the area
 	constexpr glm::vec3 offset(0.0f, 0.0f, 0.5f);
-	std::vector<std::pair<std::string, story::Tuple>> events;
+	struct Event
+	{
+		std::string name;
+		story::Tuple parameters;
+		// who has come in; what follows is meant for this one
+		std::optional<std::size_t> player;
+	};
+	std::vector<Event> events;
 	for (Registration& registration : registrations)
 	{
 		const auto area = triggers.areas.find(registration.area);
 		if (area == triggers.areas.end() || !is_here(area->second.level_directory)) continue;
 		bool is_inside = false;
+		std::optional<std::size_t> visitor;
 		if (registration.character == player_name)
 		{
 			// one of them is enough
-			for (std::size_t i = 0; i < simulation->get_player_count(); i++) is_inside = is_inside || area->second.contains(simulation->get_player(i).position + offset);
+			for (std::size_t i = 0; i < simulation->get_player_count() && !visitor; i++)
+			{
+				if (area->second.contains(simulation->get_player(i).position + offset)) visitor = i;
+			}
+			is_inside = visitor.has_value();
 		}
 		else if (const std::optional<std::size_t> character = find_character(registration.character)) is_inside = area->second.contains(simulation->get_characters()->get_state(*character).position + offset);
 		if (is_inside == registration.is_inside) continue;
 		registration.is_inside = is_inside;
 		if (is_inside && registration.character == player_name && area->second.kind == world::Area::Kind::Checkpoint) wants_autosave = true;
-		events.emplace_back(is_inside ? "CharacterInTrigger" : "CharacterLeavesTrigger", story::Tuple{"CHARACTER_" + registration.character, "TRIGGER_" + registration.area});
+		events.emplace_back(is_inside ? "CharacterInTrigger" : "CharacterLeavesTrigger", story::Tuple{"CHARACTER_" + registration.character, "TRIGGER_" + registration.area}, visitor);
 	}
 	// the rules may register others
-	for (auto& [event, parameters] : events) raise(event, std::move(parameters));
+	for (Event& event : events)
+	{
+		std::optional<ActingGuard> guard;
+		if (event.player) guard.emplace(*this, *event.player);
+		raise(event.name, std::move(event.parameters));
+	}
 }
 
 void Game::handle_reports()
@@ -608,6 +626,27 @@ std::optional<Game::Speaker> Game::find_speaker(const DialogPlayer& player, cons
 	return Speaker{.position = simulation->get_characters()->get_state(*character).position, .yaw = simulation->get_characters()->get_wanted_yaw(*character)};
 }
 
+std::size_t Game::find_listener(const world::Dialog& source) const
+{
+	std::size_t listener = 0;
+	if (!simulation) return listener;
+	float distance = std::numeric_limits<float>::max();
+	for (const auto& [speaker, actor] : source.cast)
+	{
+		const std::optional<std::size_t> character = find_character(actor);
+		if (!character) continue;
+		const glm::vec3 position = simulation->get_characters()->get_state(*character).position;
+		for (std::size_t i = 0; i < simulation->get_player_count(); i++)
+		{
+			const float way = glm::distance(simulation->get_player(i).position, position);
+			if (is_dead(i) || way >= distance) continue;
+			distance = way;
+			listener = i;
+		}
+	}
+	return listener;
+}
+
 void Game::begin_dialog(const std::string& name)
 {
 	// scenes tell their characters to talk even if they already do
@@ -631,7 +670,8 @@ void Game::begin_dialog(const std::string& name)
 	end_dialog(true);
 	const bool turns_characters = source->turns_characters;
 	raise("EngineDialogStarts", {std::string(engine_object), name});
-	talker = acting;
+	talker = is_somebody_acting ? acting : find_listener(*source);
+	const ActingGuard guard(*this, talker);
 	for (std::size_t i = 0; i < sessions.size(); i++) close_windows(i);
 	dialog = std::make_unique<DialogPlayer>(std::move(*source), make_flags(name));
 	// those in a scene do what the story tells them

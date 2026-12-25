@@ -105,7 +105,17 @@ public:
 				if (command == "kill") kills = true;
 				else if (const int wait = std::atoi(command.c_str()); wait > 0) pause = wait * sim::ticks_per_second;
 				else if (command.starts_with("talk ")) talk_to(game, command.substr(5));
-				else if (command == "who") tell_who(game);
+				else if (command == "who")
+				{
+					tell_who(game);
+					constexpr float max_door_distance = 80.0f;
+					for (const world::Item& item : level->items)
+					{
+						const glm::vec3 position(item.transform[3]);
+						const float distance = glm::distance(position, game.get_simulation()->get_player(0).position);
+						if (item.type == "Door" && distance < max_door_distance) std::println("           door {} at {:.0f},{:.0f},{:.0f}, {:.0f} m away, to {}", item.id, position.x, position.y, position.z, distance, item.destination);
+					}
+				}
 				else if (command.starts_with("follow ")) followed = command.substr(7);
 				else if (command.starts_with("defend "))
 				{

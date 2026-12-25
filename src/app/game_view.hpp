@@ -20,12 +20,15 @@
 #include "app/character_view.hpp"
 #include "app/effect_scene.hpp"
 #include "app/game_sounds.hpp"
+#include "app/join_view.hpp"
 #include "app/fly_camera.hpp"
 #include "app/level_scene.hpp"
 #include "app/menu_screen.hpp"
 #include "app/video_player.hpp"
 #include "app/viewer.hpp"
+#include "coop/shared_game.hpp"
 #include "game/game.hpp"
+#include "net/pacer.hpp"
 #include "model/character_library.hpp"
 #include "world/hero_looks.hpp"
 
@@ -52,6 +55,11 @@ public:
 		std::filesystem::path save;
 		std::filesystem::path video_directory;
 		bool has_sound = true;
+		// the game of others, instead of an own one
+		std::shared_ptr<JoinedGame> joined;
+		// others can join from the beginning; for automated checks only those on this machine
+		bool is_open = false;
+		bool is_only_here = false;
 	};
 
 	// the scene has to outlive it
@@ -63,6 +71,8 @@ public:
 	void draw_overlay() override;
 	bool captures_mouse() const override { return is_mouse_captured && !context.cheats.is_open() && !has_choices() && window == Window::None && !creation && !game->get_open_container(own_player) && !game->get_open_shrine(own_player) && !game->get_trade(own_player) && !game->get_workshop(own_player) && !shows_menu && !video.is_playing() && !is_loading(); }
 	bool is_over() const override { return wants_to_leave || (game && game->is_story_over()); }
+	// if it isn't what the player wanted; empty otherwise
+	const std::string& get_leaving_reason() const { return leaving_reason; }
 
 private:
 	// what is seen of a list of items
@@ -90,12 +100,45 @@ private:
 	float pain = 0.0f;
 	// as a part of the whole
 	std::optional<float> last_health;
-	std::optional<CharacterView> player_view;
+	// a hero as it is shown, which is between the last two ticks
+	struct ShownPlayer
+	{
+		std::optional<CharacterView> view;
+		uint64_t outfit_version = 0;
+		bool holds_weapons = false;
+		std::string weapon_ending;
+		sim::PlayerState last_state;
+		glm::vec3 position{0.0f};
+		float yaw = 0.0f;
+	};
+	std::vector<ShownPlayer> players;
 	std::string lighting_name;
 	// what the story wanted last
 	std::string story_lighting;
 	std::optional<uint64_t> lamp_version;
 	std::unique_ptr<game::Game> game;
+	// null if nobody else can play along
+	std::unique_ptr<coop::SharedGame> shared;
+	// where others can reach this machine
+	std::vector<std::string> own_addresses;
+	// of somebody who plays in the game of others: the saved game that the hero comes from
+	std::optional<game::SaveData> guest_save;
+	std::string leaving_reason;
+	net::Pacer pacer{sim::seconds_per_tick};
+	// since the last input that was sent to the host
+	float input_seconds = 0.0f;
+	// the others may still watch the video
+	bool has_seen_video = false;
+	// it takes a moment until the game knows
+	bool has_chosen_look = false;
+	// all go on where they are, so there is no reason to look elsewhere
+	bool keeps_camera = false;
+	struct SharedLine
+	{
+		std::string text;
+		float seconds = 0.0f;
+	};
+	std::vector<SharedLine> shared_lines;
 	MenuContext& context;
 	GameSounds sounds;
 	MenuScreen menu;
@@ -150,8 +193,7 @@ private:
 	float dead_seconds = 0.0f;
 	// the one of whoever sits at this machine
 	std::size_t own_player = 0;
-	// between the last two ticks, for what is shown
-	sim::PlayerState last_state;
+	// the same as in its ShownPlayer
 	glm::vec3 shown_position{0.0f};
 	float shown_yaw = 0.0f;
 	// that isn't simulated yet
@@ -206,10 +248,7 @@ private:
 	std::string last_hovered;
 	std::string selected_quest;
 	std::size_t first_quest = 0;
-	uint64_t outfit_version = 0;
-	bool holds_weapons = false;
-	std::string weapon_ending;
-	// of the player's character, as it often changes between a few
+	// of the players' characters, as they often change between a few
 	std::unordered_map<const model::CharacterModel*, uint32_t> player_models;
 	// by the name of the texture; 0 if it can't be loaded
 	std::unordered_map<std::string, uint64_t> icons;
@@ -245,6 +284,23 @@ private:
 	std::span<const render::ModelInstance> instances;
 
 	void begin_game();
+	// these are in shared_view.cpp
+	void open_to_others(bool only_here);
+	void close_to_others();
+	void update_shared(float seconds);
+	void load_snapshot(game::Snapshot snapshot);
+	// after everybody has got the same state, in which the hero may have another number
+	void go_on_from_snapshot();
+	void tick_shared(float seconds);
+	// writes the hero into the saved game that it comes from, as an automatic one
+	void save_guest();
+	MenuScreen::Together describe_together() const;
+	void draw_shared();
+	void draw_other_players();
+	// one tick
+	void advance(std::span<const game::PlayerInput> inputs);
+	void forget_input();
+	void end_video();
 	// into this file, with a picture of what can be seen
 	void save_game(const std::filesystem::path& path, const char* notice);
 	// goes on as before if it can't be read
@@ -254,8 +310,11 @@ private:
 	// Whether a video is shown now. Begins the one that the story wants.
 	bool play_video(float seconds);
 	bool is_loading() const { return !game->get_simulation() || game->get_level_request(); }
-	// after the character has changed its clothes
-	void dress_player();
+	// after a character has changed its clothes
+	void dress_player(std::size_t player);
+	void remember_players();
+	// for the next picture
+	void update_players(float seconds);
 	// loads the level that the game asks for
 	void change_level();
 	bool has_choices() const;
@@ -359,6 +418,6 @@ private:
 	void draw_hits();
 	// nullopt if it isn't in front of the camera
 	std::optional<ImVec2> project(glm::vec3 place) const;
-	std::vector<std::string> get_player_animation_files(const std::string& weapon) const;
+	static std::vector<std::string> get_player_animation_files(bool is_female, const std::string& weapon);
 };
 } // namespace app

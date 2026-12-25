@@ -34,8 +34,10 @@ Host::~Host()
 	for (Peer& peer : peers)
 	{
 		if (peer.player) send(peer, Refusal{.reason = "The host has left"});
-		peer.connection.close();
+		peer.connection.finish();
 	}
+	const Clock::time_point end = Clock::now() + max_goodbye;
+	for (Peer& peer : peers) peer.connection.wait_for_end(end);
 }
 
 const Host::Peer* Host::find_peer(uint32_t player) const

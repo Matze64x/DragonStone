@@ -217,8 +217,8 @@ public:
 		uint64_t seed = 0;
 		// by the file of the model; may be null
 		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_animation_times;
-		// those of a player with this weapon, see sim::PlayerWeapon; may be null
-		std::function<std::shared_ptr<const sim::AnimationTimes>(const std::string&)> get_player_animation_times;
+		// Those of a woman or a man with this weapon, see sim::PlayerWeapon; may be null. All machines that play together need the same ones for each hero.
+		std::function<std::shared_ptr<const sim::AnimationTimes>(bool is_female, const std::string& weapon)> get_player_animation_times;
 		// Whether somebody shows videos and the creation of heroes. Otherwise, they are over at once.
 		bool has_interface = false;
 		// for what takes long to find out about levels; may be empty
@@ -414,6 +414,9 @@ public:
 	std::size_t get_player_count() const { return heroes.size(); }
 	// who chooses in the dialog
 	std::size_t get_talker() const { return talker; }
+	// how effects, sounds and the story call the players: "player" for the first one, "player/1" for the next one
+	static std::string get_player_name(std::size_t player);
+	static std::optional<std::size_t> find_player(const std::string& name);
 	const rpg::Hero& get_hero(std::size_t player) const { return heroes.at(player); }
 	const world::ItemData& get_item_data() const { return item_data; }
 	const world::SkillData& get_skill_data() const { return skill_data; }
@@ -784,9 +787,7 @@ private:
 	const rpg::Hero& own_hero() const { return heroes[acting]; }
 	const sim::PlayerState& own_state() const { return simulation->get_player(acting); }
 	// how effects and sounds call a player: "player", "player/1" and so on
-	static std::string get_player_name(std::size_t player);
 	std::string get_own_name() const { return get_player_name(acting); }
-	static std::optional<std::size_t> find_player(const std::string& name);
 
 	// of the story
 	void call(const std::string& name, Values parameters) override;

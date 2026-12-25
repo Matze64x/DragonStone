@@ -260,3 +260,37 @@ TEST_CASE("the pacer waits after a gap and catches up when it is far behind")
 	for (int i = 0; i < 200; i++) advanced += pacer.advance(0.01f, 0.0f, 100, 1);
 	CHECK(advanced > 2.5f);
 }
+
+TEST_CASE("the host knows that somebody has left although it was just sending something")
+{
+	Session session;
+	session.add_client("Ben");
+	REQUIRE(session.are_all(net::Client::State::Waiting));
+	REQUIRE(session.begin("world", 5));
+	const std::unique_ptr<net::Client> client = std::move(session.clients[0]);
+	session.clients.clear();
+	{
+		// it waits for the host
+		const std::jthread leaving([&] { client->close(""); });
+		for (int i = 0; i < 3; i++)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			session.host.send_tick({});
+		}
+		CHECK(session.wait_for([&] { return session.count<net::Host::Left>() == 1; }));
+	}
+	CHECK(session.count<net::Host::Lost>() == 0);
+}
+
+TEST_CASE("the port can be used again at once, but not by two at the same time")
+{
+	uint16_t port = 0;
+	{
+		Session session;
+		port = session.host.get_port();
+		session.add_client("Ben");
+		REQUIRE(session.are_all(net::Client::State::Waiting));
+		CHECK_THROWS_AS(net::Host(port, rules, "Cleo", true), std::runtime_error);
+	}
+	CHECK_NOTHROW(net::Host(port, rules, "Anna", true));
+}

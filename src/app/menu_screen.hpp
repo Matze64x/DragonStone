@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -52,6 +53,10 @@ public:
 		// ask before something is lost
 		Overwrite,
 		Delete,
+		// to choose a hero for the game of others
+		Join,
+		// to let others into this one
+		Together,
 		Options,
 		// next to these, there is an OptionsPanel
 		Graphics,
@@ -67,6 +72,10 @@ public:
 			Save,
 			Begin,
 			Load,
+			// into the game at this address, with the hero of the saved game
+			Join,
+			Open,
+			Close,
 			// back to the main menu
 			Leave,
 			Quit,
@@ -79,6 +88,15 @@ public:
 		std::filesystem::path save;
 		// of a new game; the usual one if there is none
 		std::optional<game::LevelRequest> place;
+		std::string address = {};
+	};
+	// who plays along
+	struct Together
+	{
+		bool is_open = false;
+		// in the game of somebody else
+		bool is_guest = false;
+		std::vector<std::string> lines = {};
 	};
 
 	explicit MenuScreen(MenuContext& context) : context(context), saves(context), options(context) {}
@@ -87,7 +105,10 @@ public:
 	// Once per frame, before it is drawn.
 	void update();
 	// While ImGui's frame is made. Returns what the player has chosen.
-	Action draw(bool can_save = false);
+	Action draw(bool can_save, const Together& together);
+	Action draw() { return draw(false, {}); }
+	// shown on the main page until another one is opened, such as why a game has ended
+	void set_notice(std::string text) { notice = std::move(text); }
 
 private:
 	struct Button
@@ -110,6 +131,10 @@ private:
 	std::vector<Page> pages;
 	std::vector<Button> buttons;
 	float seconds = 0.0f;
+	std::string notice;
+	// as it is typed
+	std::array<char, 128> address{};
+	std::array<char, 64> player_name{};
 	std::optional<std::size_t> selected;
 	// in the last frame
 	std::optional<std::size_t> last_selected;
@@ -121,6 +146,8 @@ private:
 	// whether an OptionsPanel is shown
 	bool shows_options() const;
 	void draw_backdrop() const;
+	void draw_join_fields();
+	void draw_together(const Together& together) const;
 	std::optional<std::size_t> draw_buttons();
 };
 

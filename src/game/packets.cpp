@@ -1,5 +1,6 @@
 #include "game/packets.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <string>
@@ -93,6 +94,21 @@ void transfer(Archive& archive, Snapshot& value)
 
 namespace
 {
+// Two keys at once make a direction longer, and an aim is as long as the way there. The game only needs where they lead.
+PlayerInput shorten(PlayerInput input)
+{
+	const auto limit = [](auto& way)
+	{
+		const float length = glm::length(way);
+		if (!std::isfinite(length)) way = {};
+		else if (length > 1.0f) way /= length;
+	};
+	limit(input.movement.direction);
+	limit(input.movement.aim);
+	input.movement.climb = std::clamp(input.movement.climb, -1.0f, 1.0f);
+	return input;
+}
+
 template<class T>
 std::vector<std::byte> write(T value)
 {
@@ -112,9 +128,14 @@ T read(std::span<const std::byte> data)
 }
 } // namespace
 
-std::vector<std::byte> write_input(uint32_t number, const PlayerInput& input) { return write(std::pair(number, input)); }
+std::vector<std::byte> write_input(uint32_t number, const PlayerInput& input) { return write(std::pair(number, shorten(input))); }
 std::pair<uint32_t, PlayerInput> read_input(std::span<const std::byte> data) { return read<std::pair<uint32_t, PlayerInput>>(data); }
-std::vector<std::byte> write_tick(const Tick& tick) { return write(tick); }
+std::vector<std::byte> write_tick(const Tick& tick)
+{
+	Tick copy = tick;
+	for (Tick::Seat& seat : copy.seats) seat.input = shorten(std::move(seat.input));
+	return write(std::move(copy));
+}
 Tick read_tick(std::span<const std::byte> data) { return read<Tick>(data); }
 std::vector<std::byte> write_hero(const rpg::Hero& hero) { return write(hero); }
 rpg::Hero read_hero(std::span<const std::byte> data) { return read<rpg::Hero>(data); }

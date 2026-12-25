@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <format>
+#include <span>
+#include <string>
 #include <utility>
 
 #include <SDL3/SDL.h>
@@ -66,7 +69,7 @@ void MenuScreen::open(Page page)
 
 bool MenuScreen::shows_saves() const
 {
-	return !pages.empty() && (pages.back() == Page::Load || pages.back() == Page::Save || pages.back() == Page::Overwrite || pages.back() == Page::Delete);
+	return !pages.empty() && (pages.back() == Page::Load || pages.back() == Page::Save || pages.back() == Page::Overwrite || pages.back() == Page::Delete || pages.back() == Page::Join);
 }
 
 bool MenuScreen::shows_options() const
@@ -105,6 +108,7 @@ void MenuScreen::show_page()
 			add("New Game - Divinity 2", Kind::Begin);
 			add("New Game - Flames of Vengeance", Kind::Begin).action.episode = world::Episode::FlamesOfVengeance;
 			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
+			add_page("Join others", Page::Join).is_enabled = !all_saves.empty();
 			add_page("Options", Page::Options);
 			add("Exit game", Kind::Quit);
 			break;
@@ -112,6 +116,7 @@ void MenuScreen::show_page()
 			add("Continue", Kind::Resume);
 			add_page("Save Game", Page::Save);
 			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
+			add_page("Play together", Page::Together);
 			add_page("Options", Page::Options);
 			add("Exit to Main menu", Kind::Leave);
 			break;
@@ -119,6 +124,11 @@ void MenuScreen::show_page()
 			add_newest("Load the last game");
 			add_page("Load Game", Page::Load).is_enabled = !all_saves.empty();
 			add("Exit to Main menu", Kind::Leave);
+			break;
+		case Page::Join: add("Join", Kind::Join).needs_save = true; break;
+		case Page::Together:
+			add("Let others join", Kind::Open);
+			add("Play alone again", Kind::Close);
 			break;
 		case Page::Load:
 			add("Load", Kind::Load).needs_save = true;
@@ -149,6 +159,7 @@ void MenuScreen::show_page()
 MenuScreen::Action MenuScreen::choose(const Button& button)
 {
 	context.sounds.post("buttonPressed");
+	notice.clear();
 	if (button.resets_keys)
 	{
 		options.reset_keys();
@@ -160,6 +171,11 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 		const bool had_saves = shows_saves();
 		pages.push_back(*button.page);
 		if (shows_saves() && !had_saves) saves.open();
+		if (*button.page == Page::Join)
+		{
+			std::snprintf(address.data(), address.size(), "%s", context.settings.last_address.c_str());
+			std::snprintf(player_name.data(), player_name.size(), "%s", context.settings.player_name.c_str());
+		}
 		if (*button.page == Page::Graphics) options.open(OptionsPanel::Page::Graphics);
 		if (*button.page == Page::Sound) options.open(OptionsPanel::Page::Sound);
 		if (*button.page == Page::Controls) options.open(OptionsPanel::Page::Controls);
@@ -183,6 +199,13 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 	Action action = button.action;
 	if (button.needs_save && saves.get_selected()) action.save = *saves.get_selected();
 	if (action.kind == Action::Kind::None) go_back();
+	if (action.kind == Action::Kind::Join)
+	{
+		action.address = address.data();
+		context.settings.last_address = action.address;
+		context.settings.player_name = player_name.data();
+		context.save_settings();
+	}
 	return action;
 }
 
@@ -208,7 +231,7 @@ void MenuScreen::draw_backdrop() const
 	GameUi::draw(list, ui.corners, ImVec2(0.0f, 0.0f), scale, IM_COL32_WHITE, true);
 	GameUi::draw(list, ui.corners, ImVec2(screen.x - ui.corners.width * scale, 0.0f), scale);
 	GameUi::draw(list, ui.crest, ImVec2((screen.x - ui.crest.width * scale) / 2.0f, 0.0f), scale);
-	if (is_main) GameUi::draw(list, ui.logo, ImVec2((screen.x - ui.logo.width * scale) / 2.0f, 82.0f * scale), scale);
+	if (is_main && pages.back() != Page::Join) GameUi::draw(list, ui.logo, ImVec2((screen.x - ui.logo.width * scale) / 2.0f, 82.0f * scale), scale);
 	if (pages.back() == Page::End)
 	{
 		const char* const text = "You have died";
@@ -265,7 +288,54 @@ std::optional<std::size_t> MenuScreen::draw_buttons()
 	return chosen;
 }
 
-MenuScreen::Action MenuScreen::draw(bool can_save)
+void MenuScreen::draw_join_fields()
+{
+	const float scale = ImGui::GetIO().DisplaySize.y / stage_height;
+	const auto draw_field = [&](const char* id, const char* title, float x, float width, std::span<char> text)
+	{
+		constexpr float text_size = 32.0f;
+		constexpr float y = 128.0f;
+		ImGui::GetBackgroundDrawList()->AddText(context.ui.text, text_size * scale, ImVec2(x * scale, y * scale), label_color, title);
+		const float title_width = context.ui.text->CalcTextSizeA(text_size * scale, 10000.0f, 0.0f, title).x;
+		ImGui::SetNextWindowPos(ImVec2(x * scale + title_width + 14.0f * scale, (y - 8.0f) * scale));
+		ImGui::SetNextWindowSize(ImVec2(width * scale, (text_size + 18.0f) * scale));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * scale, 8.0f * scale));
+		ImGui::Begin(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+		ImGui::PushFont(context.ui.text);
+		ImGui::SetWindowFontScale(text_size * scale / context.ui.text->FontSize);
+		ImGui::SetNextItemWidth(width * scale);
+		ImGui::InputText("##text", text.data(), text.size());
+		ImGui::PopFont();
+		ImGui::End();
+		ImGui::PopStyleVar(4);
+	};
+	draw_field("join address", "Address", 70.0f, 330.0f, address);
+	draw_field("join name", "Your name", 560.0f, 230.0f, player_name);
+}
+
+void MenuScreen::draw_together(const Together& together) const
+{
+	constexpr float text_size = 30.0f;
+	const ImVec2 screen = ImGui::GetIO().DisplaySize;
+	const float scale = screen.y / stage_height;
+	ImDrawList& list = *ImGui::GetBackgroundDrawList();
+	std::vector<std::string> lines = together.lines;
+	if (!together.is_open) lines = {"Up to three others can play this story with you.", "They bring the heroes of their own saved games.", "", "They need the same version of this program and of the game,", "and one of the addresses that are shown here afterwards."};
+	const ImVec2 start(70.0f * scale, 190.0f * scale);
+	const ImVec2 end(std::max(screen.x - (stage_width - panel.x - button_x.front() + 30.0f) * scale, start.x + 300.0f * scale), start.y + (40.0f + 44.0f * float(lines.size())) * scale);
+	list.AddRectFilled(start, end, IM_COL32(0, 0, 0, 170), 8.0f * scale);
+	for (std::size_t i = 0; i < lines.size(); i++)
+	{
+		const float needed = context.ui.text->CalcTextSizeA(text_size * scale, 10000.0f, 0.0f, lines[i].c_str()).x;
+		const float size = text_size * scale * std::min(1.0f, (end.x - start.x - 40.0f * scale) / std::max(needed, 1.0f));
+		list.AddText(context.ui.text, size, ImVec2(start.x + 20.0f * scale, start.y + (20.0f + 44.0f * float(i)) * scale), label_color, lines[i].c_str());
+	}
+}
+
+MenuScreen::Action MenuScreen::draw(bool can_save, const Together& together)
 {
 	constexpr float max_step = 0.05f;
 	seconds += std::min(ImGui::GetIO().DeltaTime, max_step);
@@ -273,9 +343,21 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 	{
 		const bool saves_game = button.action.kind == Action::Kind::Save || button.page == Page::Save || button.page == Page::Overwrite;
 		if (saves_game) button.is_enabled = can_save;
-		if (button.needs_save) button.is_enabled = saves.get_selected() && (!saves_game || can_save) && (button.action.kind != Action::Kind::Load || saves.can_load());
+		if (button.needs_save) button.is_enabled = saves.get_selected() && (!saves_game || can_save) && ((button.action.kind != Action::Kind::Load && button.action.kind != Action::Kind::Join) || saves.can_load()) && (button.action.kind != Action::Kind::Join || address[0] != 0);
+		// the story belongs to the host
+		if (together.is_guest && (button.page == Page::Load || button.page == Page::Save)) button.is_enabled = false;
+		if (button.action.kind == Action::Kind::Open) button.is_enabled = !together.is_open;
+		if (button.action.kind == Action::Kind::Close) button.is_enabled = together.is_open && !together.is_guest;
 	}
 	draw_backdrop();
+	if (pages.back() == Page::Join) draw_join_fields();
+	if (pages.back() == Page::Together) draw_together(together);
+	if (!notice.empty())
+	{
+		const ImVec2 screen = ImGui::GetIO().DisplaySize;
+		const float scale = screen.y / stage_height;
+		ImGui::GetBackgroundDrawList()->AddText(context.ui.text, 34.0f * scale, ImVec2(70.0f * scale, 560.0f * scale), selected_color, notice.c_str(), nullptr, 620.0f * scale);
+	}
 	const bool was_choosing_key = options.is_choosing_key();
 	const bool installs_update = draw_version_note(context, pages.front() == Page::Main);
 	if (shows_options())
@@ -311,6 +393,7 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 		const auto button = std::ranges::find_if(buttons, [](const Button& other) { return other.needs_save && other.is_enabled; });
 		if (button != buttons.end()) chosen = std::size_t(button - buttons.begin());
 	}
+	const bool is_typing = ImGui::GetIO().WantTextInput;
 	const int direction = int(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) - int(ImGui::IsKeyPressed(ImGuiKey_UpArrow));
 	const bool has_any = std::ranges::any_of(buttons, &Button::is_enabled);
 	if (direction != 0 && has_any)
@@ -323,7 +406,7 @@ MenuScreen::Action MenuScreen::draw(bool can_save)
 	}
 	if (selected && selected != last_selected) context.sounds.post("buttonRollOver");
 	last_selected = selected;
-	if (selected && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) chosen = selected;
+	if (selected && !is_typing && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) chosen = selected;
 	// the one that opened the menu doesn't close it
 	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && seconds > 0.1f)
 	{

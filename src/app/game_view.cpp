@@ -39,9 +39,9 @@ struct Body
 constexpr Body male_body{"Win32/Characters/Templates/PlayerHumanMale.cat", "Win32/Characters/HumanMale/Player_M_Base_", {"Win32/Characters/HumanMale/Player_M_Base.kfm", "Win32/Characters/HumanMale/Human_M_Die.kfm", "Win32/Characters/HumanMale/Human_M_Swim.kfm"}, "Win32/Characters/Templates/Player_DragonMale.cat", "Win32/Characters/DragonMale/Player_Male_Dragon.kfm"};
 constexpr Body female_body{"Win32/Characters/Templates/PlayerHumanFemale.cat", "Win32/Characters/HumanFemale/Player_F_Base_", {"Win32/Characters/HumanFemale/Player_F_Base.kfm", "Win32/Characters/HumanFemale/Human_F_Die.kfm", "Win32/Characters/HumanFemale/Human_F_Swim.kfm"}, "Win32/Characters/Templates/Player_DragonFemale.cat", "Win32/Characters/DragonFemale/Player_Female_Dragon.kfm"};
 
-const Body& get_body(const rpg::Hero& hero)
+const Body& get_body(bool is_female)
 {
-	return hero.is_female ? female_body : male_body;
+	return is_female ? female_body : male_body;
 }
 constexpr const char* player_speaker = "Player";
 // what the camera looks at, above the feet
@@ -122,23 +122,38 @@ GameView::GameView(const formats::GameFiles& files, LevelScene& scene, render::R
 		has_cheated = true;
 	}
 	if (start.direction) first_pitch = glm::radians((*start.direction)[1]);
+	if (start.joined) episode = start.joined->snapshot.save.episode;
 	begin_game();
-	if (!start.save.empty()) load_game(start.save);
+	if (start.joined)
+	{
+		shared = std::move(start.joined->shared);
+		guest_save = std::move(start.joined->own_save);
+		load_snapshot(std::move(start.joined->snapshot));
+		go_on_from_snapshot();
+	}
+	else if (!start.save.empty()) load_game(start.save);
+	if (start.is_open) open_to_others(start.is_only_here);
 }
 
 void GameView::begin_game()
 {
 	// the new hero may wear something else in the same level
-	outfit_version = ~uint64_t(0);
+	for (ShownPlayer& player : players) player.outfit_version = ~uint64_t(0);
 	sounds.clear();
 	const profile::Scope scope("start: new game");
-	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(weapon))->get_animations())); }, .has_interface = true, .cache_directory = context.saves.is_usable() ? context.settings_path.parent_path() / "cache" : std::filesystem::path()});
+	game = std::make_unique<game::Game>(files, game::Game::Setup{.episode = episode, .seed = std::random_device()(), .get_animation_times = [this](const std::string& model_file) { return characters.get_animation_times(model_file); }, .get_player_animation_times = [this](bool is_female, const std::string& weapon) { return std::make_shared<const sim::AnimationTimes>(sim::read_animation_times(library.load_set(get_player_animation_files(is_female, weapon))->get_animations())); }, .has_interface = true, .cache_directory = context.saves.is_usable() ? context.settings_path.parent_path() / "cache" : std::filesystem::path()});
 	game->start(first_level);
 }
 
 void GameView::save_game(const std::filesystem::path& path, const char* notice)
 {
 	if (!context.saves.is_usable()) return;
+	if (guest_save)
+	{
+		save_guest();
+		game->show_notice("Your hero is saved. The host saves the game.");
+		return;
+	}
 	if (!game->can_save())
 	{
 		game->show_notice("The game can't be saved now.");
@@ -171,16 +186,23 @@ void GameView::save_game(const std::filesystem::path& path, const char* notice)
 
 void GameView::load_game(const std::filesystem::path& path)
 {
+	if (guest_save) return game->show_notice("Only the host can load a game.");
 	try
 	{
 		game::SaveData data = game::read_save(read_file(path));
+		if (shared && data.episode != game->get_episode()) return game->show_notice("That is another story. The others would have to join again.");
 		if (data.episode != game->get_episode())
 		{
 			episode = data.episode;
 			first_level.reset();
 			begin_game();
 		}
-		game->load(std::move(data));
+		if (shared)
+		{
+			shared->restart(*game, std::move(data));
+			go_on_from_snapshot();
+		}
+		else game->load(std::move(data));
 		// a usual game again
 		game->get_cheats() = {};
 		has_cheated = false;
@@ -213,11 +235,17 @@ void GameView::act(const MenuScreen::Action& action)
 			shows_menu = false;
 			break;
 		case Kind::Load: load_game(action.save); break;
-		case Kind::Leave: wants_to_leave = true; break;
+		case Kind::Leave:
+			save_guest();
+			wants_to_leave = true;
+			break;
+		case Kind::Open: open_to_others(false); break;
+		case Kind::Close: close_to_others(); break;
 		// these are only in the main menu
 		case Kind::None:
 		case Kind::Begin:
 		case Kind::Quit:
+		case Kind::Join:
 		case Kind::InstallUpdate: break;
 	}
 }
@@ -245,44 +273,85 @@ void GameView::perform(const CheatWindow::Requests& requests)
 	dead_seconds = 0.0f;
 }
 
+void GameView::end_video()
+{
+	// the host ends it for everybody
+	if (shared) has_seen_video = true;
+	else game->end_video();
+}
+
 bool GameView::play_video(float seconds)
 {
 	if (video.is_playing())
 	{
 		if (context.keys.was_pressed(KeyAction::Menu) || context.keys.was_pressed(KeyAction::Continue)) video.stop();
 		else video.update(seconds);
-		if (!video.is_playing()) game->end_video();
+		if (!video.is_playing()) end_video();
 		return true;
 	}
 	const std::string* const wanted = game->get_video();
-	if (!wanted) return false;
+	if (!wanted) return has_seen_video = false;
+	if (has_seen_video) return true;
 	std::string name = formats::normalize_path(*wanted);
 	// some names begin with the directory
 	if (name.starts_with("video/")) name.erase(0, 6);
-	if (std::error_code error; !std::filesystem::exists(video_directory / name, error) || !video.begin(video_directory / name)) game->end_video();
+	if (std::error_code error; !std::filesystem::exists(video_directory / name, error) || !video.begin(video_directory / name)) end_video();
 	return true;
 }
 
-std::vector<std::string> GameView::get_player_animation_files(const std::string& weapon) const
+std::vector<std::string> GameView::get_player_animation_files(bool is_female, const std::string& weapon)
 {
 	std::string name = weapon;
 	std::ranges::transform(name, name.begin(), [](unsigned char letter) { return char(std::toupper(letter)); });
-	const Body& body = get_body(game->get_hero(own_player));
+	const Body& body = get_body(is_female);
 	return {std::format("{}{}.kfm", body.base_animations, name), body.animations[0], body.animations[1], body.animations[2]};
 }
 
-void GameView::dress_player()
+void GameView::dress_player(std::size_t player)
 {
-	holds_weapons = game->get_simulation() && game->get_simulation()->is_fighting(own_player);
-	const std::string weapon = game->get_weapon_name(own_player);
-	weapon_ending = "_" + weapon;
-	const bool is_dragon = game->is_dragon(own_player);
-	const Body& body = get_body(game->get_hero(own_player));
-	const std::shared_ptr<const model::CharacterModel> source = is_dragon ? library.load(body.dragon, {body.dragon_animations}, game->get_outfit(own_player, false)) : library.load(body.character, get_player_animation_files(weapon), game->get_outfit(own_player, holds_weapons));
+	ShownPlayer& shown = players[player];
+	shown.holds_weapons = game->get_simulation() && game->get_simulation()->is_fighting(player);
+	const std::string weapon = game->get_weapon_name(player);
+	shown.weapon_ending = "_" + weapon;
+	const bool is_female = game->get_hero(player).is_female;
+	const Body& body = get_body(is_female);
+	const std::shared_ptr<const model::CharacterModel> source = game->is_dragon(player) ? library.load(body.dragon, {body.dragon_animations}, game->get_outfit(player, false)) : library.load(body.character, get_player_animation_files(is_female, weapon), game->get_outfit(player, shown.holds_weapons));
 	const auto [renderer_model, is_new] = player_models.try_emplace(source.get());
 	if (is_new) renderer_model->second = renderer.add_model(source->model);
-	player_view.emplace(source, renderer_model->second);
-	outfit_version = game->get_outfit_version(own_player);
+	shown.view.emplace(source, renderer_model->second);
+	shown.outfit_version = game->get_outfit_version(player);
+}
+
+void GameView::remember_players()
+{
+	players.resize(game->get_player_count());
+	for (std::size_t i = 0; i < players.size(); i++) players[i].last_state = game->get_simulation()->get_player(i);
+}
+
+void GameView::update_players(float seconds)
+{
+	const float part = remaining_seconds / sim::seconds_per_tick;
+	const game::DialogPlayer* const dialog = game->get_dialog();
+	for (std::size_t i = 0; i < players.size(); i++)
+	{
+		ShownPlayer& shown = players[i];
+		if (!shown.view || shown.outfit_version != game->get_outfit_version(i) || shown.holds_weapons != game->get_simulation()->is_fighting(i)) dress_player(i);
+		const sim::PlayerState& state = game->get_simulation()->get_player(i);
+		// further than that in a tick, it was moved by the story
+		constexpr float max_step = 2.0f;
+		const sim::PlayerState& last = shown.last_state;
+		shown.position = glm::distance(last.position, state.position) < max_step ? glm::mix(last.position, state.position, part) : state.position;
+		shown.yaw = last.yaw + std::remainder(state.yaw - last.yaw, 2.0f * std::acos(-1.0f)) * part;
+		const float speed = glm::length(glm::vec2(state.velocity));
+		const auto get_part = [&](glm::vec2 direction) { return speed > 0.1f ? glm::dot(glm::vec2(state.velocity), direction) / speed : 0.0f; };
+		// only one of them talks, the others listen
+		const bool talks = dialog && i == game->get_talker();
+		CharacterView::Motion motion{.speed = speed, .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .is_dragon = state.is_dragon, .forwards = get_part(glm::vec2(std::sin(state.yaw), std::cos(state.yaw))), .sideways = get_part(glm::vec2(std::cos(state.yaw), -std::sin(state.yaw))), .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = talks ? dialog->find_animation(player_speaker) : state.animation, .animation_start = talks ? 0 : state.animation_tick, .ending = shown.holds_weapons && !dialog ? shown.weapon_ending : std::string(), .is_dead = state.is_dead};
+		if (talks) gestures.get_player_talk().add_to(*shown.view, motion);
+		shown.view->update(motion, seconds);
+	}
+	shown_position = players[own_player].position;
+	shown_yaw = players[own_player].yaw;
 }
 
 void GameView::change_level()
@@ -291,14 +360,14 @@ void GameView::change_level()
 	const std::string directory = game->get_level_request()->level_directory;
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	// some doors lead to another place in the same level
-	const bool is_new = !player_view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name);
+	const bool is_new = players.empty() || !players.front().view || formats::to_lower(directory) != formats::to_lower(scene.get_level().name);
 	characters.clear();
 	if (is_new)
 	{
 		scene.read(game->get_episode(), directory);
 		story_lighting.clear();
 		lamp_version.reset();
-		player_view.reset();
+		players.clear();
 		player_models.clear();
 		effects.clear();
 	}
@@ -326,7 +395,8 @@ void GameView::change_level()
 	{
 		const profile::Scope part("load: show");
 		scene.show(lighting_name);
-		dress_player();
+		players.resize(game->get_player_count());
+		for (std::size_t i = 0; i < players.size(); i++) dress_player(i);
 	}
 	{
 		const profile::Scope part("load: show characters");
@@ -337,13 +407,19 @@ void GameView::change_level()
 		sounds.enter(*game, scene.get_level());
 	}
 	spdlog::info("Loaded {} in {:.1f} s", directory, std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
-	last_state = game->get_simulation()->get_player(own_player);
-	shown_position = last_state.position;
-	shown_yaw = last_state.yaw;
+	remember_players();
+	const sim::PlayerState& own_state = players[own_player].last_state;
+	shown_position = own_state.position;
+	shown_yaw = own_state.yaw;
 	remaining_seconds = 0.0f;
-	camera_yaw = last_state.yaw;
-	camera_pitch = std::exchange(first_pitch, std::nullopt).value_or(-0.15f);
-	camera_distance = wanted_distance;
+	if (!std::exchange(keeps_camera, false) || is_new)
+	{
+		camera_yaw = own_state.yaw;
+		camera_pitch = std::exchange(first_pitch, std::nullopt).value_or(-0.15f);
+		camera_distance = wanted_distance;
+	}
+	if (shared) shared->set_entered(*game);
+	if (is_new) save_guest();
 	scene.adapt_exposure(shown_position, {});
 	// what isn't there has to vanish
 	visibility_version = game->get_visibility_version() - 1;
@@ -441,9 +517,12 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 {
 	// first, one sees what happens
 	constexpr float end_delay = 2.0f;
+	update_shared(seconds);
 	act(std::exchange(menu_action, {}));
 	perform(std::exchange(cheat_requests, {}));
-	if (context.keys.was_pressed(KeyAction::Cheats))
+	// everybody would have to cheat in the same tick
+	if (shared) context.cheats.set_open(false);
+	else if (context.keys.was_pressed(KeyAction::Cheats))
 	{
 		context.cheats.set_open(!context.cheats.is_open());
 		if (context.cheats.is_open()) window = Window::None;
@@ -461,58 +540,58 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	const bool shows_video = !wants_to_leave && play_video(seconds);
 	context.sounds.set_paused(shows_video);
+	if (shared && shows_video && !wants_to_leave && !game->get_level_request())
+	{
+		input = {.ends_video = has_seen_video && shared->is_host()};
+		tick_shared(std::min(seconds, max_seconds_per_frame));
+	}
 	if (wants_to_leave || shows_video) return;
 	if (is_loading())
 	{
-		if (!std::exchange(has_announced_loading, true)) return;
+		const bool is_same_level = !players.empty() && formats::to_lower(game->get_level_request()->level_directory) == formats::to_lower(scene.get_level().name);
+		if (!std::exchange(has_announced_loading, true) && !(shared && is_same_level)) return;
 		change_level();
 		has_announced_loading = false;
 		// the time that it took doesn't count
 		seconds = 0.0f;
 	}
-	if (game->get_creation() && !creation) begin_creation();
+	if (game->get_creation() && !creation && !has_chosen_look && own_player == 0) begin_creation();
 	// a game has been loaded instead
-	if (!game->get_creation()) creation.reset();
-	if (shows_menu) menu.update();
+	if (!game->get_creation())
+	{
+		creation.reset();
+		has_chosen_look = false;
+	}
+	if (shows_menu)
+	{
+		menu.update();
+		input.movement = {.walks = walks};
+	}
 	else if (!creation) read_input(event_handler);
 	play_skill_video(seconds);
 	seconds = std::min(seconds, max_seconds_per_frame);
 	dead_seconds = game->is_everybody_dead() ? dead_seconds + seconds : 0.0f;
-	if (dead_seconds > end_delay && !shows_menu) open_menu(MenuScreen::Page::End);
-	if (!shows_menu && !creation) remaining_seconds += seconds;
-	while (remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video() && !game->get_creation())
+	if (dead_seconds > end_delay && !shows_menu && !guest_save) open_menu(MenuScreen::Page::End);
+	if (shared) tick_shared(seconds);
+	else if (!shows_menu && !creation) remaining_seconds += seconds;
+	while (!shared && remaining_seconds >= sim::seconds_per_tick && !game->get_level_request() && !game->get_video() && !game->get_creation())
 	{
-		last_state = game->get_simulation()->get_player(own_player);
-		characters.remember(*game->get_simulation()->get_characters());
-		{
-			const profile::Scope scope("tick: all");
-			game->tick(std::span(&input, 1));
-		}
-		input = game::PlayerInput{.movement = {.direction = input.movement.direction, .walks = walks, .climb = input.movement.climb}};
+		advance(std::span(&input, 1));
+		forget_input();
 		remaining_seconds -= sim::seconds_per_tick;
 	}
 	for (const std::string& problem : game->take_problems()) spdlog::warn("{}", problem);
 	// the picture stays as it is until the next frame
-	if (game->get_level_request()) return;
-	if (context.saves.is_usable() && game->take_autosave_request() && !has_cheated) save_game(context.saves.find_automatic_path(), "Saved automatically");
-	if (outfit_version != game->get_outfit_version(own_player) || holds_weapons != game->get_simulation()->is_fighting(own_player)) dress_player();
+	if (game->get_level_request() || players.size() != game->get_player_count()) return;
+	if (!guest_save && context.saves.is_usable() && game->take_autosave_request() && !has_cheated) save_game(context.saves.find_automatic_path(), "Saved automatically");
 	if (visibility_version != game->get_visibility_version())
 	{
 		scene.filter([this](const std::string& name) { return game->is_scenery_visible(name); }, [this](const world::Item& item) { return game->is_item_visible(item) ? std::optional(game->get_item_transform(item)) : std::nullopt; });
 		visibility_version = game->get_visibility_version();
 	}
-	const sim::PlayerState& state = game->get_simulation()->get_player(own_player);
 	const float part = remaining_seconds / sim::seconds_per_tick;
-	// further than that in a tick, it was moved by the story
-	constexpr float max_step = 2.0f;
-	shown_position = glm::distance(last_state.position, state.position) < max_step ? glm::mix(last_state.position, state.position, part) : state.position;
-	shown_yaw = last_state.yaw + std::remainder(state.yaw - last_state.yaw, 2.0f * std::acos(-1.0f)) * part;
-	const float speed = glm::length(glm::vec2(state.velocity));
-	const auto get_part = [&](glm::vec2 direction) { return speed > 0.1f ? glm::dot(glm::vec2(state.velocity), direction) / speed : 0.0f; };
 	gestures.update(*game);
-	CharacterView::Motion motion{.speed = glm::length(glm::vec2(state.velocity)), .is_on_ground = state.is_on_ground, .swims = state.is_swimming, .is_dragon = state.is_dragon, .forwards = get_part(glm::vec2(std::sin(state.yaw), std::cos(state.yaw))), .sideways = get_part(glm::vec2(std::cos(state.yaw), -std::sin(state.yaw))), .air_seconds = state.air_seconds, .vertical_speed = state.velocity.z, .animation = game->get_dialog() ? game->get_dialog()->find_animation(player_speaker) : state.animation, .animation_start = game->get_dialog() ? 0 : state.animation_tick, .ending = holds_weapons && !game->get_dialog() ? weapon_ending : std::string(), .is_dead = state.is_dead};
-	gestures.get_player_talk().add_to(*player_view, motion);
-	player_view->update(motion, seconds);
+	update_players(seconds);
 
 	const bool is_dialog_camera = place_story_camera() || ((window == Window::Inventory || creation) && place_inventory_camera());
 	if (!is_dialog_camera) place_camera(seconds);
@@ -551,11 +630,15 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}();
 	// one would look into the body
 	constexpr float min_distance = 0.8f;
-	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(player_view->get_instance(shown_position, shown_yaw));
+	if (is_dialog_camera ? !hides_player : camera_distance > min_distance) all.push_back(players[own_player].view->get_instance(shown_position, shown_yaw));
+	for (std::size_t i = 0; i < players.size(); i++)
+	{
+		if (i != own_player) all.push_back(players[i].view->get_instance(players[i].position, players[i].yaw));
+	}
 	move_items();
 	{
 		const profile::Scope scope("update: particles");
-		scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
+		scene.update_particles(camera.position, shows_menu && !shared ? 0.0f : seconds);
 	}
 	{
 		const profile::Scope scope("update: characters");
@@ -563,10 +646,12 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	}
 	focus = shows_menu ? std::nullopt : game->find_focus(own_player, last_aim);
 	characters.add_instances(all, focus ? focus : get_index(game::Target::Kind::Character));
-	sounds.update_characters(*game, characters, *player_view, shown_position);
+	std::vector<GameSounds::Player> heard;
+	for (ShownPlayer& player : players) heard.push_back({.cues = player.view->take_cues(), .position = player.position});
+	sounds.update_characters(*game, characters, heard, own_player);
 	{
 		const profile::Scope scope("update: effects");
-		update_effects(shows_menu ? 0.0f : seconds);
+		update_effects(shows_menu && !shared ? 0.0f : seconds);
 	}
 	effects.add_instances(all);
 	particles.assign(scene.get_particles().begin(), scene.get_particles().end());
@@ -615,7 +700,10 @@ void GameView::update_effects(float seconds)
 	const auto find_transform = [&](const game::Effect& effect) -> std::optional<glm::mat4>
 	{
 		// between two ticks, as everybody else
-		if (effect.carrier == game::Effect::Carrier::Character && effect.object == "player") return to_character(shown_position + glm::vec3(0.0f, 0.0f, effect.height), shown_yaw);
+		if (const std::optional<std::size_t> player = effect.carrier == game::Effect::Carrier::Character ? game::Game::find_player(effect.object) : std::nullopt; player && *player < players.size())
+		{
+			return to_character(players[*player].position + glm::vec3(0.0f, 0.0f, effect.height), players[*player].yaw);
+		}
 		const std::optional<game::Game::EffectPlace> place = game->find_place(effect);
 		if (!place) return std::nullopt;
 		return effect.carrier == game::Effect::Carrier::Character ? to_character(place->position, place->yaw) : to_transform(place->position, place->yaw);
@@ -686,10 +774,14 @@ void GameView::update_effects(float seconds)
 		const sim::CharacterState& state = all.get_state(i);
 		for (const std::string& look : state.is_dead || !state.is_on_stage ? std::vector<std::string>() : all.get_looks(i)) show(std::format("condition {} {}", i, look), look + "_Active", to_character(state.position, state.yaw));
 	}
-	const std::vector<rpg::ActiveEffect>& own = game->get_hero(own_player).effects;
-	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "healing"; })) show("healing", "Healing_Active", to_character(shown_position, shown_yaw));
-	if (std::ranges::any_of(own, [](const rpg::ActiveEffect& effect) { return effect.type == "hiding"; })) show("hiding", "Invisibility_Active", to_character(shown_position, shown_yaw));
-	for (const std::string& look : game->get_burn_looks(own_player)) show("burn " + look, look + "_Active", to_character(shown_position, shown_yaw));
+	for (std::size_t i = 0; i < players.size(); i++)
+	{
+		const std::vector<rpg::ActiveEffect>& active = game->get_hero(i).effects;
+		const glm::mat4 place = to_character(players[i].position, players[i].yaw);
+		if (std::ranges::contains(active, "healing", &rpg::ActiveEffect::type)) show(std::format("healing {}", i), "Healing_Active", place);
+		if (std::ranges::contains(active, "hiding", &rpg::ActiveEffect::type)) show(std::format("hiding {}", i), "Invisibility_Active", place);
+		for (const std::string& look : game->get_burn_looks(i)) show(std::format("burn {} {}", i, look), look + "_Active", place);
+	}
 	sounds.update_effects(shown);
 	effects.update(camera.position, seconds);
 	collect_lamps();
@@ -805,7 +897,7 @@ void GameView::place_camera(float seconds)
 
 render::View GameView::get_view(vk::Extent2D resolution) const
 {
-	if (!player_view) return {};
+	if (own_player >= players.size() || !players[own_player].view) return {};
 	render::Environment environment = scene.get_environment();
 	environment.exposure *= context.settings.brightness;
 	return {.camera = {.view_projection = camera.get_view_projection(float(resolution.width) / float(resolution.height), field_of_view), .position = camera.position}, .environment = environment, .instances = instances, .particles = particles, .tint = tint};
@@ -825,7 +917,8 @@ void GameView::draw_overlay()
 		const CheatWindow::MouseGuard guard = context.cheats.guard_mouse();
 		draw_game_overlay();
 	}
-	if (is_loading() || video.is_playing()) return;
+	if (!is_loading()) draw_shared();
+	if (shared || is_loading() || video.is_playing()) return;
 	CheatWindow::Requests requests = context.cheats.draw(context.ui, context.keys.get_name(KeyAction::Cheats), game.get(), scene.get_lighting_names(), scene.get_current_lighting());
 	if (requests.travel || requests.lighting) cheat_requests = std::move(requests);
 }
@@ -838,7 +931,7 @@ void GameView::draw_game_overlay()
 	if (const float darkness = game->get_darkness(); darkness > 0.0f) ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, int(darkness * 255.0f)));
 	if (shows_menu)
 	{
-		menu_action = menu.draw(game->can_save());
+		menu_action = menu.draw(game->can_save() || guest_save, describe_together());
 		return;
 	}
 	if (creation) return draw_creation();
@@ -949,8 +1042,9 @@ void GameView::draw_fight()
 		escort_y += unit * 1.8f;
 	}
 	draw_hero_bars();
+	if (players.size() > 1) draw_other_players();
 	draw_skill_bar(*ImGui::GetBackgroundDrawList(), false);
-	if (weapon_ending == "_bow" && holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
+	if (players[own_player].weapon_ending == "_bow" && players[own_player].holds_weapons) list->AddCircle(ImVec2(screen.x / 2.0f, screen.y / 2.0f), unit * 0.25f, text_color, 0, 2.0f);
 	// a red shade for a moment after a blow
 	constexpr float shade_ticks = 20.0f;
 	const float age = float(game->get_tick_count() - game->get_last_hit_tick(own_player));

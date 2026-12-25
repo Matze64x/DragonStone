@@ -18,6 +18,8 @@ constexpr std::string_view game_directory_prefix = "game_directory=";
 constexpr std::string_view updates_prefix = "updates=";
 constexpr std::string_view fullscreen_prefix = "fullscreen=";
 constexpr std::string_view inverts_mouse_prefix = "inverts_mouse=";
+constexpr std::string_view player_name_prefix = "player_name=";
+constexpr std::string_view last_address_prefix = "last_address=";
 // followed by KeyActionInfo::id; the value is one key or two of them
 constexpr std::string_view key_prefix = "key_";
 
@@ -58,6 +60,8 @@ Settings load_settings(const std::filesystem::path& path)
 		if (line.starts_with(updates_prefix)) settings.updates_automatically = line.substr(updates_prefix.size()) != "0";
 		if (line.starts_with(fullscreen_prefix)) settings.is_fullscreen = line.substr(fullscreen_prefix.size()) == "1";
 		if (line.starts_with(inverts_mouse_prefix)) settings.inverts_mouse = line.substr(inverts_mouse_prefix.size()) == "1";
+		if (line.starts_with(player_name_prefix)) settings.player_name = line.substr(player_name_prefix.size());
+		if (line.starts_with(last_address_prefix)) settings.last_address = line.substr(last_address_prefix.size());
 		if (line.starts_with(key_prefix)) read_keys(std::string_view(line).substr(key_prefix.size()), settings.keys);
 		for (const Volume& volume : volumes)
 		{
@@ -88,6 +92,8 @@ void save_settings(const Settings& settings, const std::filesystem::path& path)
 	file << fullscreen_prefix << (settings.is_fullscreen ? 1 : 0) << '\n';
 	for (const Volume& volume : volumes) file << volume.prefix << std::lround(settings.*volume.value * 100.0f) << '\n';
 	file << inverts_mouse_prefix << (settings.inverts_mouse ? 1 : 0) << '\n';
+	file << player_name_prefix << settings.player_name << '\n';
+	if (!settings.last_address.empty()) file << last_address_prefix << settings.last_address << '\n';
 	for (std::size_t i = 0; i < key_action_count; i++)
 	{
 		// so that others can change later

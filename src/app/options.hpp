@@ -37,6 +37,9 @@ struct Options
 	// Where updates come from instead of the usual address, for trying them out. The program looks for them there even if it isn't
 	// installed.
 	std::optional<std::string> update_url;
+	// lets others join the game that begins; or the address of a game to join, with the hero of the newest saved game
+	bool is_open = false;
+	std::string join_address;
 	// input that is given automatically, see InputScript
 	std::optional<std::string> input_path;
 	// in window coordinates

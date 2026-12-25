@@ -25,6 +25,7 @@
 #include "app/installation.hpp"
 #include "app/game_ui.hpp"
 #include "app/game_view.hpp"
+#include "app/join_view.hpp"
 #include "app/key_bindings.hpp"
 #include "app/level_scene.hpp"
 #include "app/level_viewer.hpp"
@@ -317,33 +318,55 @@ void run(const app::Options& options, app::Updates* updates)
 	sounds.set_volumes(context.settings);
 	if (context.settings.is_fullscreen && !options.window_size) app::set_fullscreen(true);
 	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = has_sound};
-	bool shows_menu = options.level_name.empty();
+	start.is_open = options.is_open;
+	start.is_only_here = options.is_automated();
+	bool shows_menu = options.level_name.empty() && options.join_address.empty();
+	std::string join_address = options.join_address;
+	std::string notice;
 	while (true)
 	{
 		if (shows_menu)
 		{
-			app::MainMenu menu(context);
+			app::MainMenu menu(context, std::exchange(notice, {}));
 			while (!menu.is_over())
 			{
 				if (!shell.show(menu)) return;
 			}
+			using Kind = app::MenuScreen::Action::Kind;
 			const app::MenuScreen::Action& action = menu.get_action();
-			if (action.kind == app::MenuScreen::Action::Kind::InstallUpdate) updates->install_and_restart();
-			if (action.kind != app::MenuScreen::Action::Kind::Begin && action.kind != app::MenuScreen::Action::Kind::Load) return;
+			if (action.kind == Kind::InstallUpdate) updates->install_and_restart();
+			if (action.kind != Kind::Begin && action.kind != Kind::Load && action.kind != Kind::Join) return;
 			start.episode = action.episode;
 			start.save = action.save;
 			start.place = action.place;
+			join_address = action.kind == Kind::Join ? action.address : std::string();
 			// these are only for the first game
 			start.level_name.clear();
 			start.position.reset();
 			start.direction.reset();
+			start.is_open = false;
+		}
+		shows_menu = true;
+		start.joined.reset();
+		if (!join_address.empty())
+		{
+			const std::vector<std::filesystem::path> saves = context.saves.find_all();
+			app::JoinView view(files, context, join_address, start.save.empty() && !saves.empty() ? saves.front() : start.save);
+			while (!view.is_over())
+			{
+				if (!shell.show(view)) return;
+			}
+			join_address.clear();
+			start.joined = view.get_result();
+			notice = view.get_error();
+			if (!start.joined) continue;
 		}
 		app::GameView view(files, scene, *renderer, context, start);
 		while (!view.is_over())
 		{
 			if (!shell.show(view)) return;
 		}
-		shows_menu = true;
+		notice = view.get_leaving_reason();
 	}
 }
 

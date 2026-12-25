@@ -135,6 +135,14 @@ void GameView::draw_creation()
 	if (creation->preset < creation->presets.size()) game->begin_as(creation->presets[creation->preset]);
 	else if (!creation->presets.empty()) game->begin_experienced();
 	context.sounds.unload_bank("TestVoices");
+	if (shared)
+	{
+		const rpg::Hero& hero = game->get_hero(own_player);
+		input.look = game::HeroLook{.is_female = hero.is_female, .head = hero.head, .hair = hero.hair, .voice = hero.voice};
+		has_chosen_look = true;
+		creation.reset();
+		return;
+	}
 	creation.reset();
 	game->end_creation();
 }

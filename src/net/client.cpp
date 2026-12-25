@@ -10,8 +10,8 @@ namespace
 constexpr float ping_interval = 1.0f;
 // before the first tick, the host also loads the game
 constexpr float max_loading_silence = 120.0f;
-// The host tells every second that it is there.
-constexpr float max_silence = 8.0f;
+// The host tells every second that it is there, except while it loads a level.
+constexpr float max_silence = 25.0f;
 constexpr float max_update_seconds = 0.25f;
 constexpr float seconds_between_attempts = 1.0f;
 // a little longer than the host keeps the place
@@ -39,7 +39,8 @@ void Client::close(std::string reason)
 	connector.reset();
 	if (!connection) return;
 	send(Leave());
-	connection->close();
+	connection->finish();
+	connection->wait_for_end(std::chrono::steady_clock::now() + max_goodbye);
 }
 
 void Client::lose_connection()

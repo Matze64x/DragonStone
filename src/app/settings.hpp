@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 
 #include "app/key_bindings.hpp"
 
@@ -23,6 +24,9 @@ struct Settings
 	// the mouse is moved like the stick of a plane
 	bool inverts_mouse = false;
 	KeyMap keys = get_usual_keys();
+	// for playing with others: how they see this player, and whose game it was
+	std::string player_name = "Player";
+	std::string last_address;
 };
 
 // the usual settings if there is no file yet; unknown lines are ignored

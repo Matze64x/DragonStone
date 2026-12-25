@@ -718,9 +718,15 @@ TEST_CASE("what players do can be sent, and damaged data is rejected")
 		return game::write_input(9, changed);
 	};
 	// nobody runs faster or sends whole books
-	CHECK_THROWS_AS(game::read_input(change([](game::PlayerInput& one) { one.movement.direction = {5.0f, 0.0f}; })), formats::FormatError);
+	const game::PlayerInput fast = game::read_input(change([](game::PlayerInput& one) { one.movement.direction = {5.0f, 0.0f}; one.movement.aim = {0.0f, 0.0f, -70.0f}; })).second;
+	CHECK(fast.movement.direction == glm::vec2(1.0f, 0.0f));
+	CHECK(fast.movement.aim == glm::vec3(0.0f, 0.0f, -1.0f));
+	CHECK(game::read_input(change([](game::PlayerInput& one) { one.movement.aim.x = std::numeric_limits<float>::quiet_NaN(); })).second.movement.aim == glm::vec3(0.0f));
 	CHECK_THROWS_AS(game::read_input(change([](game::PlayerInput& one) { one.command->slot = std::string(5000, 'a'); })), formats::FormatError);
-	CHECK_THROWS_AS(game::read_input(change([](game::PlayerInput& one) { one.movement.aim.x = std::numeric_limits<float>::quiet_NaN(); })), formats::FormatError);
+	// the direction comes after the number and the flags
+	std::vector<std::byte> forged = data;
+	for (std::size_t k = 0; k < 4; k++) forged.at(8 + k) = std::byte(std::array<uint8_t, 4>{0, 0, 0xa0, 0x40}[k]);
+	CHECK_THROWS_AS(game::read_input(forged), formats::FormatError);
 
 	rpg::Hero hero;
 	hero.level = 12;

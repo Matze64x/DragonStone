@@ -160,7 +160,7 @@ void GameSounds::perform(const game::Game::Sound& sound, const game::Game& game)
 	}
 }
 
-void GameSounds::play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision)
+void GameSounds::play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision, bool is_female)
 {
 	if (cues.empty() || tag.empty()) return;
 	const SoundPlayer::Object object = make_object('c', name);
@@ -181,21 +181,28 @@ void GameSounds::play_cues(const std::vector<CharacterView::Cue>& cues, const st
 	}
 }
 
-void GameSounds::update_characters(game::Game& game, CharacterScene& characters, CharacterView& player_view, glm::vec3 player_position)
+void GameSounds::update_characters(game::Game& game, CharacterScene& characters, std::span<const Player> players, std::size_t own_player)
 {
 	// further away, nothing can be heard
 	constexpr float max_distance = 60.0f;
 	const sim::Collision& collision = *game.get_collision();
-	const rpg::Hero& hero = game.get_hero(0);
-	is_female = hero.is_female;
-	if (const std::string bank = !hero.voice.empty() ? hero.voice : is_female ? "Player_General_Female_01" : "Player_General_01"; bank != voice_bank)
+	const rpg::Hero& hero = game.get_hero(own_player);
+	if (const std::string bank = !hero.voice.empty() ? hero.voice : hero.is_female ? "Player_General_Female_01" : "Player_General_01"; bank != voice_bank)
 	{
 		if (!voice_bank.empty()) player.unload_bank(voice_bank);
 		voice_bank = bank;
 		player.load_bank(voice_bank);
 	}
-	play_cues(player_view.take_cues(), game.is_dragon(0) ? dragon_tag : player_tag, game.is_dragon(0) ? std::string() : game.get_weapon_sound(0), "player", player_position, collision);
-	player.set_position(make_object('c', "player"), player_position);
+	const glm::vec3 player_position = players[own_player].position;
+	for (std::size_t i = 0; i < players.size(); i++)
+	{
+		const std::string name = game::Game::get_player_name(i);
+		player.set_position(make_object('c', name), players[i].position);
+		if (glm::distance(players[i].position, player_position) > max_distance) continue;
+		// The banks with voices all have the same events, so only the own hero can have a chosen one. The others sound like the people of the game.
+		const std::string human_tag = i == own_player ? player_tag : game.get_hero(i).is_female ? "HumanFemale" : "HumanMale";
+		play_cues(players[i].cues, game.is_dragon(i) ? dragon_tag : human_tag, game.is_dragon(i) ? std::string() : game.get_weapon_sound(i), name, players[i].position, collision, i == own_player && hero.is_female);
+	}
 	const sim::Characters& all = *game.get_simulation()->get_characters();
 	for (; known_character_count < all.get_count(); known_character_count++)
 	{

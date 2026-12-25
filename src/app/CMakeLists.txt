@@ -25,6 +25,8 @@ add_executable(engine
 	input_script.hpp
 	installation.cpp
 	installation.hpp
+	join_view.cpp
+	join_view.hpp
 	key_bindings.cpp
 	key_bindings.hpp
 	level_scene.cpp
@@ -54,6 +56,7 @@ add_executable(engine
 	save_store.hpp
 	settings.cpp
 	settings.hpp
+	shared_view.cpp
 	skill_window.cpp
 	sound_player.cpp
 	sound_player.hpp
@@ -67,7 +70,7 @@ add_executable(engine
 	viewer.hpp
 	windows.cpp
 )
-target_link_libraries(engine PRIVATE audio formats game model render sim update video world engine_options)
+target_link_libraries(engine PRIVATE audio coop formats game model render sim update video world engine_options)
 set_target_properties(engine PROPERTIES OUTPUT_NAME "${ENGINE_ID}")
 configure_file(product.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/app/product.hpp" @ONLY)
 target_include_directories(engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include")

@@ -17,6 +17,8 @@ const char* const usage =
 	"  --effect <names>     with --fly: shows these effects again and again, such as FireBall_Impact,MagicMissile_Travel\n"
 	"  --original-effects   with --effect: as they are in the original\n"
 	"  --light <name>       with this light of the level, such as night\n"
+	"  --host               let others join this game\n"
+	"  --join <address>     join the game there with the hero of the newest saved game\n"
 	"  --model <name>       show the first of the game's models whose name contains <name> instead\n"
 	"  --animation <name>   and its first animation whose name contains <name>\n"
 	"  --time <seconds>     at this time instead of moving\n"
@@ -33,7 +35,7 @@ const char* const usage =
 
 namespace
 {
-constexpr std::array<std::string_view, 16> options_with_value{"--game", "--effect", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 17> options_with_value{"--join", "--game", "--effect", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -91,6 +93,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 		if (name == "--help") options.show_help = true;
 		else if (name == "--validation") options.validation = true;
 		else if (name == "--profile") options.profiles = true;
+		else if (name == "--host") options.is_open = true;
 		else if (name == "--fly") options.flies = true;
 		else if (name == "--original-effects") options.shows_original_effects = true;
 		else if (std::ranges::contains(options_with_value, name))
@@ -98,6 +101,7 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			if (++i == arguments.size()) return std::unexpected(std::string(name) + " needs a value");
 			const std::string_view value = arguments[i];
 			if (name == "--game") options.game_directory = value;
+			else if (name == "--join") options.join_address = value;
 			else if (name == "--model") options.model_name = value;
 			else if (name == "--animation") options.animation_name = value;
 			else if (name == "--gpu") options.gpu_name = value;

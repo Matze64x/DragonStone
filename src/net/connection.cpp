@@ -214,7 +214,7 @@ std::optional<std::vector<std::byte>> Connection::take_message()
 	return message;
 }
 
-void Connection::close()
+void Connection::finish()
 {
 	flush();
 	// if something is left there, the other side may not get the last message
@@ -225,15 +225,24 @@ void Connection::close()
 #else
 	if (is_open()) shutdown(to_native(socket), SHUT_WR);
 #endif
-	// If something came in now, the system would tell the other side at once that the connection is broken, and it would lose what it hasn't read yet. So this waits a moment until it has closed its end as well.
-	constexpr std::chrono::milliseconds max_wait(200);
-	const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + max_wait;
+}
+
+void Connection::wait_for_end(std::chrono::steady_clock::time_point end)
+{
 	while (is_open() && std::chrono::steady_clock::now() < end)
 	{
 		pollfd entry{.fd = to_native(socket), .events = POLLIN, .revents = 0};
 		poll_socket(entry, 10);
+		// closes it when the other side has
 		receive();
+		incoming.clear();
 	}
+	socket.close();
+}
+
+void Connection::close()
+{
+	finish();
 	socket.close();
 }
 
@@ -246,10 +255,8 @@ Listener::Listener(uint16_t wanted_port, bool only_here)
 		if (!socket.is_valid()) return false;
 		// with this one, it takes both kinds of addresses
 		if (family == AF_INET6) set_option(socket, IPPROTO_IPV6, IPV6_V6ONLY, int(0));
-#ifdef _WIN32
-		set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, int(1));
-#else
-		// the port of a game that was just closed
+#ifndef _WIN32
+		// The port of a game that was just closed. Windows allows that anyway, unless SO_EXCLUSIVEADDRUSE is set; there, this option would let two games have the same port.
 		set_option(socket, SOL_SOCKET, SO_REUSEADDR, int(1));
 #endif
 		return bind(to_native(socket), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0 && listen(to_native(socket), 8) == 0;

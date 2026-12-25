@@ -45,8 +45,14 @@ public:
 	void update_effects(std::span<const ShownEffect> effects);
 	// one that is over soon, such as an explosion
 	void begin_effect(const std::string& name, glm::vec3 position);
-	// what the models do; the player's one is at the given place
-	void update_characters(game::Game& game, CharacterScene& characters, CharacterView& player_view, glm::vec3 player_position);
+	// what a hero does
+	struct Player
+	{
+		std::vector<CharacterView::Cue> cues;
+		glm::vec3 position{0.0f};
+	};
+	// what the models do; only what is near the own player is heard
+	void update_characters(game::Game& game, CharacterScene& characters, std::span<const Player> players, std::size_t own_player);
 
 private:
 	struct Voice
@@ -70,7 +76,6 @@ private:
 	// loaded by the story
 	std::vector<std::string> story_banks;
 	// the voice of the player's character
-	bool is_female = false;
 	std::string voice_bank;
 	// by the keys of the effects, the event with which each ends
 	std::unordered_map<std::string, std::string> shown_effects;
@@ -89,7 +94,7 @@ private:
 	void update_talk(const game::DialogPlayer& dialog, bool is_near, const game::Game& game);
 	void start(const world::LevelSounds::Point& point);
 	void end_talk(Talk& talk);
-	void play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision);
+	void play_cues(const std::vector<CharacterView::Cue>& cues, const std::string& tag, const std::string& weapon, const std::string& name, glm::vec3 position, const sim::Collision& collision, bool is_female = false);
 	void perform(const game::Game::Sound& sound, const game::Game& game);
 };
 } // namespace app

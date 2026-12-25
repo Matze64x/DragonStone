@@ -98,7 +98,7 @@ void Game::tick_hero()
 	own().armed_version = own().outfit_version;
 	const std::string name = get_weapon_name(acting);
 	const float reach = name == "ua" ? 0.9f : name == "2hsw" ? 1.7f : 1.3f;
-	simulation->set_weapon(acting, {.name = name, .animation_times = setup.get_player_animation_times ? setup.get_player_animation_times(name) : nullptr, .shoots = name == "bow", .reach = reach});
+	simulation->set_weapon(acting, {.name = name, .animation_times = setup.get_player_animation_times ? setup.get_player_animation_times(own_hero().is_female, name) : nullptr, .shoots = name == "bow", .reach = reach});
 }
 
 std::string Game::get_object(sim::CharacterId id) const

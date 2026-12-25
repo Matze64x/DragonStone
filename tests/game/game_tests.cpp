@@ -358,6 +358,67 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	CHECK(game::write_save(other.save()) == save);
 }
 
+TEST_CASE("groups of enemies appear near the players and stay dead")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const TestElement prototype = make_element("Character", {{"UUID", "ARCH_Imp"}}, {make_element("BaseStats", {}, {make_element("Stat", {{"Type", "Strength"}, {"Value", "3"}})})});
+	const auto make_point = [](const std::string& name, const std::string& x)
+	{
+		const TestElement place = make_element("Trigger_PointEncounter", {{"AreaName", "Cave"}}, {make_element("NiPoint3", {{"x", x}, {"y", "0"}, {"z", "0"}})});
+		return make_element("Trigger", {{"UUID", name}, {"Type", "21"}}, {make_element("Trigger", {}, {place, make_element("Trigger_base", {{"Region", "Valley"}, {"SubRegion", "Main"}})})});
+	};
+	const TestElement member = make_element("Archetype", {{"ArchType", "Imp"}, {"Amount", "2"}, {"Name", "Angry Imp"}, {"Level", "20"}, {"XPMod", "0.5"}, {"HPMod", "150%"}, {"MeleeMod", "-50%"}, {"DamageMod", "100%"}, {"LuaScript", "imp.lua"}});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_characterprototypes.xml", make_xml(make_element("Characters", {}, {prototype}))},
+		{episode + "rpgstats_encounters.xml", make_xml(make_element("Areas", {}, {make_element("Area", {{"ID", "cave"}}, {make_element("Encounter", {{"ID", "Imps"}, {"Freq", "10"}}, {member})})}))},
+		{episode + "Triggers\\a.xml", make_xml(make_element("CRpgStats_V2_TriggerManager", {}, {make_point("Near", "20"), make_point("Far", "500")}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	game.enter(level);
+	read_messages(game);
+	const auto wait = [](game::Game& some_game) { for (int i = 0; i < sim::ticks_per_second; i++) some_game.tick({}); };
+	wait(game);
+	sim::Characters* characters = game.get_simulation()->get_characters();
+	REQUIRE(characters->get_count() == 2);
+	const world::Character& imp = characters->get_source(0);
+	CHECK(imp.title == "Angry Imp");
+	CHECK(imp.combat.level == 20);
+	CHECK(imp.combat.strength == 20.0f);
+	CHECK(imp.combat.max_melee_damage == 24);
+	CHECK(imp.combat.melee_armor == 0);
+	CHECK(imp.combat.magic_armor == 10);
+	CHECK(imp.combat.experience == 455);
+	characters->kill(0, sim::no_character);
+	wait(game);
+
+	// the other one is still there after loading, although it isn't one of the level
+	const std::vector<std::byte> save = game::write_save(game.save());
+	game::Game other(files, {});
+	other.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	other.load(game::read_save(save));
+	other.enter(level);
+	wait(other);
+	characters = other.get_simulation()->get_characters();
+	REQUIRE(characters->get_count() == 2);
+	CHECK(characters->get_state(0).is_dead != characters->get_state(1).is_dead);
+	CHECK(characters->get_source(0).title == "Angry Imp");
+	CHECK(characters->get_source(0).combat.level == 20);
+
+	// and when the players come back
+	other.request_level({.level_directory = "World/Valley/Main"});
+	other.enter(level);
+	read_messages(other);
+	wait(other);
+	CHECK(other.get_simulation()->get_characters()->get_count() == 1);
+}
+
 TEST_CASE("saved games have everything, and damaged ones are rejected")
 {
 	game::SaveData data{.episode = world::Episode::FlamesOfVengeance, .place = {.level_directory = "World/Valley/Main", .position = {1.0f, 2.0f, 3.0f}, .yaw = 0.5f}};
@@ -370,6 +431,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	data.item_links = {{"sword", "lift"}};
 	data.choosy_areas = {"poison"};
 	data.lighting = "Night";
+	data.encounters["cave_1"] = {.choice = 2, .round = 1, .tick = 9};
 	data.character_records["follower"] = {.is_fixed = false, .leader = "player"};
 	data.hidden_scenery = {"rock"};
 	data.known_markers = {"cave"};
@@ -405,6 +467,7 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	CHECK(read.item_links.at("sword") == "lift");
 	CHECK(read.choosy_areas.contains("poison"));
 	CHECK(read.lighting == "Night");
+	CHECK(read.encounters.at("cave_1").choice == 2);
 	CHECK(read.character_records.at("follower").leader == "player");
 	CHECK(read.character_records.at("follower").is_fixed == false);
 	CHECK(read.timers.at(0).end_tick == uint64_t(1) << 40u);

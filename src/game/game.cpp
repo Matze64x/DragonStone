@@ -48,6 +48,7 @@ std::unordered_map<std::string, std::string> load_hints(const formats::GameFiles
 
 Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), setup(std::move(new_setup)), all_characters(world::load_all_characters(files, setup.episode)), character_prototypes(world::load_character_prototypes(files, setup.episode)), triggers(world::load_triggers(files, setup.episode)), paths(world::load_paths(files, setup.episode)), quests(world::load_quests(files, setup.episode)), hints(load_hints(files, setup.episode)), item_data(world::load_item_data(files, setup.episode)), skill_data(world::load_skill_data(files, setup.episode)), dragon_stats(world::load_dragon_stats(files, setup.episode)), map_data(world::load_map_data(files, setup.episode)), effect_data(world::load_effect_data(files)), factions(world::load_factions(files, setup.episode)), original_factions(factions), story_items(world::load_story_items(files, setup.episode)), random(setup.seed)
 {
+	encounter_zones = world::load_encounters(files, setup.episode);
 	const std::string name = world::get_episode_directory(setup.episode) + "/story/story.div.osi";
 	const formats::GameFiles::Entry* const entry = files.find(name);
 	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
@@ -122,6 +123,7 @@ void Game::enter(const world::Level& new_level)
 	simulation->add_player(request.position + glm::vec3(0.0f, 0.0f, is_return ? 0.0f : 0.1f), request.yaw);
 	armed_version.reset();
 	created_characters.clear();
+	awake_encounters.clear();
 	transformations.clear();
 	// they stay behind
 	if (!is_return) summons.clear();
@@ -203,6 +205,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_timers();
 	tick_areas();
 	tick_burns();
+	tick_encounters();
 	if (open_container && glm::distance(open_container_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_container.reset();
 	if (open_shrine && glm::distance(open_shrine_position, simulation->get_player(0).position) > max_interaction_distance * 1.5f) open_shrine = nullptr;
 	if (is_watching)

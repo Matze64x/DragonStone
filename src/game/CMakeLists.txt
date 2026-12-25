@@ -5,6 +5,7 @@ add_library(game STATIC
 	dialog_player.cpp
 	dialog_player.hpp
 	dragon.cpp
+	encounters.cpp
 	fights.cpp
 	game.cpp
 	game.hpp

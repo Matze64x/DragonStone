@@ -86,6 +86,10 @@ Triggers load_triggers(const formats::GameFiles& files, Episode episode)
 			{
 				if (const std::optional<Point> middle = read_point(*contents)) triggers.dragon_zones.try_emplace(name, DragonZone{.level_directory = std::move(level), .position = middle->position, .radius = parse_float(contents->find_attribute("m_fInnerRange").value_or("0"))});
 			}
+			else if (const std::optional<formats::XmlElement> encounter = contents->find_child("Trigger_PointEncounter"))
+			{
+				if (const std::optional<formats::XmlElement> position = encounter->find_child("NiPoint3")) triggers.encounter_points.try_emplace(name, EncounterPoint{.level_directory = std::move(level), .position = read_vector(*position), .zone = formats::to_lower(encounter->find_attribute("AreaName").value_or(""))});
+			}
 			else if (std::optional<Area> area = read_area(*contents))
 			{
 				area->level_directory = std::move(level);

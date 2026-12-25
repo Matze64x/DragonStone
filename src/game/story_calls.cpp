@@ -147,6 +147,8 @@ void Game::add_story_calls()
 		{"ItemLinkToItem", &Game::call_item_link},
 		{"ItemLinkToCharacter", &Game::call_item_link_to_character},
 		{"ItemFade", &Game::call_item_vanish},
+		{"TriggerPreventSpawning", &Game::call_prevent_encounter},
+		{"TriggerForceRespawn", &Game::call_repeat_encounter},
 		{"CharacterMoveTo", &Game::call_character_move_to},
 		{"CharacterFollowCharacter", &Game::call_character_follow},
 		{"CharacterLookAtTriggerDirection", &Game::call_character_look_along},
@@ -447,6 +449,23 @@ void Game::call_area_set_choosy(Values parameters)
 	const std::string area = get_name(parameters, 0);
 	if (get_integer(parameters, 1) != 0) choosy_areas.insert(area);
 	else choosy_areas.erase(area);
+}
+
+void Game::call_prevent_encounter(Values parameters)
+{
+	encounters[get_name(parameters, 0)].is_prevented = get_integer(parameters, 1) != 0;
+}
+
+void Game::call_repeat_encounter(Values parameters)
+{
+	const std::string point = get_name(parameters, 0);
+	const auto source = triggers.encounter_points.find(point);
+	if (source == triggers.encounter_points.end()) return;
+	repeat_encounter(point);
+	if (!simulation || !is_here(source->second.level_directory)) return;
+	begin_encounter(point);
+	// the players may see it
+	add_effect({.name = "Summon_Cast_A", .position = source->second.position});
 }
 
 void Game::call_camera_shake(Values)

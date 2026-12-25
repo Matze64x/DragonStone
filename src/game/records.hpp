@@ -158,6 +158,19 @@ struct ItemMove
 	bool vanishes = false;
 };
 
+// a point where a group of enemies appears
+struct EncounterRecord
+{
+	// which of the possible ones it is; none before it has appeared
+	std::optional<int32_t> choice;
+	// how many there have been at this point
+	int32_t round = 0;
+	// when it has appeared
+	uint64_t tick = 0;
+	// the story doesn't want anybody there
+	bool is_prevented = false;
+};
+
 // everything that a saved game has
 struct SaveData
 {
@@ -204,6 +217,8 @@ struct SaveData
 	std::set<std::string> choosy_areas;
 	// what the story has chosen for the level, such as "Night"; may be empty
 	std::string lighting;
+	// by the name of the point
+	std::map<std::string, EncounterRecord> encounters;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

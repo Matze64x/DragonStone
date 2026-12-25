@@ -31,6 +31,7 @@
 #include "story/story_machine.hpp"
 #include "world/hero_presets.hpp"
 #include "world/characters.hpp"
+#include "world/encounters.hpp"
 #include "world/episode.hpp"
 #include "world/factions.hpp"
 #include "world/effects.hpp"
@@ -228,6 +229,8 @@ public:
 	Cheats& get_cheats() { return cheats; }
 	// leaves everything that goes on; a level is requested
 	void travel(LevelRequest place);
+	// Lets all groups of enemies of the level appear at once, for tests. Tells how many enemies there are.
+	std::size_t begin_all_encounters();
 	void set_hero(rpg::Hero hero);
 	// For a new game, before the first tick. The names are those of meshes, see rpg::Hero.
 	void set_hero_look(bool is_female, std::string head, std::string hair);
@@ -535,6 +538,12 @@ private:
 	uint64_t shake_end_tick = 0;
 	std::string lighting;
 	std::set<std::string> choosy_areas;
+	// the groups of enemies that can appear, by the zone
+	std::unordered_map<std::string, std::vector<world::Encounter>> encounter_zones;
+	// by the point
+	std::map<std::string, EncounterRecord> encounters;
+	// the points in this level whose enemies are here already
+	std::unordered_set<std::string> awake_encounters;
 	// by player: how much fire or poison hurts, also for a while after leaving it
 	struct Burn
 	{
@@ -745,6 +754,16 @@ private:
 	// the item sinks into the ground and is gone then
 	void vanish_item(const std::string& name, float seconds);
 	void tick_burns();
+	// lets enemies appear near the players
+	void tick_encounters();
+	void begin_encounter(const std::string& point);
+	// others come instead of those that there were
+	void repeat_encounter(const std::string& point);
+	// The enemy with such a name, if it is one of an encounter: "encounter/<point>/<round>/<number>".
+	std::optional<world::Character> make_encounter_enemy(const std::string& name) const;
+	std::vector<std::string> list_encounter_enemies(const std::string& point) const;
+	void call_prevent_encounter(Values parameters);
+	void call_repeat_encounter(Values parameters);
 	void hurt_player(std::size_t player, float damage);
 	void call_character_move_to(Values parameters);
 	void call_character_follow(Values parameters);

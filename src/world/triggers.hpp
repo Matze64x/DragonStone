@@ -62,12 +62,22 @@ struct DragonZone
 	float radius = 0.0f;
 };
 
+// where a group of enemies appears
+struct EncounterPoint
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	// that tells which groups, in lower case
+	std::string zone;
+};
+
 // all of an episode, by their names in lower case
 struct Triggers
 {
 	std::unordered_map<std::string, DragonZone> dragon_zones;
 	std::unordered_map<std::string, Point> points;
 	std::unordered_map<std::string, Area> areas;
+	std::unordered_map<std::string, EncounterPoint> encounter_points;
 };
 
 // that of a trigger; nullopt if it has none

@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 12;
+constexpr uint32_t format_version = 13;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -30,6 +30,7 @@ constexpr uint32_t crafting_version = 9;
 constexpr uint32_t creature_version = 10;
 constexpr uint32_t motion_version = 11;
 constexpr uint32_t area_version = 12;
+constexpr uint32_t encounter_version = 13;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -290,6 +291,12 @@ void transfer(Archive& archive, ItemRecord& value)
 }
 
 template<class Archive>
+void transfer(Archive& archive, EncounterRecord& value)
+{
+	transfer_all(archive, value.choice, value.round, value.tick, value.is_prevented);
+}
+
+template<class Archive>
 void transfer(Archive& archive, ItemMove& value)
 {
 	transfer_all(archive, value.item, value.start, value.end, value.tick, value.seconds, value.is_smooth);
@@ -367,6 +374,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= creature_version) transfer(archive, value.has_creature);
 	if (archive.version >= motion_version) transfer_all(archive, value.item_moves, value.item_links, value.passengers);
 	if (archive.version >= area_version) transfer_all(archive, value.choosy_areas, value.lighting);
+	if (archive.version >= encounter_version) transfer(archive, value.encounters);
 }
 
 // FNV-1a; against damage, not against cheating

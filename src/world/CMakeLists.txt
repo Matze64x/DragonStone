@@ -9,6 +9,8 @@ add_library(world STATIC
 	dragon_stats.hpp
 	effects.cpp
 	effects.hpp
+	encounters.cpp
+	encounters.hpp
 	episode.cpp
 	episode.hpp
 	factions.cpp

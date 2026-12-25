@@ -675,7 +675,10 @@ public:
 			const game::LevelRequest place = find_beginning(name);
 			if (!has_started) game.start(place);
 			has_started = true;
+			// it also goes through fire
+			game.get_cheats().is_invulnerable = true;
 			follow(place);
+			if (formats::to_lower(level.name) == formats::to_lower(name)) enemy_count += game.begin_all_encounters();
 			std::size_t area_count = 0;
 			for (const auto& [area_name, area] : triggers.areas)
 			{
@@ -715,12 +718,14 @@ public:
 				use_count++;
 				finish_talk();
 			}
+			game.get_cheats().is_invulnerable = false;
 			fight(place);
+			dead_end_count += game.is_dead(0);
 			const rpg::Hero& hero = game.get_hero(0);
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		std::println("  {} trades, {} things bought, {} workshops", trade_count, bought_count, workshop_count);
-		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded", fight_count, answer_count, hit_count, death_count, load_count);
+		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded, {} enemies who weren't there at the beginning, {} levels left dead", fight_count, answer_count, hit_count, death_count, load_count, enemy_count, dead_end_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
 		return endless_count;
@@ -748,6 +753,8 @@ private:
 	std::size_t hit_count = 0;
 	std::size_t death_count = 0;
 	std::size_t load_count = 0;
+	std::size_t enemy_count = 0;
+	std::size_t dead_end_count = 0;
 	std::optional<std::vector<std::byte>> last_save;
 	std::set<std::string> problems;
 

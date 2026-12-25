@@ -179,21 +179,70 @@ std::vector<const world::Shrine*> Game::get_destinations() const
 	return destinations;
 }
 
-void Game::open(const world::Item& container)
+ItemRecord& Game::fill_container(const world::Item& container)
 {
 	ItemRecord& record = item_records[container.id];
-	if (!record.has_treasure)
+	if (record.has_treasure) return record;
+	record.has_treasure = true;
+	if (const auto inventory = item_data.inventories.find(container.inventory); inventory != item_data.inventories.end())
 	{
-		record.has_treasure = true;
-		if (const auto inventory = item_data.inventories.find(container.inventory); inventory != item_data.inventories.end())
-		{
-			for (const world::InventoryEntry& entry : inventory->second) record.contents.push_back({.prototype = entry.prototype, .name = {}, .amount = entry.amount});
-		}
-		for (rpg::ItemStack& stack : rpg::roll_treasure(item_data, container.treasure, heroes.front().level, random)) record.contents.push_back(std::move(stack));
+		for (const world::InventoryEntry& entry : inventory->second) record.contents.push_back({.prototype = entry.prototype, .name = {}, .amount = entry.amount});
 	}
+	for (rpg::ItemStack& stack : rpg::roll_treasure(item_data, container.treasure, heroes.front().level, random)) record.contents.push_back(std::move(stack));
+	return record;
+}
+
+void Game::place_breakables()
+{
+	std::vector<sim::Breakable> breakables;
+	for (std::size_t i = 0; i < level->items.size(); i++)
+	{
+		const world::Item& item = level->items[i];
+		if (item.debris_file.empty() || !level->item_models[i] || !is_item_visible(item)) continue;
+		const model::Model& model = level->models[*level->item_models[i]];
+		const model::Bounds bounds = model::find_bounds(model, model.place_nodes(model.get_poses()));
+		const glm::vec3 size = bounds.max - bounds.min;
+		breakables.push_back({.name = item.id, .middle = glm::vec3(get_item_transform(item) * glm::vec4((bounds.min + bounds.max) / 2.0f, 1.0f)), .radius = std::max(std::max(size.x, size.y), size.z) / 2.0f});
+	}
+	simulation->get_characters()->set_breakables(std::move(breakables));
+}
+
+void Game::destroy_container(const std::string& id)
+{
+	const auto item = std::ranges::find(level->items, id, &world::Item::id);
+	if (item == level->items.end() || !is_item_visible(*item)) return;
+	ItemRecord& record = fill_container(*item);
+	record.is_destroyed = true;
+	record.animation_tick = tick_count;
+	visibility_version++;
+	collision->set_solid("item/" + id, false);
+	const glm::mat4 transform = get_item_transform(*item);
+	add_effect({.name = item->debris_file, .position = glm::vec3(transform[3]), .yaw = std::atan2(-transform[0].y, transform[0].x)});
+	if (!item->pieces_file.empty())
+	{
+		// others may stand below it, but they may break as well
+		constexpr float max_depth = 6.0f;
+		const glm::vec3 middle = glm::vec3(transform[3]) + glm::vec3(0.0f, 0.0f, 0.3f);
+		const std::optional<float> depth = collision->cast_ray(middle, glm::vec3(0.0f, 0.0f, -1.0f), max_depth);
+		add_effect({.name = item->pieces_file, .position = glm::vec3(transform[3]), .yaw = std::atan2(-transform[0].y, transform[0].x), .ground = middle.z - depth.value_or(0.3f)});
+	}
+	add_item_sound(item->prototype, "ItemDestruct", id);
+	if (item->belongs_to_story) raise("ItemDestroyed", {"ITEM_" + item->name});
+}
+
+bool Game::has_remains(const world::Item& item) const
+{
+	constexpr uint64_t settling_ticks = sim::ticks_per_second;
+	const auto record = item_records.find(item.id);
+	return record != item_records.end() && record->second.is_destroyed && !record->second.contents.empty() && tick_count >= record->second.animation_tick + settling_ticks;
+}
+
+void Game::open(const world::Item& container)
+{
+	const ItemRecord& record = fill_container(container);
 	if (record.contents.empty()) return show_notice("It is empty.");
 	open_container = container.id;
-	if (level->find_animation(std::size_t(&container - level->items.data()), "opening") && record.animation != "opening") play_animation(container.id, "opening");
+	if (!record.is_destroyed && level->find_animation(std::size_t(&container - level->items.data()), "opening") && record.animation != "opening") play_animation(container.id, "opening");
 	add_item_sound(container.prototype, "Open", container.id);
 	open_container_position = glm::vec3(container.transform[3]);
 }

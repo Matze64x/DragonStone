@@ -121,15 +121,13 @@ glm::vec3 Game::find_mouth(glm::vec3 aim) const
 void Game::use_dragon_skill(const std::string& name, glm::vec3 aim)
 {
 	constexpr sim::CharacterId player = 0;
-	constexpr float aim_distance = 250.0f;
-	constexpr float aim_angle = 0.35f;
 	rpg::Hero& hero = heroes.front();
 	const world::Skill::Level* const learned = rpg::find_skill_level(hero, skill_data, name);
 	if (!learned) return;
 	sim::Characters& characters = *simulation->get_characters();
 	const sim::PlayerState& state = simulation->get_player(0);
 	aim = glm::length(aim) > 0.01f ? glm::normalize(aim) : glm::vec3(std::sin(state.yaw), std::cos(state.yaw), 0.0f);
-	const sim::CharacterId enemy = characters.find_aimed_enemy(player, aim, aim_angle, aim_distance);
+	const sim::CharacterId enemy = characters.find_focus(player, aim);
 	const auto is_enemy_building = [&] { return characters.get_source(std::size_t(enemy - sim::first_character_id)).building.has_value(); };
 	const auto get = [&](std::size_t parameter) { return learned->get(parameter); };
 	std::string look;
@@ -229,6 +227,6 @@ void Game::tick_dragon(const PlayerInput& input)
 	sim::Impact impact{.kind = rpg::DamageKind::Magic, .strength = 0.0f, .extra_damage = damage, .flight_look = "FireBall_Travel_Heavy", .end_look = "FireBall_Impact"};
 	if (fire.get(10) > 0.0f && fire.get(11) > 0.0f) impact.condition = sim::Condition{.kind = sim::Condition::Kind::Burning, .seconds = fire.get(11), .value = damage * 0.1f, .chance = fire.get(10), .look = "Burning"};
 	constexpr float usual_speed = 60.0f;
-	simulation->get_characters()->shoot_from(0, find_mouth(aim), aim, usual_speed, impact, fire.get(5));
+	simulation->get_characters()->shoot_from(0, find_mouth(aim), aim, usual_speed, impact, fire.get(5), simulation->get_characters()->find_focus(0, aim));
 }
 } // namespace game

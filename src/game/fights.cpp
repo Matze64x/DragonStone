@@ -211,8 +211,33 @@ void Game::handle_death(const sim::Characters::Report& report)
 
 bool Game::has_loot(std::size_t character) const
 {
+	// first it has to lie there
+	if (!simulation->get_characters()->is_at_rest(character)) return false;
 	const auto body = item_records.find(get_body_id(simulation->get_characters()->get_source(character).name));
 	return body != item_records.end() && !body->second.contents.empty();
+}
+
+std::vector<Game::Loot> Game::list_loot() const
+{
+	std::vector<Loot> all;
+	if (!simulation) return all;
+	const sim::Characters& characters = *simulation->get_characters();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		if (characters.get_state(i).is_on_stage && characters.get_state(i).is_dead && has_loot(i)) all.push_back({.id = characters.get_source(i).name, .position = characters.get_state(i).position});
+	}
+	for (const world::Item& item : level->items)
+	{
+		if (!item.debris_file.empty() && has_remains(item)) all.push_back({.id = item.id, .position = glm::vec3(get_item_transform(item)[3])});
+	}
+	return all;
+}
+
+std::optional<std::size_t> Game::find_focus(std::size_t player, glm::vec3 aim) const
+{
+	if (!simulation || dialog || cutscene || camera_shot || is_dead(player)) return std::nullopt;
+	const sim::CharacterId focus = simulation->get_characters()->find_focus(sim::CharacterId(player), aim);
+	return focus == sim::no_character ? std::nullopt : std::optional(std::size_t(focus - sim::first_character_id));
 }
 
 void Game::loot(std::size_t character)

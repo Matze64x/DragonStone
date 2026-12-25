@@ -14,8 +14,6 @@ namespace
 // the prototypes for all levels begin with this
 constexpr const char* summoned_start = "summoned_";
 constexpr const char* small_form = "ladybug_crawling";
-constexpr float spell_distance = 30.0f;
-constexpr float spell_angle = 0.25f;
 
 glm::vec3 to_direction(float yaw)
 {
@@ -147,7 +145,7 @@ void Game::end_hiding()
 bool Game::cast_at_enemy(const std::string& name, const world::Skill::Level& learned)
 {
 	sim::Characters& characters = *simulation->get_characters();
-	const sim::CharacterId enemy = characters.find_aimed_enemy(0, cast_aim, spell_angle, spell_distance);
+	const sim::CharacterId enemy = characters.can_be_shot(cast_target) ? cast_target : characters.find_focus(0, cast_aim);
 	if (enemy == sim::no_character)
 	{
 		show_notice("There is nobody to cast it at.");

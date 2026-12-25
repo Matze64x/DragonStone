@@ -337,6 +337,15 @@ public:
 	bool is_dead(std::size_t player) const { return heroes.at(player).health <= 0.0f; }
 	// what is left of a character that has died
 	bool has_loot(std::size_t character) const;
+	// what is marked with a bag: the dead who had something, and what was in destroyed things
+	struct Loot
+	{
+		std::string id;
+		glm::vec3 position{0.0f};
+	};
+	std::vector<Loot> list_loot() const;
+	// the character that everything flies to that the player shoots now
+	std::optional<std::size_t> find_focus(std::size_t player, glm::vec3 aim) const;
 	// the ticks of the game when a player was hit last
 	uint64_t get_last_hit_tick() const { return last_hit_tick; }
 	uint64_t get_tick_count() const { return tick_count; }
@@ -489,6 +498,7 @@ private:
 	// the skill whose animation plays, and where to
 	std::string cast_skill;
 	glm::vec3 cast_aim{0.0f};
+	sim::CharacterId cast_target = sim::no_character;
 	// one that was wanted while the last blow or skill still went on
 	struct WantedSkill
 	{
@@ -781,6 +791,12 @@ private:
 	void tick_watchers();
 	void steal_from(const std::string& owner);
 	// tells the story what the hero wears now, but didn't before
+	// rolls what is in a container if nobody has looked into it yet
+	ItemRecord& fill_container(const world::Item& container);
+	void destroy_container(const std::string& id);
+	void place_breakables();
+	// whether something destroyed has left something, and the dust has settled
+	bool has_remains(const world::Item& item) const;
 	void tell_equipment(const std::map<std::string, rpg::ItemStack>& before);
 	// behind the player or at the sides, if there is room
 	glm::vec3 find_unseen_place(float distance, float radius) const;

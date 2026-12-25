@@ -85,6 +85,8 @@ struct ItemRecord
 	// the last one that it has played, such as "opening", and since when
 	std::string animation;
 	uint64_t animation_tick = 0;
+	// only what was in it is left
+	bool is_destroyed = false;
 };
 
 struct Timer
@@ -123,6 +125,8 @@ struct Effect
 	float height = 0.0f;
 	// Where a beam ends. Those never last, so this isn't saved.
 	std::optional<glm::vec3> end;
+	// The height of the ground for a model that falls into pieces. That doesn't last either.
+	std::optional<float> ground;
 };
 
 // one that stays until the story ends it

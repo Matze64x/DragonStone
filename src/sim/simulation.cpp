@@ -403,8 +403,6 @@ void Simulation::fight(std::size_t index)
 	// how far and how much to the side somebody may be to turn there: with a weapon in the hand, and with a bow
 	constexpr float turn_distance = 3.5f;
 	constexpr float turn_angle = 1.9f;
-	constexpr float aim_distance = 45.0f;
-	constexpr float aim_angle = 0.1f;
 	Player& player = *players[index];
 	PlayerState& state = player.state;
 	if (state.is_dead || state.is_swimming || state.is_dragon || !characters) return;
@@ -430,8 +428,7 @@ void Simulation::fight(std::size_t index)
 				characters->strike(id, player.weapon.reach, strength);
 				continue;
 			}
-			const std::optional<glm::vec3> target = characters->find_aim(id, aim, aim_angle, aim_distance);
-			characters->shoot(id, target.value_or(aim), {.kind = rpg::DamageKind::Ranged, .strength = strength, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"});
+			characters->shoot_at(id, characters->find_focus(id, aim), aim, {.kind = rpg::DamageKind::Ranged, .strength = strength, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"});
 		}
 		if (seconds < attack.seconds) return;
 		player.attack.reset();

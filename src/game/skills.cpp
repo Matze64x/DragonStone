@@ -16,8 +16,6 @@ using sim::Impact;
 using rpg::DamageKind;
 
 constexpr float arrow_distance = 45.0f;
-constexpr float arrow_angle = 0.1f;
-constexpr float spell_angle = 0.25f;
 
 bool needs_bow(std::string_view name)
 {
@@ -98,6 +96,8 @@ bool Game::use_skill(std::size_t slot, glm::vec3 aim)
 	add_player_effect(name == "fatality" ? "Fatality_Cast_A" : get_cast_look(name));
 	cast_skill = name;
 	cast_aim = aim;
+	cast_target = characters.find_focus(0, aim);
+	if (cast_target != sim::no_character) aim = *characters.find_middle(cast_target) - simulation->get_player(0).position;
 	if (glm::length(glm::vec2(aim)) > 0.01f) simulation->turn_player(0, std::atan2(aim.x, aim.y));
 	return true;
 }
@@ -117,7 +117,8 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		std::erase_if(hero.effects, [&](const rpg::ActiveEffect& other) { return other.type == type; });
 		hero.effects.push_back({.type = type, .value = value, .duration = seconds, .seconds = seconds, .source = skill->name});
 	};
-	const auto find_way = [&](float angle) { return characters.find_aim(player, cast_aim, angle, arrow_distance).value_or(cast_aim); };
+	// whoever was meant at the beginning may be dead or behind something now
+	const sim::CharacterId focus = characters.can_be_shot(cast_target) ? cast_target : characters.find_focus(player, cast_aim);
 	// some magic stuns
 	std::optional<Condition> confusion;
 	if (const world::Skill::Level* const passive = rpg::find_skill_level(hero, skill_data, "confusion")) confusion = Condition{.kind = Condition::Kind::Stunned, .seconds = passive->get(2), .chance = passive->get(1), .look = "Confused"};
@@ -127,7 +128,7 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		impact.kind = DamageKind::Ranged;
 		impact.flight_look = look + "_Fly";
 		impact.end_look = look + "_Impact";
-		characters.shoot(player, find_way(arrow_angle), impact, radius);
+		characters.shoot_at(player, focus, cast_aim, impact, radius);
 	};
 
 	if (needs_blade(name))
@@ -154,20 +155,20 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 	else if (name == "fireball")
 	{
 		const Condition fire{.kind = Condition::Kind::Burning, .seconds = 5.0f, .value = std::max(get(11), 1.0f), .chance = get(10), .look = "Burning"};
-		characters.shoot(player, find_way(spell_angle), Impact{.kind = DamageKind::Magic, .extra_damage = get(3), .condition = confusion ? confusion : std::optional(fire), .flight_look = learned->required_level < 15 ? "FireBall_Travel_Low" : "FireBall_Travel_Medium", .end_look = "FireBall_Impact"}, get(5));
+		characters.shoot_at(player, focus, cast_aim, Impact{.kind = DamageKind::Magic, .extra_damage = get(3), .condition = confusion ? confusion : std::optional(fire), .flight_look = learned->required_level < 15 ? "FireBall_Travel_Low" : "FireBall_Travel_Medium", .end_look = "FireBall_Impact"}, get(5));
 	}
 	else if (name == "magic missile" || name == "magic blast")
 	{
 		const bool seeks = name == "magic missile";
 		const int count = std::clamp(int(get(1)), 1, 12);
 		const std::vector<sim::CharacterId> enemies = seeks ? characters.find_enemies(player, arrow_distance * 0.6f) : std::vector<sim::CharacterId>();
-		const glm::vec3 way = find_way(spell_angle);
+		const glm::vec3 way = focus == sim::no_character ? cast_aim : *characters.find_middle(focus) - simulation->get_player(0).position - glm::vec3(0.0f, 0.0f, 1.35f);
 		for (int i = 0; i < count; i++)
 		{
 			// a fan, from left to right
 			const float angle = (float(i) - float(count - 1) / 2.0f) * (seeks ? 0.35f : 0.06f);
 			const glm::vec3 direction(way.x * std::cos(angle) + way.y * std::sin(angle), way.y * std::cos(angle) - way.x * std::sin(angle), way.z);
-			characters.shoot(player, direction, Impact{.kind = DamageKind::Magic, .strength = 1.0f / float(count), .extra_damage = get(2), .condition = confusion, .flight_look = seeks ? "MagicMissile_Travel" : "MagicBlast_Travel", .end_look = seeks ? "MagicMissile_Impact" : "MagicBlast_Impact"}, 0.0f, enemies.empty() ? sim::no_character : enemies[std::size_t(i) % enemies.size()]);
+			characters.shoot(player, direction, Impact{.kind = DamageKind::Magic, .strength = 1.0f / float(count), .extra_damage = get(2), .condition = confusion, .flight_look = seeks ? "MagicMissile_Travel" : "MagicBlast_Travel", .end_look = seeks ? "MagicMissile_Impact" : "MagicBlast_Impact"}, 0.0f, enemies.empty() || (i == 0 && focus != sim::no_character) ? focus : enemies[std::size_t(i) % enemies.size()]);
 		}
 	}
 	else if (name == "healing") add_effect("healing", get(1) * get(2), std::max(get(2), 1.0f));
@@ -187,7 +188,7 @@ void Game::perform_skill(const std::string& name, std::size_t number)
 		const std::vector<sim::CharacterId> enemies = characters.find_enemies(player, arrow_distance * 0.6f);
 		const std::size_t count = std::min(std::size_t(std::max(get(1), 1.0f)), enemies.size());
 		if (count == 0) shoot_arrow(Impact(), "Arrow");
-		for (std::size_t i = 0; i < count; i++) characters.shoot(player, *characters.find_middle(enemies[i]) - simulation->get_player(0).position - glm::vec3(0.0f, 0.0f, 1.35f), Impact{.kind = DamageKind::Ranged, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"});
+		for (std::size_t i = 0; i < count; i++) characters.shoot(player, *characters.find_middle(enemies[i]) - simulation->get_player(0).position - glm::vec3(0.0f, 0.0f, 1.35f), Impact{.kind = DamageKind::Ranged, .flight_look = "Arrow_Fly", .end_look = "Arrow_Impact"}, 0.0f, enemies[i]);
 	}
 	else if (name == "firewall") characters.add_zone(player, 5.0f, get(2), Condition{.kind = Condition::Kind::Burning, .seconds = 1.0f, .value = get(1), .look = "Burning"});
 	else if (name == "fear" || name == "curse")

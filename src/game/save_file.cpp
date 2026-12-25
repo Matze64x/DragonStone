@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 16;
+constexpr uint32_t format_version = 17;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -34,6 +34,7 @@ constexpr uint32_t encounter_version = 13;
 constexpr uint32_t stone_version = 14;
 constexpr uint32_t opinion_version = 15;
 constexpr uint32_t countdown_version = 16;
+constexpr uint32_t destruction_version = 17;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -295,6 +296,7 @@ void transfer(Archive& archive, ItemRecord& value)
 {
 	transfer_all(archive, value.is_on_stage, value.is_locked, value.is_open, value.can_be_used, value.position, value.owner, value.contents, value.has_treasure);
 	if (archive.version >= motion_version) transfer_all(archive, value.animation, value.animation_tick);
+	if (archive.version >= destruction_version) transfer(archive, value.is_destroyed);
 }
 
 template<class Archive>

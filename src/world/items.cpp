@@ -1,6 +1,7 @@
 #include "world/items.hpp"
 
 #include <format>
+#include <string_view>
 #include <utility>
 
 #include "formats/text.hpp"
@@ -66,6 +67,18 @@ std::vector<Item> load_items(const formats::GameFiles& files, Episode episode, s
 		if (item.inventory.empty()) item.inventory = prototype->second.inventory;
 		if (item.type == "Door") item.destination = source.find_attribute("TriggerUUID").value_or("");
 		item.model_file = prototype->second.model_file;
+		// such as "particles=it_crate_debris physx=it_crate_parts"
+		const auto find_part = [&](std::string_view key) -> std::string
+		{
+			const std::string& parameters = prototype->second.parameters;
+			const std::size_t start = parameters.find(key);
+			if (item.type != "Container" || start == std::string::npos) return {};
+			const std::string name = parameters.substr(start + key.size());
+			std::string file = std::format("Win32/Items/IT_Containers/{0}/{0}.item", name.substr(0, name.find(' ')));
+			return files.find(file) ? std::move(file) : std::string();
+		};
+		item.debris_file = find_part("particles=");
+		item.pieces_file = find_part("physx=");
 		if (item.model_file.empty()) problems.push_back(std::format("The item {} ({}) has no model", item.name, item.prototype));
 		items.push_back(std::move(item));
 	});

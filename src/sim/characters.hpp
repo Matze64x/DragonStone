@@ -151,6 +151,14 @@ struct Projectile
 	uint64_t number = 0;
 };
 
+// something in the level that players can smash
+struct Breakable
+{
+	std::string name;
+	glm::vec3 middle{0.0f};
+	float radius = 0.0f;
+};
+
 // a place that does something to all enemies of its owner
 struct Zone
 {
@@ -202,7 +210,9 @@ public:
 			// a character has died; the attacker may be nobody
 			Death,
 			// somebody has healed a player; the damage of the blow is the part of all health
-			Healing
+			Healing,
+			// a player has smashed something, whose name is the text
+			Break
 		};
 
 		Kind kind = Kind::OrderDone;
@@ -281,6 +291,13 @@ public:
 	void charm(CharacterId victim, float seconds, std::size_t max_count);
 	// the one that is nearest to this direction, or nobody
 	CharacterId find_aimed_enemy(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
+	// The enemy that a player who looks there means: everything that is shot flies to it. Nobody has to aim exactly.
+	CharacterId find_focus(CharacterId attacker, glm::vec3 direction) const;
+	// all of the level, instead of the earlier ones
+	void set_breakables(std::vector<Breakable> new_breakables) { breakables = std::move(new_breakables); }
+	// whether a dead one has stopped to move
+	bool is_at_rest(std::size_t character) const;
+	bool can_be_shot(CharacterId id) const { return id != no_character && find(id) && can_be_target(id); }
 	// Hits all enemies in front of the attacker, or around it. Returns how many.
 	std::size_t strike(CharacterId attacker, float reach, const Impact& impact, bool is_all_around = false);
 	std::size_t strike(CharacterId attacker, float reach, float strength) { return strike(attacker, reach, Impact{.strength = strength}); }
@@ -297,6 +314,8 @@ public:
 	// The way to the middle of the enemy that is nearest to this direction. The angle is how much it may be to the side.
 	std::optional<glm::vec3> find_aim(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const;
 	void shoot(CharacterId attacker, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f, CharacterId target = no_character);
+	// towards somebody, whom it follows; along the direction if that is nobody
+	void shoot_at(CharacterId attacker, CharacterId target, glm::vec3 direction, const Impact& impact, float explosion_radius = 0.0f);
 	// from any place, as fast as that in meters per second
 	void shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius, CharacterId target = no_character);
 	const rpg::Fighter* find_fighter(CharacterId id) const;
@@ -503,6 +522,7 @@ private:
 	std::vector<PlayerBody> players;
 	std::vector<rpg::Fighter> player_fighters;
 	std::vector<Projectile> projectiles;
+	std::vector<Breakable> breakables;
 	std::vector<Effect> effects;
 	// of projectiles and zones
 	uint64_t next_number = 1;
@@ -599,6 +619,8 @@ private:
 	glm::vec3 find_eyes(CharacterId id) const;
 	// whether it can do something against this enemy at all
 	bool can_reach(const Character& character, CharacterId enemy) const;
+	// smashes everything there, if a player does it
+	bool smash(CharacterId attacker, const std::function<bool(const Breakable&)>& is_hit);
 	void shoot_flight_weapon(const Character& character, glm::vec3 start, glm::vec3 aim, const Impact& impact);
 	void put_on_ground(Character& character, float max_height, float max_depth) const;
 };

@@ -197,6 +197,9 @@ private:
 	// that have been asked for
 	std::set<std::string> wanted_icons;
 	std::optional<game::Target> target;
+	// the enemy that is meant, and where the player aims
+	std::optional<std::size_t> focus;
+	glm::vec3 last_aim{0.0f};
 	uint64_t visibility_version = 0;
 	// around the character
 	float camera_yaw = 0.0f;

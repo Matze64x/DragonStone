@@ -442,6 +442,56 @@ TEST_CASE("arrows fly to the player")
 	CHECK(world.characters->take_problems().empty());
 }
 
+TEST_CASE("what a player shoots follows the enemy that was meant")
+{
+	TestWorld world;
+	add_enemy(world, "Runner", {2.0f, 15.0f, 0.0f}, "");
+	add_enemy(world, "Aside", {-14.0f, 5.0f, 0.0f}, "");
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	world.characters->set_player_fighter(0, {.magic_damage = {.min = 5, .max = 5}});
+	// it isn't aimed at exactly
+	const sim::CharacterId focus = world.characters->find_focus(0, {0.0f, 1.0f, 0.0f});
+	REQUIRE(focus == sim::Characters::to_id(0));
+	const float health = world.get(0).health;
+	world.characters->shoot_at(0, focus, {0.0f, 1.0f, 0.0f}, {.kind = rpg::DamageKind::Magic});
+	world.run(0.3f, players);
+	world.characters->teleport(0, {-3.0f, 14.0f, 0.0f}, std::nullopt);
+	world.run(1.7f, players);
+	CHECK(world.get(0).health < health);
+	CHECK(world.characters->find_focus(0, {0.0f, -1.0f, 0.0f}) == sim::no_character);
+}
+
+TEST_CASE("players smash things, but others don't")
+{
+	TestWorld world;
+	add_enemy(world, "Archer", {20.0f, 20.0f, 0.0f}, "");
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	world.characters->take_reports();
+	world.characters->set_breakables({{.name = "barrel", .middle = {0.0f, 1.2f, 0.5f}, .radius = 0.5f}, {.name = "crate", .middle = {0.0f, 9.0f, 1.3f}, .radius = 0.5f}, {.name = "urn", .middle = {-3.0f, 9.0f, 0.5f}, .radius = 0.3f}});
+	const auto get_broken = [&]
+	{
+		std::vector<std::string> names;
+		for (const sim::Characters::Report& report : world.characters->take_reports())
+		{
+			if (report.kind == sim::Characters::Report::Kind::Break) names.push_back(report.text);
+		}
+		return names;
+	};
+	world.characters->shoot(sim::Characters::to_id(0), {-1.0f, -1.0f, 0.0f}, {});
+	world.run(1.5f, players);
+	CHECK(get_broken().empty());
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(get_broken() == std::vector<std::string>{"barrel"});
+	// it isn't there anymore
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(get_broken().empty());
+	world.characters->shoot(0, {0.0f, 1.0f, 0.0f}, {.kind = rpg::DamageKind::Magic}, 4.0f);
+	world.run(1.0f, players);
+	CHECK(get_broken() == std::vector<std::string>{"crate", "urn"});
+}
+
 TEST_CASE("a player strikes what is in front until it dies")
 {
 	TestWorld world;

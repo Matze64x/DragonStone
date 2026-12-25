@@ -139,6 +139,7 @@ void Game::enter(const world::Level& new_level)
 		const auto record = item_records.find(item.id);
 		if (!is_item_visible(item) || (record != item_records.end() && record->second.is_open)) collision->set_solid("item/" + item.id, false);
 	}
+	place_breakables();
 	// after loading, the story knows it already
 	if (!is_return)
 	{
@@ -335,6 +336,7 @@ void Game::handle_reports()
 			case sim::Characters::Report::Kind::Event: set_event(formats::to_lower(report.text), report.value); break;
 			case sim::Characters::Report::Kind::Blow: handle_blow(report); break;
 			case sim::Characters::Report::Kind::Death: handle_death(report); break;
+			case sim::Characters::Report::Kind::Break: destroy_container(report.text); break;
 			case sim::Characters::Report::Kind::Healing:
 			{
 				// others heal a part of all health
@@ -627,6 +629,7 @@ std::optional<Target> Game::find_target(std::size_t player) const
 	{
 		const world::Item& item = level->items[i];
 		// scenery with a name that nobody can do anything with
+		if (has_remains(item)) consider({.kind = Target::Kind::Item, .index = i}, glm::vec3(get_item_transform(item)[3]), 1.5f);
 		if (!is_item_visible(item) || !(item.can_pick_up || item.type == "Container" || item.type == "Door" || item.type == "Ladder" || (item.can_be_used && item.belongs_to_story))) continue;
 		const auto record = item_records.find(item.id);
 		// the origin of some doors is at their top
@@ -649,6 +652,8 @@ void Game::interact(std::size_t player)
 	if (!target) return;
 	if (target->kind == Target::Kind::Character && simulation->get_characters()->get_state(target->index).is_dead) loot(target->index);
 	else if (target->kind == Target::Kind::Character) begin_dialog(get_dialog_name(target->index));
+	// the lock is broken as well
+	else if (has_remains(level->items[target->index])) open(level->items[target->index]);
 	else use_item(level->items[target->index]);
 }
 
@@ -659,7 +664,7 @@ bool Game::is_item_visible(const world::Item& item) const
 	if (record == item_records.end()) return true;
 	// those that can't open visibly are gone then
 	const bool is_gone = record->second.is_open && !(level && level->find_animation(std::size_t(&item - level->items.data()), "opening"));
-	return record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !is_gone;
+	return record->second.is_on_stage.value_or(true) && record->second.owner.empty() && !is_gone && !record->second.is_destroyed;
 }
 
 std::vector<Game::QuestEntry> Game::get_quests() const

@@ -860,7 +860,40 @@ std::size_t Characters::strike(CharacterId attacker, float strike_reach, const I
 		hit(attacker, id, impact);
 		hits++;
 	}
+	smash(attacker, [&](const Breakable& breakable)
+	{
+		const glm::vec3 way = breakable.middle - *position;
+		const float distance = glm::length(glm::vec2(way));
+		if (distance > strike_reach + get_radius(attacker) + breakable.radius || std::abs(way.z) > max_blow_height) return false;
+		return is_all_around || distance < 0.3f || std::abs(get_turn(yaw, get_yaw(way))) <= max_blow_angle;
+	});
 	return hits;
+}
+
+bool Characters::smash(CharacterId attacker, const std::function<bool(const Breakable&)>& is_hit)
+{
+	if (attacker >= first_character_id && !serves_players(attacker)) return false;
+	return std::erase_if(breakables, [&](const Breakable& breakable)
+	{
+		if (!is_hit(breakable)) return false;
+		reports.push_back({.kind = Report::Kind::Break, .text = breakable.name, .attacker = attacker});
+		return true;
+	}) > 0;
+}
+
+CharacterId Characters::find_focus(CharacterId attacker, glm::vec3 direction) const
+{
+	constexpr float angle = 0.4f;
+	constexpr float distance = 45.0f;
+	constexpr float dragon_distance = 250.0f;
+	return find_aimed_enemy(attacker, direction, angle, is_dragon(attacker) ? dragon_distance : distance);
+}
+
+bool Characters::is_at_rest(std::size_t index) const
+{
+	constexpr double pause = 0.4;
+	const Character& character = characters.at(index);
+	return character.state.is_dead && tick_count >= character.state.animation_tick + uint64_t((double(get_animation_time(character, character.state.animation)) + pause) * double(ticks_per_second));
 }
 
 CharacterId Characters::find_aimed_enemy(CharacterId attacker, glm::vec3 direction, float max_angle, float max_distance) const
@@ -898,6 +931,14 @@ void Characters::shoot(CharacterId attacker, glm::vec3 direction, const Impact& 
 	if (const std::optional<glm::vec3> position = find_position(attacker)) launch({.position = *position + glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part), .owner = attacker, .impact = impact, .explosion_radius = explosion_radius, .target = target}, direction);
 }
 
+void Characters::shoot_at(CharacterId attacker, CharacterId target, glm::vec3 direction, const Impact& impact, float explosion_radius)
+{
+	const std::optional<glm::vec3> position = find_position(attacker);
+	const std::optional<glm::vec3> goal = target == no_character ? std::nullopt : find_middle(target);
+	if (position && goal) direction = *goal - *position - glm::vec3(0.0f, 0.0f, get_height(attacker) * shoulder_part);
+	shoot(attacker, direction, impact, explosion_radius, target);
+}
+
 void Characters::shoot_from(CharacterId attacker, glm::vec3 start, glm::vec3 direction, float speed, const Impact& impact, float explosion_radius, CharacterId target)
 {
 	const std::size_t count = projectiles.size();
@@ -923,7 +964,7 @@ void Characters::tick_projectiles()
 		if (const std::optional<glm::vec3> goal = projectile.target != no_character && is_alive(projectile.target) ? find_middle(projectile.target) : std::nullopt)
 		{
 			// a curve instead of a corner
-			constexpr float turn_part = 6.0f * seconds_per_tick;
+			constexpr float turn_part = 10.0f * seconds_per_tick;
 			const float speed = glm::length(projectile.velocity);
 			const glm::vec3 way = *goal - projectile.position;
 			const glm::vec3 direction = projectile.velocity / speed + (glm::length(way) > 0.1f ? glm::normalize(way) : glm::vec3(0.0f)) * turn_part;
@@ -954,7 +995,9 @@ void Characters::tick_projectiles()
 				if (id != victim && glm::distance(*find_middle(id), end) - get_radius(id) < projectile.explosion_radius && can_be_target(id) && are_enemies(projectile.owner, id)) hit(projectile.owner, id, projectile.impact);
 			}
 		}
-		const bool is_over = victim != no_character || wall.has_value();
+		const bool has_smashed = victim == no_character && smash(projectile.owner, [&](const Breakable& breakable) { return get_distance_to_line(breakable.middle, projectile.position - step, end) < breakable.radius + projectile_radius; });
+		const bool is_over = victim != no_character || wall.has_value() || has_smashed;
+		if (is_over && projectile.explosion_radius > 0.0f) smash(projectile.owner, [&](const Breakable& breakable) { return glm::distance(breakable.middle, end) < projectile.explosion_radius + breakable.radius; });
 		if (is_over && !projectile.impact.end_look.empty()) effects.push_back({.name = projectile.impact.end_look, .position = end, .yaw = std::atan2(projectile.velocity.x, projectile.velocity.y)});
 		return is_over;
 	});

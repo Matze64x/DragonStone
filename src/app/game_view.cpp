@@ -379,6 +379,7 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 		const glm::vec3 start = camera.position + view * camera_distance;
 		const float distance = game->get_collision()->cast_ray(start, view, far_away).value_or(far_away);
 		input.movement.aim = start + view * distance - (shown_position + glm::vec3(0.0f, 0.0f, shoulder_height));
+		last_aim = input.movement.aim;
 	}
 	// these last until the next tick
 	input.movement.jumps = input.movement.jumps || keys.was_pressed(KeyAction::Jump);
@@ -501,7 +502,8 @@ void GameView::update(const vkte::EventHandler& event_handler, float seconds)
 	move_items();
 	scene.update_particles(camera.position, shows_menu ? 0.0f : seconds);
 	characters.update(*game->get_simulation()->get_characters(), part, seconds, camera.position);
-	characters.add_instances(all, get_index(game::Target::Kind::Character));
+	focus = shows_menu ? std::nullopt : game->find_focus(own_player, last_aim);
+	characters.add_instances(all, focus ? focus : get_index(game::Target::Kind::Character));
 	sounds.update_characters(*game, characters, *player_view, shown_position);
 	update_effects(shows_menu ? 0.0f : seconds);
 	effects.add_instances(all);
@@ -564,6 +566,11 @@ void GameView::update_effects(float seconds)
 			continue;
 		}
 		const std::optional<glm::mat4> transform = find_transform(effect);
+		if (effect.ground && transform)
+		{
+			effects.burst(effect.name, *transform, *effect.ground);
+			continue;
+		}
 		const uint64_t number = transform ? effects.begin(effect.name, *transform) : 0;
 		if (number != 0 && effect.carrier == game::Effect::Carrier::Character) carried_effects.emplace_back(number, std::move(effect));
 	}
@@ -583,6 +590,12 @@ void GameView::update_effects(float seconds)
 		const float yaw = std::atan2(projectile.velocity.x, projectile.velocity.y);
 		const float pitch = std::atan2(projectile.velocity.z, glm::length(glm::vec2(projectile.velocity)));
 		effects.show(std::format("projectile {}", projectile.number), projectile.impact.flight_look, glm::rotate(to_transform(projectile.position + projectile.velocity * ahead, yaw), pitch, glm::vec3(1.0f, 0.0f, 0.0f)));
+	}
+	for (const game::Game::Loot& loot : game->list_loot())
+	{
+		constexpr float max_distance = 50.0f;
+		constexpr float floating_height = 0.5f;
+		if (glm::distance(loot.position, shown_position) < max_distance) effects.show("loot " + loot.id, "Win32/Items/IT_Loot/IT_Loot_Bag_A.item", to_transform(loot.position + glm::vec3(0.0f, 0.0f, floating_height), 0.0f));
 	}
 	for (const sim::Zone& zone : all.get_zones()) effects.show(std::format("zone {}", zone.number), "Firewall", to_transform(zone.position, 0.0f));
 	for (std::size_t i = 0; i < all.get_count(); i++)
@@ -756,11 +769,15 @@ void GameView::draw_fight()
 		const sim::CharacterState& state = all.get_state(i);
 		const world::Character& source = all.get_source(i);
 		const float max_distance = game->is_dragon() ? 150.0f : 35.0f;
-		if (state.is_dead || !state.is_on_stage || !state.is_awake || !all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(i)) || (!state.is_fighting && state.health >= state.max_health) || glm::distance(state.position, shown_position) > max_distance) continue;
+		if (state.is_dead || !state.is_on_stage || !state.is_awake || !all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(i)) || (focus != i && !state.is_fighting && state.health >= state.max_health) || glm::distance(state.position, shown_position) > max_distance) continue;
 		const std::optional<ImVec2> place = project(state.position + glm::vec3(0.0f, 0.0f, source.height + 0.2f));
 		if (!place) continue;
 		const ImVec2 size(unit * 4.0f, unit * 0.3f);
 		draw_bar(ImVec2(place->x - size.x / 2.0f, place->y), size, state.health / state.max_health, health_color);
+		// what is shot now flies to this one
+		constexpr ImU32 focus_color = IM_COL32(255, 205, 90, 255);
+		constexpr float frame = 3.0f;
+		if (focus == i) list->AddRect(ImVec2(place->x - size.x / 2.0f - frame, place->y - frame), ImVec2(place->x + size.x / 2.0f + frame, place->y + size.y + frame), focus_color, 0.0f, 0, 2.0f);
 		const std::string name = std::format("{}{}{}", source.title, source.title.empty() ? "Level " : ", level ", source.combat.level);
 		// buildings have no level
 		if (source.building) continue;

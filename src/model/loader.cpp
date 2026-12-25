@@ -231,14 +231,19 @@ private:
 	ValueSource find_source(uint32_t usual, std::span<const std::string> names, std::string_view controller, std::string_view controller_id, std::string_view interpolator_id) const
 	{
 		if (usual != formats::no_block && !std::holds_alternative<std::monostate>(file->blocks[usual])) return {.interpolator = usual};
+		ValueSource first;
 		for (const formats::NifBlock& block : file->blocks)
 		{
 			const formats::NifSequence* const sequence = std::get_if<formats::NifSequence>(&block);
 			if (!sequence) continue;
 			const auto track = std::ranges::find_if(sequence->tracks, [&](const formats::NifSequence::Track& candidate) { return std::ranges::contains(names, candidate.node) && candidate.controller_type == controller && (controller_id.empty() || candidate.controller_id == controller_id) && (interpolator_id.empty() || candidate.interpolator_id == interpolator_id); });
-			if (track != sequence->tracks.end()) return {.interpolator = track->interpolator, .sequence = sequence};
+			if (track == sequence->tracks.end()) continue;
+			// models for what is destroyed also have a sequence for the time before
+			const bool is_destruction = formats::to_lower(sequence->name) == "destruct";
+			if (first.interpolator == formats::no_block || is_destruction) first = {.interpolator = track->interpolator, .sequence = sequence};
+			if (is_destruction) break;
 		}
-		return {};
+		return first;
 	}
 
 	// a curve without keys that has the times

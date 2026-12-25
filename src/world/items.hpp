@@ -58,6 +58,10 @@ struct Item
 	// what is in it, for containers: the names of a treasure and an inventory; may be empty
 	std::string treasure;
 	std::string inventory;
+	// The model that is played when it is destroyed; empty if it can't be.
+	std::string debris_file;
+	// a model of it in pieces, with a node for each; may be empty
+	std::string pieces_file;
 };
 
 // The kinds of the items that the story knows, by their names; both in lower case.

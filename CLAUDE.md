@@ -35,7 +35,8 @@ Claude commits here on its own: one self-contained, working change per commit. T
   Recast to find ways (`Navigation`), which only its `.cpp` files include. How characters fight is in `fights.cpp`; blows happen when the animations say so. Without vkte.
 - `src/story`: `StoryMachine` runs the rules of the original's compiled story (docs/formats/osiris.md). It knows nothing about the game but what `StoryHost` tells.
 - `src/game`: `Game` is the whole campaign without a picture: the current level's simulation, the story (`story_calls.cpp` has what it can tell the game to do), dialogs, quests, and what
-  is kept about characters and items while the players are elsewhere. Whoever runs it loads the levels that it asks for. What a saved game has is `SaveData` (`records.hpp`); `save_file.cpp`
+  is kept about characters and items while the players are elsewhere. There may be several players: what one of them does at the moment is in its `Session`, `acting` is the one whose deed is looked at
+  (`own_hero()`, `own()`; set it with an `ActingGuard`), and `for_everyone` is for rewards. Whoever runs it loads the levels that it asks for. What a saved game has is `SaveData` (`records.hpp`); `save_file.cpp`
   describes it once for reading and writing. New state has to be added there, and `save_version` raised. `verify-game` compares games after loading.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the
   animations of a KFM file or a character with their events.
@@ -76,6 +77,7 @@ ctest --preset debug
 ./build/release/src/tools/asset_tool verify-scripts gamedata/Divinity2   # the two that nothing uses fail
 ./build/release/src/tools/asset_tool verify-story gamedata/Divinity2     # for src/story
 ./build/release/src/tools/asset_tool verify-game gamedata/Divinity2      # plays in all levels; run it for parts of the names at once, such as BrokenValley_, DZ1, Exp_
+./build/release/src/tools/asset_tool verify-coop gamedata/Divinity2      # the same with two players; the second one does anything at all, and must not disturb the first one
 ./build/release/src/tools/asset_tool review gamedata/Divinity2           # doors that don't lead back, enemies who want to talk, people who can't be reached; read what it says, some of it is meant to be so
 ./build/release/src/tools/asset_tool ways gamedata/Divinity2 World/DZ1/Main   # what players can't get to; up to two minutes for landscapes. Ledges that only a dragon reaches are listed as well
 ./build/release/src/tools/asset_tool scene gamedata/Divinity2 World/Exp_DamianFortress/Main zep1,kill 900   # plays a scene without a picture and tells what happens; commands as in "Story" of the cheat window (F2), and more in review.hpp

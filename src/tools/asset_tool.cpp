@@ -83,6 +83,7 @@ constexpr std::string_view usage =
 	"  verify-scripts <game directory>              load every script\n"
 	"  verify-story <game directory>                play the stories without a game\n"
 	"  verify-game <game directory> [text]          play in every level whose name contains <text>\n"
+	"  verify-coop <game directory> [text]          the same with two players\n"
 	"  review <game directory> [text]               tell what looks wrong with the doors and people of every level whose name contains <text>\n"
 	"  ways <game directory> [text]                 tell what players can't get to in every level whose name contains <text>\n"
 	"  scene <game directory> <level> <commands> <seconds>   play a scene of the story and tell what happens\n"
@@ -671,7 +672,8 @@ std::size_t verify_levels(const formats::GameFiles& files, std::string_view text
 class Visitor
 {
 public:
-	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode) : files(files), catalog(catalog), episode(episode), triggers(world::load_triggers(files, episode)), model_textures(files), library(files, catalog, model_textures), game(files, {.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }}) {}
+	// a second player goes along, if wanted, and does anything at all
+	Visitor(const formats::GameFiles& files, const formats::CharacterCatalog& catalog, world::Episode episode, bool has_partner) : files(files), catalog(catalog), episode(episode), has_partner(has_partner), triggers(world::load_triggers(files, episode)), model_textures(files), library(files, catalog, model_textures), game(files, {.episode = episode, .seed = 1, .get_animation_times = [this](const std::string& file) { return get_animation_times(file); }}) {}
 
 	std::size_t visit(const std::vector<std::string>& levels)
 	{
@@ -730,6 +732,7 @@ public:
 			std::println("{}: {} areas, {} talks, {} uses, {} quests, {} lines, level {}, {} gold, {} kinds of things", name, area_count, talk_count, use_count, game.get_quests().size(), line_count, hero.level, hero.gold, hero.inventory.get_bag().size());
 		}
 		std::println("  {} trades, {} things bought, {} workshops", trade_count, bought_count, workshop_count);
+		if (has_partner) std::println("  the second player: level {}, {} gold, {} kinds of things, {} times loot, {} times helped", game.get_hero(1).level, game.get_hero(1).gold, game.get_hero(1).inventory.get_bag().size(), partner_loot_count, partner_help_count);
 		std::println("  {} fights, {} enemies who fought back, {} who hit, {} who died, {} games loaded, {} enemies who weren't there at the beginning, {} levels left dead", fight_count, answer_count, hit_count, death_count, load_count, enemy_count, dead_end_count);
 		for (const std::string& problem : problems) std::println("  {}", problem);
 		for (const game::Game::QuestEntry& entry : game.get_quests()) std::println("  {}: {}", entry.quest->name, entry.status ? entry.status->name : "unknown status");
@@ -740,6 +743,7 @@ private:
 	const formats::GameFiles& files;
 	const formats::CharacterCatalog& catalog;
 	world::Episode episode;
+	bool has_partner = false;
 	world::Triggers triggers;
 	world::Level level;
 	model::TextureCache model_textures;
@@ -760,6 +764,10 @@ private:
 	std::size_t load_count = 0;
 	std::size_t enemy_count = 0;
 	std::size_t dead_end_count = 0;
+	std::size_t partner_loot_count = 0;
+	std::size_t partner_help_count = 0;
+	rpg::Random partner_random{2};
+	game::PlayerInput partner_input;
 	std::optional<std::vector<std::byte>> last_save;
 	std::set<std::string> problems;
 
@@ -795,12 +803,55 @@ private:
 			level = world::load_level(files, catalog, episode, directory, textures);
 		}
 		game.enter(level);
+		if (has_partner && game.get_player_count() == 1) game.add_player(game.get_hero(0));
 		finish_talk();
+	}
+
+	// Changes its mind now and then. Whatever it presses must not disturb what the first one does.
+	game::PlayerInput find_partner_input()
+	{
+		using Kind = game::PlayerInput::Command::Kind;
+		constexpr int patience = 40;
+		partner_input.interacts = partner_input.skips = partner_input.movement.jumps = false;
+		partner_input.command.reset();
+		partner_input.choice.reset();
+		partner_input.skill.reset();
+		if (partner_random.next_int(0, patience) == 0)
+		{
+			const float angle = partner_random.next_float() * 6.28f;
+			partner_input.movement.direction = glm::vec2(std::sin(angle), std::cos(angle)) * float(partner_random.next_int(0, 1));
+			partner_input.movement.aim = glm::vec3(std::sin(angle), std::cos(angle), 0.0f);
+			partner_input.movement.attacks = partner_random.next_int(0, 1) == 1;
+			partner_input.movement.jumps = partner_random.next_int(0, 3) == 0;
+			partner_input.skill = uint32_t(partner_random.next_int(0, 7));
+			partner_input.choice = uint32_t(partner_random.next_int(0, 3));
+			partner_input.skips = true;
+		}
+		partner_input.interacts = partner_random.next_int(0, patience / 4) == 0;
+		// the first one can only watch then
+		if ((game.get_dialog() && game.get_talker() == 1) || (game.get_message(1) && game.get_message(1)->player == 1))
+		{
+			partner_input.skips = true;
+			partner_input.choice.reset();
+			const std::size_t count = game.get_message(1) ? game.get_message(1)->buttons.size() : game.get_dialog()->get_choices().size();
+			if (count > 0) partner_input.choice = uint32_t(partner_random.next_int(0, int(count) - 1));
+		}
+		if (const std::vector<rpg::ItemStack>* const contents = game.get_open_container(1); contents && !contents->empty())
+		{
+			partner_input.command = game::PlayerInput::Command{.kind = Kind::TakeAll};
+			partner_loot_count++;
+		}
+		else if (game.get_trade(1)) partner_input.command = game::PlayerInput::Command{.kind = Kind::CloseTrade};
+		else if (game.get_workshop(1)) partner_input.command = game::PlayerInput::Command{.kind = Kind::CloseWorkshop};
+		else if (game.get_open_shrine(1)) partner_input.command = game::PlayerInput::Command{.kind = Kind::CloseShrine};
+		partner_help_count += game.get_help_progress(1).value_or(0.0f) >= 0.99f ? 1 : 0;
+		return partner_input;
 	}
 
 	void tick(const game::PlayerInput& input)
 	{
-		game.tick(std::span(&input, 1));
+		if (game.get_player_count() > 1) game.tick(std::array{input, find_partner_input()});
+		else game.tick(std::span(&input, 1));
 		for (std::string& problem : game.take_problems()) problems.insert(std::move(problem));
 	}
 
@@ -809,6 +860,7 @@ private:
 		if (formats::to_lower(level.name) != formats::to_lower(name) || game.get_level_request()) follow(find_beginning(name));
 		if (game.get_level_request()) return;
 		game.get_simulation()->move_player(0, position, 0.0f);
+		if (has_partner) game.get_simulation()->move_player(1, position + glm::vec3(0.7f, 0.0f, 0.2f), 0.0f);
 		for (int i = 0; i < 5; i++) tick({});
 		finish_talk();
 	}
@@ -886,7 +938,8 @@ private:
 			expect(hero.gold == gold - buying_price && hero.inventory.count(prototype) == count + 1, "buying " + prototype);
 			const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 			act(Kind::Sell, std::size_t(std::ranges::find(bag, prototype, &rpg::ItemStack::prototype) - bag.begin()));
-			expect(hero.gold == gold - buying_price + selling_price && hero.inventory.count(prototype) == count, "selling " + prototype);
+			// the second player may have begun a dialog, which everybody watches
+			if (game.get_trade(0)) expect(hero.gold == gold - buying_price + selling_price && hero.inventory.count(prototype) == count, "selling " + prototype);
 			bought_count++;
 		}
 		act(Kind::CloseTrade, 0);
@@ -937,7 +990,7 @@ private:
 	}
 };
 
-std::size_t verify_game(const formats::GameFiles& files, std::string_view text)
+std::size_t verify_game(const formats::GameFiles& files, std::string_view text, bool has_partner)
 {
 	const formats::CharacterCatalog catalog = model::load_character_catalog(files);
 	std::size_t failure_count = 0;
@@ -948,7 +1001,7 @@ std::size_t verify_game(const formats::GameFiles& files, std::string_view text)
 		{
 			if (world::get_episode(name) == episode && formats::to_lower(name).contains(formats::to_lower(text))) levels.push_back(name);
 		}
-		if (!levels.empty()) failure_count += Visitor(files, catalog, episode).visit(levels);
+		if (!levels.empty()) failure_count += Visitor(files, catalog, episode, has_partner).visit(levels);
 	}
 	std::println("{} failures", failure_count);
 	return failure_count;
@@ -958,7 +1011,7 @@ int run(std::span<const char* const> arguments)
 {
 	const std::string_view command = arguments.empty() ? "" : arguments[0];
 	const std::size_t count = arguments.size();
-	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || (command == "play" && count == 6) || ((command == "verify-levels" || command == "verify-game" || command == "review" || command == "ways") && (count == 2 || count == 3)) || (command == "scene" && count == 5);
+	const bool is_valid = (command == "list" && (count == 2 || count == 3)) || (command == "extract" && (count == 3 || count == 4)) || ((command == "xml" || command == "animations") && count == 3) || ((command == "verify" || command == "verify-models" || command == "verify-scripts" || command == "verify-story" || command == "verify-sounds") && count == 2) || (command == "sounds" && count == 4) || (command == "play" && count == 6) || ((command == "verify-levels" || command == "verify-game" || command == "verify-coop" || command == "review" || command == "ways") && (count == 2 || count == 3)) || (command == "scene" && count == 5);
 	if (!is_valid)
 	{
 		std::print(stderr, "{}", usage);
@@ -975,7 +1028,7 @@ int run(std::span<const char* const> arguments)
 	else if (command == "scene") play_scene(files, arguments[2], arguments[3], std::strtof(arguments[4], nullptr));
 	else if (command == "ways") find_ways(files, count == 3 ? arguments[2] : "");
 	else if (command == "xml") print_xml(files, game_directory, arguments[2]);
-	else if ((command == "verify" ? verify(files) : command == "verify-sounds" ? verify_sounds(files, load_codebooks(arguments[1])) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" ? verify_game(files, count == 3 ? arguments[2] : "") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
+	else if ((command == "verify" ? verify(files) : command == "verify-sounds" ? verify_sounds(files, load_codebooks(arguments[1])) : command == "verify-models" ? verify_models(files) : command == "verify-scripts" ? verify_scripts(files) : command == "verify-game" || command == "verify-coop" ? verify_game(files, count == 3 ? arguments[2] : "", command == "verify-coop") : command == "verify-story" ? verify_story(files) : verify_levels(files, count == 3 ? arguments[2] : "")) > 0) return EXIT_FAILURE;
 	return EXIT_SUCCESS;
 }
 } // namespace

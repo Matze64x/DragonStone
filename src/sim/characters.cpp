@@ -185,12 +185,7 @@ void Characters::strengthen_enemies(float factor)
 	for (std::size_t i = 0; i < characters.size(); i++)
 	{
 		Character& character = characters[i];
-		const float wanted = are_enemies(first_player, to_id(i)) ? factor : 1.0f;
-		if (character.strength == wanted || character.state.is_dead) continue;
-		const float change = wanted / std::exchange(character.strength, wanted);
-		character.state.health *= change;
-		character.state.max_health *= change;
-		character.fighter.max_health *= change;
+		character.strength = are_enemies(first_player, to_id(i)) ? factor : 1.0f;
 	}
 }
 

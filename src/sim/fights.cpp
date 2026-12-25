@@ -664,21 +664,21 @@ void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& imp
 	rpg::Blow blow;
 	if (impact.strength > 0.0f || impact.extra_damage > 0.0f) blow = rpg::roll_blow(*attacking, weakened, impact.kind, impact.strength, random, impact.extra_damage - get_weakness(attacker));
 	const bool is_deadly = character && character->can_be_hurt && character->can_die && character->state.health < character->state.max_health * impact.deadly_part;
-	if (is_deadly) blow = {.damage = std::max(character->state.health, blow.damage), .is_critical = true};
+	if (is_deadly) blow = {.damage = std::max(character->state.health * character->strength, blow.damage), .is_critical = true};
 	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
 	if (!character)
 	{
 		if (impact.condition && random.next_float() * 100.0f < impact.condition->chance) reports.push_back({.kind = Report::Kind::Condition, .victim = victim, .attacker = attacker, .condition = impact.condition});
 		return;
 	}
-	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage, character->can_die ? 0.0f : 1.0f);
+	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage / character->strength, character->can_die ? 0.0f : 1.0f);
 	if (character->state.health <= 0.0f) return kill(std::size_t(victim - first_character_id), attacker);
 	const bool is_unnoticed = impact.kind == rpg::DamageKind::Ranged && random.next_float() * 100.0f < attacking->stealth;
 	if (character->mood != Mood::Fighting && !character->is_held && !is_unnoticed) begin_fight(*character, attacker);
 	if (impact.condition) add_condition(attacker, victim, *impact.condition);
 	const bool is_knocked_down = random.next_float() * 100.0f < impact.knockdown_chance;
 	if (is_knocked_down) return stagger(*character, "hit_knockdown");
-	if (tick_count >= character->next_stagger_tick && (blow.damage >= character->state.max_health * stagger_part || blow.is_critical)) stagger(*character, "hit_front");
+	if (tick_count >= character->next_stagger_tick && (blow.damage / character->strength >= character->state.max_health * stagger_part || blow.is_critical)) stagger(*character, "hit_front");
 }
 
 void Characters::stagger(Character& character, const std::string& name)
@@ -737,7 +737,7 @@ void Characters::tick_conditions(Character& character)
 	for (const Character::ActiveCondition& active : character.conditions)
 	{
 		if (active.condition.kind != Condition::Kind::Burning || !character.can_be_hurt) continue;
-		character.state.health = std::max(character.state.health - active.condition.value * seconds_per_tick, character.can_die ? 0.0f : 1.0f);
+		character.state.health = std::max(character.state.health - active.condition.value * seconds_per_tick / character.strength, character.can_die ? 0.0f : 1.0f);
 		if (character.state.health <= 0.0f) killer = active.from;
 	}
 	std::erase_if(character.conditions, [&](const Character::ActiveCondition& active)

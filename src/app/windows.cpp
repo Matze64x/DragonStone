@@ -752,7 +752,9 @@ void GameView::draw_dialog()
 void GameView::draw_message()
 {
 	const std::optional<game::Message>& message = game->get_message(own_player);
+	if (!message || !message->reward) chosen_rewards.clear();
 	if (!message) return;
+	if (message->reward) return draw_reward(*message->reward);
 	// the frame, and what is free in it
 	constexpr float enlargement = 1.75f;
 	constexpr ImVec2 inner_start(44.0f, 106.0f);
@@ -790,6 +792,128 @@ void GameView::draw_message()
 		input.choice = uint32_t(i);
 		context.sounds.post("buttonPressed");
 	}
+}
+
+void GameView::draw_reward(const game::Reward& reward)
+{
+	constexpr float enlargement = 1.25f;
+	constexpr ImVec2 frame_size(640.0f, 748.0f);
+	// both grids have three rows of three
+	constexpr std::size_t columns = 3;
+	constexpr std::size_t max_shown = columns * columns;
+	constexpr ImVec2 cell(73.3f, 68.6f);
+	constexpr ImVec2 offered_start(208.0f, 194.0f);
+	constexpr ImVec2 chosen_start(208.0f, 477.0f);
+	const GameUi& ui = context.ui;
+	const Stage stage(ImGui::GetIO().DisplaySize);
+	const float scale = stage.scale * enlargement;
+	const ImVec2 corner = stage.at((Stage::width - frame_size.x * enlargement) / 2.0f, 110.0f);
+	const auto place = [&](float x, float y) { return ImVec2(corner.x + x * scale, corner.y + y * scale); };
+	ImDrawList& list = *ImGui::GetForegroundDrawList();
+	const bool has_choices = !reward.choices.empty();
+	std::erase_if(chosen_rewards, [&](uint32_t number) { return number >= reward.choices.size(); });
+	list.AddRectFilled(ImVec2(0.0f, 0.0f), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, 90));
+	GameUi::draw(list, ui.find("questReward_IA"), corner, scale);
+	std::string hovered;
+	const rpg::ItemStack* described = nullptr;
+	std::string note;
+	// returns whether it was clicked
+	const auto draw_cell = [&](ImVec2 grid, std::size_t index, const std::vector<rpg::ItemStack>& stacks, int experience, const std::string& id, bool can_click)
+	{
+		const ImVec2 start = place(grid.x + cell.x * float(index % columns), grid.y + cell.y * float(index / columns));
+		const ImVec2 end(start.x + cell.x * scale, start.y + cell.y * scale);
+		const float size = 60.0f * scale;
+		const bool is_hovered = is_mouse_in(start, end);
+		list.AddRectFilled(start, end, is_hovered ? IM_COL32(95, 78, 45, 150) : IM_COL32(0, 0, 0, 110));
+		if (!stacks.empty()) draw_stack(list, stacks.front(), ImVec2((start.x + end.x - size) / 2.0f, (start.y + end.y - size) / 2.0f), size, true);
+		else
+		{
+			draw_line(list, *ui.title, 24.0f * scale, ImVec2((start.x + end.x) / 2.0f, start.y + 26.0f * scale), title_color, std::format("+{}", experience), Alignment::Middle, cell.x * 0.9f * scale);
+			draw_line(list, *ui.text, 15.0f * scale, ImVec2((start.x + end.x) / 2.0f, start.y + 47.0f * scale), text_color, "experience", Alignment::Middle, cell.x * 0.9f * scale);
+		}
+		if (!is_hovered) return false;
+		hovered = id;
+		if (!stacks.empty()) described = &stacks.front();
+		// what else comes with it
+		note.clear();
+		for (std::size_t i = 1; i < stacks.size(); i++) note += (i == 1 ? "With " : ", ") + game->get_title(stacks[i]);
+		return can_click && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+	};
+	for (const ImVec2 grid : {offered_start, chosen_start}) list.AddRectFilled(place(grid.x, grid.y), place(grid.x + cell.x * float(columns), grid.y + cell.y * float(columns)), IM_COL32(16, 15, 17, 235));
+	std::optional<uint32_t> clicked;
+	for (uint32_t i = 0, index = 0; i < reward.choices.size() && index < max_shown; i++)
+	{
+		if (std::ranges::contains(chosen_rewards, i)) continue;
+		if (draw_cell(offered_start, index++, reward.choices[i].stacks, reward.choices[i].experience, std::format("offered{}", i), true)) clicked = i;
+	}
+	std::size_t index = 0;
+	for (const rpg::ItemStack& gift : reward.gifts)
+	{
+		if (index >= max_shown) break;
+		draw_cell(chosen_start, index, {gift}, 0, std::format("gift{}", index), false);
+		// the copy is gone
+		if (described && hovered == std::format("gift{}", index)) described = &gift;
+		index++;
+	}
+	for (const uint32_t i : chosen_rewards)
+	{
+		if (index >= max_shown) break;
+		if (draw_cell(chosen_start, index++, reward.choices[i].stacks, reward.choices[i].experience, std::format("chosen{}", i), true)) clicked = i;
+	}
+	for (const ImVec2 grid : {offered_start, chosen_start}) GameUi::draw(list, ui.find("questReward_IF"), place(grid.x - 41.0f, grid.y - 13.0f), scale);
+	GameUi::draw(list, ui.find("questReward_I12"), corner, scale);
+
+	const float middle = frame_size.x / 2.0f;
+	draw_line(list, *ui.title, 27.0f * scale, place(middle, 78.0f), title_color, reward.quest.empty() ? "Your reward" : reward.quest, Alignment::Middle, 370.0f * scale);
+	std::string values = reward.experience > 0 ? std::format("{} experience", reward.experience) : std::string();
+	if (reward.gold > 0) values += std::format("{}{} gold", values.empty() ? "" : ", ", reward.gold);
+	if (!values.empty()) draw_line(list, *ui.text, 22.0f * scale, place(middle, has_choices ? 139.0f : 152.0f), gold_color, "You get " + values, Alignment::Middle, 380.0f * scale);
+	const std::string offer = std::format("You may also choose {} of these:", reward.left);
+	if (has_choices) draw_line(list, *ui.text, 21.0f * scale, place(middle, values.empty() ? 152.0f : 166.0f), bright_color, offer, Alignment::Middle, 380.0f * scale);
+	else draw_line(list, *ui.text, 21.0f * scale, place(middle, 295.0f), dark_color, "There is nothing to choose.", Alignment::Middle, 200.0f * scale);
+	const bool is_complete = int(chosen_rewards.size()) == reward.left;
+	draw_line(list, *ui.text, 21.0f * scale, place(middle, 443.0f), bright_color, has_choices ? std::format("Yours: {} of {} chosen", chosen_rewards.size(), reward.left) : "Yours", Alignment::Middle, 380.0f * scale);
+
+	if (clicked)
+	{
+		if (std::erase(chosen_rewards, *clicked) == 0)
+		{
+			// a full hand changes the last one
+			if (int(chosen_rewards.size()) >= reward.left) chosen_rewards.pop_back();
+			chosen_rewards.push_back(*clicked);
+		}
+		context.sounds.post("slotPressed");
+	}
+	const GameUi::Picture& plate = ui.find("animatedWait_I1C");
+	// one in the middle, or two next to each other
+	const auto draw_button = [&](float shift, const char* text, bool is_possible)
+	{
+		const ImVec2 start = place(middle + shift * (plate.width + 6.0f) - plate.width / 2.0f, 700.0f);
+		const ImVec2 end(start.x + plate.width * scale, start.y + plate.height * scale);
+		const bool is_hovered = is_possible && is_mouse_in(start, end);
+		GameUi::draw(list, plate, start, scale, is_hovered ? IM_COL32_WHITE : is_possible ? IM_COL32(200, 200, 200, 255) : IM_COL32(95, 95, 95, 255));
+		draw_line(list, *ui.title, 22.0f * scale, ImVec2((start.x + end.x) / 2.0f, (start.y + end.y) / 2.0f), is_hovered ? bright_color : is_possible ? text_color : dark_color, text, Alignment::Middle);
+		if (is_hovered) hovered = text;
+		return is_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+	};
+	if (draw_button(has_choices ? -0.5f : 0.0f, "Accept", is_complete))
+	{
+		if (has_choices)
+		{
+			uint32_t bits = 0;
+			for (const uint32_t number : chosen_rewards) bits |= 1u << number;
+			input.command = {.kind = Kind::TakeRewards, .number = bits, .slot = {}};
+		}
+		else input.choice = 0;
+		context.sounds.post("buttonPressed");
+	}
+	if (has_choices && draw_button(0.5f, "Reset", !chosen_rewards.empty()))
+	{
+		chosen_rewards.clear();
+		context.sounds.post("buttonPressed");
+	}
+	note_hover(std::move(hovered));
+	if (described) draw_item_description(*described, note);
 }
 
 void GameView::draw_hero_bars()

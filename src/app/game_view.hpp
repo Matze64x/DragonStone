@@ -128,6 +128,8 @@ private:
 	bool shows_dragon_skills = false;
 	// in the inventory
 	bool shows_dragon_items = false;
+	// of the reward that is shown, by their numbers
+	std::vector<uint32_t> chosen_rewards;
 	std::string hovered_skill;
 	// what the mouse carries to a slot of the bar, as in rpg::Hero::slots, and where it was
 	std::string dragged;
@@ -265,6 +267,7 @@ private:
 	bool place_inventory_camera();
 	void draw_dialog();
 	void draw_message();
+	void draw_reward(const game::Reward& reward);
 	void draw_quests();
 	void draw_inventory();
 	void draw_container();

@@ -961,7 +961,7 @@ void Game::call_set_quest_status(Values parameters)
 	const auto source = quests.find(quest);
 	const world::Quest::Status* const status = source == quests.end() ? nullptr : source->second.find_status(get_text(parameters, 2));
 	if (!status) return;
-	for (const std::string& reward : status->rewards) for_everyone([&] { give_reward(reward); });
+	for (const std::string& reward : status->rewards) for_everyone([&] { give_reward(reward, source->second.name); });
 }
 
 void Game::call_add_gold(Values parameters)

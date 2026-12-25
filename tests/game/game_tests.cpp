@@ -1,6 +1,7 @@
 #include <array>
 #include <algorithm>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,8 +56,15 @@ void append_function(Bytes& file, std::string_view name, uint8_t kind, uint32_t 
 	for (std::size_t i = 0; i < parameter_count; i++) append_u32(file, 3);
 }
 
-// IF <event>(_, _v0, _) THEN EngineShowMessageBox(ENGINE_Divinity, _v0, "OK", "", <event>)
-void append_rule(Bytes& file, uint32_t number, std::string_view event)
+// what the story does; the arguments are texts, or the name of the region if there is none
+struct Action
+{
+	std::string_view name;
+	std::vector<std::optional<std::string_view>> arguments;
+};
+
+// IF <event>(_, _v0, _) THEN <action>
+void append_rule(Bytes& file, uint32_t number, const Action& action)
 {
 	append_u8(file, 7);
 	append_numbers(file, {number, 0});
@@ -64,8 +72,8 @@ void append_rule(Bytes& file, uint32_t number, std::string_view event)
 	append_numbers(file, {0, 0, 0, number - 1, 1, 0, 0, 0, 0});
 	append_u8(file, 0);
 	append_u32(file, 1);
-	append_hidden(file, "EngineShowMessageBox");
-	append_flags(file, {1, 5});
+	append_hidden(file, action.name);
+	append_flags(file, {1, action.arguments.size()});
 	const auto append_constant = [&](std::string_view text)
 	{
 		append_flags(file, {0, '0'});
@@ -73,13 +81,17 @@ void append_rule(Bytes& file, uint32_t number, std::string_view event)
 		append_hidden(file, text);
 		append_flags(file, {1, 0, 0});
 	};
-	append_constant("ENGINE_Divinity");
-	append_flags(file, {1, '0'});
-	append_u32(file, 0);
-	append_flags(file, {0, 0, 0, 0, 0, 1});
-	append_constant("OK");
-	append_constant("");
-	append_constant(event);
+	for (const std::optional<std::string_view>& argument : action.arguments)
+	{
+		if (argument)
+		{
+			append_constant(*argument);
+			continue;
+		}
+		append_flags(file, {1, '0'});
+		append_u32(file, 0);
+		append_flags(file, {0, 0, 0, 0, 0, 1});
+	}
 	append_u8(file, 0);
 	append_u32(file, 0);
 	// the variable
@@ -89,19 +101,22 @@ void append_rule(Bytes& file, uint32_t number, std::string_view event)
 	append_u32(file, 0);
 }
 
-// tells when the players come and go
-std::string make_story()
+// tells when the players come and go, or does something else when they come
+std::string make_story(const std::optional<Action>& arrival = std::nullopt)
 {
+	const auto make_message = [](std::string_view event) { return Action{.name = "EngineShowMessageBox", .arguments = {"ENGINE_Divinity", std::nullopt, "OK", "", event}}; };
+	const std::array<Action, 2> actions{arrival.value_or(make_message("EngineRegionLoaded")), make_message("EngineRegionEnded")};
 	Bytes file;
 	append_u8(file, 0);
 	append_text(file, "Osiris save file dd. Version 1.4.");
 	append_flags(file, {0, 1, 4, 0, 0});
 	file.resize(file.size() + 0x80);
 	append_numbers(file, {0, 0});
-	append_u32(file, 3);
+	append_u32(file, arrival ? 4 : 3);
 	append_function(file, "EngineRegionLoaded", 1, 1, 3);
 	append_function(file, "EngineRegionEnded", 1, 3, 3);
 	append_function(file, "EngineShowMessageBox", 3, 0, 5);
+	if (arrival) append_function(file, arrival->name, 3, 0, arrival->arguments.size());
 	append_u32(file, 4);
 	uint32_t number = 1;
 	for (const std::string_view event : {"EngineRegionLoaded", "EngineRegionEnded"})
@@ -111,7 +126,7 @@ std::string make_story()
 		append_hidden(file, event);
 		append_u8(file, 3);
 		append_numbers(file, {1, number + 1, 0, 1});
-		append_rule(file, number + 1, event);
+		append_rule(file, number + 1, actions[number / 2]);
 		number += 2;
 	}
 	// one adapter: the second column is the variable
@@ -720,6 +735,92 @@ TEST_CASE("saved games have everything, and damaged ones are rejected")
 	std::vector<std::byte> newer = file;
 	newer[4] = std::byte(255);
 	CHECK_THROWS_AS(game::read_save(newer), formats::FormatError);
+}
+
+TEST_CASE("quests have rewards to choose from, and points can be given back")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_text = [](const std::string& name, const std::string& text) { return TestElement{.name = name, .attributes = {}, .children = {}, .text = text}; };
+	const auto make_choice = [](const std::string& item) { return make_element("Reward", {{"Item", item}, {"Choice", "1"}}); };
+	const TestElement status = make_element("Item", {}, {make_text("Status", "Done"), make_text("StatusType", "Completed"), make_element("RewardIDs", {}, {make_text("Reward", "Thanks")})});
+	const TestElement quests = make_element("Quests", {}, {
+		make_element("QuestPrototypes", {}, {make_element("Quest", {{"name", "High and Dry"}}, {status})}),
+		make_element("Rewards", {}, {make_element("RewardPrototype", {{"name", "Thanks"}, {"nbchoices", "2"}}, {make_element("Reward", {{"GoldReward", "70"}, {"XPReward", "5"}}), make_choice("Ring"), make_choice("Apple"), make_choice("Stone")})})
+	});
+	const TestElement prototypes = make_element("Items", {}, {
+		make_element("item", {{"UUID", "Apple"}, {"ItemType", "Consumable"}, {"CanPickUp", "1"}}, {make_element("Enchantment", {{"Name", "Fresh"}})}),
+		make_element("item", {{"UUID", "Ring"}, {"ItemType", "Misc"}, {"CanPickUp", "1"}}),
+		make_element("item", {{"UUID", "Stone"}, {"ItemType", "Misc"}, {"CanPickUp", "1"}}),
+		make_element("item", {{"UUID", "IT_Gold"}, {"ItemType", "Gold"}})
+	});
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story(Action{.name = "CharacterSetQuestStatus", .arguments = {"ENGINE_Divinity", "High and Dry", "Done"}})},
+		{episode + "rpgstats_questprototypes.xml", make_xml(quests)},
+		{episode + "rpgstats_itemprototypes.xml", make_xml(prototypes)},
+		{episode + "rpgstats_itemenchantments.xml", make_xml(make_element("enchantment", {{"EnchantmentUUID", "Fresh"}, {"EnchantmentType", "Health"}, {"Value", "5"}}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game.enter(level);
+	using Kind = game::PlayerInput::Command::Kind;
+	const auto tell = [&](game::PlayerInput::Command command)
+	{
+		const game::PlayerInput input{.command = std::move(command)};
+		game.tick(std::span(&input, 1));
+	};
+	const rpg::Hero& hero = game.get_hero(0);
+	for (int i = 0; i < 5 && !game.get_message(0); i++) tell({.kind = Kind::CloseContainer});
+
+	REQUIRE(game.get_message(0));
+	REQUIRE(game.get_message(0)->reward);
+	const game::Reward reward = *game.get_message(0)->reward;
+	CHECK(reward.quest == "High and Dry");
+	CHECK(reward.left == 2);
+	REQUIRE(reward.choices.size() == 3);
+	// what can't be chosen is there at once
+	CHECK(hero.gold == 70);
+	CHECK(hero.experience == 5);
+	CHECK(hero.inventory.count("ring") == 0);
+	// neither more nor less than what is allowed
+	tell({.kind = Kind::TakeRewards, .number = 0xffffffffu});
+	tell({.kind = Kind::TakeRewards, .number = 1});
+	CHECK(hero.inventory.count("ring") == 0);
+	REQUIRE(game.get_message(0));
+	tell({.kind = Kind::TakeRewards, .number = 5});
+	CHECK(hero.inventory.count("apple") == 0);
+	CHECK(hero.inventory.count("ring") + hero.inventory.count("apple") + hero.inventory.count("stone") == 2);
+	CHECK_FALSE(game.get_message(0));
+	tell({.kind = Kind::TakeRewards, .number = 7});
+	CHECK(hero.inventory.count("ring") + hero.inventory.count("apple") + hero.inventory.count("stone") == 2);
+
+	game.set_hero_level(3);
+	const int points = hero.stat_points;
+	const int strength = hero.stats.strength;
+	tell({.kind = Kind::RaiseStat, .number = 1});
+	CHECK(hero.stats.strength == strength + 1);
+	CHECK(hero.stat_points == points - 1);
+	for (int i = 0; i < 50; i++) tell({.kind = Kind::LowerStat, .number = 1});
+	CHECK(hero.stats.strength == 1);
+	CHECK(hero.stat_points == points + strength - 1);
+	tell({.kind = Kind::LowerStat, .number = 99});
+	CHECK(hero.stat_points == points + strength - 1);
+
+	// only what can be used belongs into the bar, and nothing is there twice
+	tell({.kind = Kind::SetSlot, .number = 2, .slot = "item:apple"});
+	CHECK(hero.slots[2] == "item:apple");
+	tell({.kind = Kind::SetSlot, .number = 4, .slot = "item:apple"});
+	CHECK(hero.slots[4] == "item:apple");
+	CHECK(hero.slots[2].empty());
+	tell({.kind = Kind::SetSlot, .number = 5, .slot = "item:ring"});
+	CHECK(hero.slots[5].empty());
+	tell({.kind = Kind::SetSlot, .number = 1000, .slot = "item:apple"});
+	tell({.kind = Kind::SetSlot, .number = 4, .slot = ""});
+	CHECK(hero.slots[4].empty());
 }
 
 TEST_CASE("cheats change the hero and lead everywhere")

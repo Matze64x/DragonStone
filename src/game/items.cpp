@@ -1,5 +1,6 @@
 // what players do with things, and what they get for quests
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <format>
 #include <map>
@@ -453,6 +454,20 @@ void Game::run_command(const PlayerInput::Command& command)
 			break;
 		}
 		case Kind::Drop: return drop(command.number);
+		case Kind::TakeRewards:
+		{
+			std::optional<Message>& shown = own().message;
+			if (!shown || !shown->reward || shown->reward->choices.empty() || own().offers.empty()) return;
+			const uint32_t possible = shown->reward->choices.size() >= 32 ? ~0u : (1u << shown->reward->choices.size()) - 1;
+			if (std::popcount(command.number & possible) != shown->reward->left) return;
+			shown.reset();
+			if (!own().next_messages.empty())
+			{
+				shown = std::move(own().next_messages.front());
+				own().next_messages.pop_front();
+			}
+			return take_offer(command.number & possible);
+		}
 		case Kind::Buy: return buy(command.number);
 		case Kind::Sell: return sell(command.number);
 		case Kind::CloseTrade:
@@ -753,69 +768,70 @@ void Game::give_experience(int64_t amount)
 	show_notice(std::format("You have reached level {}. You can raise {} stats ([INVENTORY_TOGGLE]) and {} skills ([SKILLTREE_TOGGLE]).", hero.level, hero.stat_points, hero.skill_points));
 }
 
-void Game::give_reward(const std::string& name)
+void Game::give_reward(const std::string& name, const std::string& quest)
 {
-	const auto reward = item_data.rewards.find(formats::to_lower(name));
-	if (reward == item_data.rewards.end()) return;
+	const auto source = item_data.rewards.find(formats::to_lower(name));
+	if (source == item_data.rewards.end()) return;
 	const auto unpack = [&](const world::Reward::Part& part)
 	{
 		std::vector<rpg::ItemStack> stacks = part.treasure.empty() ? std::vector<rpg::ItemStack>() : rpg::roll_treasure(item_data, part.treasure, own_hero().level, random);
 		if (!part.item.empty()) stacks.push_back({.prototype = part.item, .name = {}, .amount = part.amount});
-		if (part.gold > 0) stacks.push_back({.prototype = gold_prototype, .name = {}, .amount = part.gold});
 		return stacks;
 	};
-	int experience = 0;
-	std::string text = "You get";
-	for (const world::Reward::Part& part : reward->second.parts)
+	Reward reward{.quest = quest, .gifts = {}, .choices = {}, .left = source->second.choice_count};
+	for (const world::Reward::Part& part : source->second.parts)
 	{
-		experience += part.experience;
-		for (rpg::ItemStack& stack : unpack(part))
-		{
-			text += std::format("{} {}", text.ends_with("get") ? "" : ",", get_title(stack));
-			receive(std::move(stack));
-		}
+		reward.experience += part.experience;
+		reward.gold += part.gold;
+		for (rpg::ItemStack& stack : unpack(part)) reward.gifts.push_back(std::move(stack));
 	}
-	if (experience > 0) text += std::format("{} {} experience", text.ends_with("get") ? "" : ",", experience);
-	show_own_message({.text = text + ".", .buttons = {"OK"}, .name = {}});
-	give_experience(experience);
-	Offer offer{.choices = {}, .experiences = {}, .left = reward->second.choice_count};
-	for (const world::Reward::Part& part : reward->second.choices)
+	for (const world::Reward::Part& part : source->second.choices)
 	{
-		std::vector<rpg::ItemStack> stacks = unpack(part);
-		// some treasures have nothing for this level
-		if (stacks.empty() && part.experience <= 0) continue;
-		offer.choices.push_back(std::move(stacks));
-		offer.experiences.push_back(part.experience);
+		Reward::Choice choice{.stacks = unpack(part), .experience = part.experience};
+		if (part.gold > 0) choice.stacks.push_back({.prototype = gold_prototype, .name = {}, .amount = part.gold});
+		// some treasures have nothing for this level, and more can't be told apart by a command
+		constexpr std::size_t max_count = 32;
+		if ((!choice.stacks.empty() || choice.experience > 0) && reward.choices.size() < max_count) reward.choices.push_back(std::move(choice));
 	}
-	if (offer.left <= 0 || offer.choices.empty()) return;
-	own().offers.push_back(std::move(offer));
-	if (own().offers.size() == 1) show_offer();
+	reward.left = std::min(std::max(reward.left, 0), int(reward.choices.size()));
+	if (reward.left == 0) reward.choices.clear();
+	for (const rpg::ItemStack& stack : reward.gifts) receive(stack);
+	if (reward.gold > 0) receive({.prototype = gold_prototype, .name = {}, .amount = reward.gold});
+	give_experience(reward.experience);
+	if (!reward.choices.empty())
+	{
+		own().offers.push_back(std::move(reward));
+		if (own().offers.size() == 1) show_offer();
+	}
+	else if (!reward.gifts.empty() || reward.gold > 0 || reward.experience > 0) show_own_message({.text = {}, .buttons = {"OK"}, .name = {}, .reward = std::move(reward)});
 }
 
 void Game::show_offer()
 {
-	const Offer& offer = own().offers.front();
-	Message next{.text = std::format("Choose your reward ({} left):", std::min(offer.left, int(offer.choices.size()))), .buttons = {}, .name = {}, .is_offer = true};
-	for (std::size_t i = 0; i < offer.choices.size(); i++)
+	const Reward& offer = own().offers.front();
+	Message next{.text = std::format("Choose your reward ({} left):", offer.left), .buttons = {}, .name = {}, .reward = offer};
+	for (const Reward::Choice& choice : offer.choices)
 	{
 		std::string& button = next.buttons.emplace_back();
-		for (const rpg::ItemStack& stack : offer.choices[i]) button += (button.empty() ? "" : ", ") + get_title(stack);
-		if (offer.experiences[i] > 0) button = std::format("{} experience", offer.experiences[i]);
+		for (const rpg::ItemStack& stack : choice.stacks) button += (button.empty() ? "" : ", ") + get_title(stack);
+		if (choice.experience > 0) button = std::format("{} experience", choice.experience);
 	}
 	show_own_message(std::move(next));
 }
 
-void Game::take_offer(std::size_t choice)
+void Game::take_offer(uint32_t choices)
 {
-	std::deque<Offer>& offers = own().offers;
+	std::deque<Reward>& offers = own().offers;
 	if (offers.empty()) return;
-	Offer& offer = offers.front();
-	if (choice >= offer.choices.size()) return;
-	const std::vector<rpg::ItemStack> stacks = std::move(offer.choices[choice]);
-	const int experience = offer.experiences[choice];
-	offer.choices.erase(offer.choices.begin() + std::ptrdiff_t(choice));
-	offer.experiences.erase(offer.experiences.begin() + std::ptrdiff_t(choice));
-	offer.left--;
+	Reward& offer = offers.front();
+	std::vector<Reward::Choice> taken;
+	for (std::size_t i = offer.choices.size(); i-- > 0;)
+	{
+		if ((choices >> i & 1u) == 0 || offer.left <= 0) continue;
+		taken.push_back(std::move(offer.choices[i]));
+		offer.choices.erase(offer.choices.begin() + std::ptrdiff_t(i));
+		offer.left--;
+	}
 	if (offer.left <= 0 || offer.choices.empty())
 	{
 		offers.pop_front();
@@ -823,7 +839,10 @@ void Game::take_offer(std::size_t choice)
 		if (acting == 0) raise("EngineQuestRewardClosed", {std::string("ENGINE_Divinity")});
 	}
 	if (!offers.empty()) show_offer();
-	for (const rpg::ItemStack& stack : stacks) receive(stack);
-	give_experience(experience);
+	for (const Reward::Choice& choice : taken)
+	{
+		for (const rpg::ItemStack& stack : choice.stacks) receive(stack);
+		give_experience(choice.experience);
+	}
 }
 } // namespace game

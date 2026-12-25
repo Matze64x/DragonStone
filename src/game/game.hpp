@@ -75,6 +75,8 @@ struct PlayerInput
 			TakeOff,
 			// puts what has this number in the bag onto the ground, for anybody
 			Drop,
+			// all that the player wants of a reward; the number has a bit for each of its choices
+			TakeRewards,
 			// one of the stats, in the order of rpg::Stats
 			RaiseStat,
 			// gives a point back
@@ -147,6 +149,26 @@ struct CameraShot
 	float field_of_view = 90.0f;
 };
 
+// what somebody gets for a quest, or can choose of it
+struct Reward
+{
+	struct Choice
+	{
+		std::vector<rpg::ItemStack> stacks;
+		int experience = 0;
+	};
+
+	// the title of the quest
+	std::string quest;
+	// these are the player's already
+	std::vector<rpg::ItemStack> gifts;
+	int experience = 0;
+	int gold = 0;
+	std::vector<Choice> choices;
+	// how many of them the player gets
+	int left = 0;
+};
+
 struct Message
 {
 	std::string text;
@@ -154,8 +176,8 @@ struct Message
 	std::vector<std::string> buttons;
 	// by which the story knows it
 	std::string name;
-	// the buttons are rewards, see Game::offers
-	bool is_offer = false;
+	// if it has choices, the buttons are these, and Command::Kind::TakeRewards takes several at once
+	std::optional<Reward> reward;
 	// the player who answers; the others see it
 	std::size_t player = 0;
 };
@@ -392,6 +414,7 @@ public:
 	};
 	std::vector<Loot> list_loot(std::size_t player) const;
 	// not if the story or a quest needs it
+	std::string get_title(const rpg::ItemStack& stack) const;
 	bool can_drop(const rpg::ItemStack& stack) const;
 	// whether it can be used with one of the number keys
 	bool can_be_in_slot(const std::string& prototype) const;
@@ -500,13 +523,7 @@ public:
 private:
 	using Values = std::span<const story::Value>;
 
-	struct Offer
-	{
-		// what is given for each choice
-		std::vector<std::vector<rpg::ItemStack>> choices;
-		std::vector<int> experiences;
-		int left = 0;
-	};
+
 	const formats::GameFiles& files;
 	Setup setup;
 	formats::OsirisStory story;
@@ -604,7 +621,7 @@ private:
 		std::optional<Message> message;
 		std::deque<Message> next_messages;
 		// rewards that it may choose from, one after the other
-		std::deque<Offer> offers;
+		std::deque<Reward> offers;
 		// What the first player finds is in the records of the items; the others find something of their own. By the item, or the body.
 		std::unordered_map<std::string, std::vector<rpg::ItemStack>> contents;
 		// a fallen player that it helps up, and since when
@@ -909,10 +926,10 @@ private:
 	void receive(rpg::ItemStack stack);
 	void lose(const std::string& prototype, int amount);
 	void give_experience(int64_t amount);
-	void give_reward(const std::string& name);
+	void give_reward(const std::string& name, const std::string& quest);
 	void show_offer();
-	void take_offer(std::size_t choice);
-	std::string get_title(const rpg::ItemStack& stack) const;
+	// one bit for each choice
+	void take_offer(uint32_t choices);
 
 	// what the story can tell; the names are the original's
 	void call_set_global_event(Values parameters);

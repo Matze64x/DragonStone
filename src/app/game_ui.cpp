@@ -20,7 +20,7 @@ namespace
 const std::string directory = "GUI/Win32/";
 
 // of the windows in the game
-constexpr std::array window_pictures{"bt_necromancer_I29", "bt_necromancer_I2B", "hudSlotsPopup_I6", "hudSlotsPopup_ID", "hudSlotsPopup_I11", "hudSlotsPopup_I19", "hudSlotsPopup_I1E", "hudSlotsPopup_I21", "equipment_I7", "equipment_I9", "equipment_IB", "equipment_ID", "equipment_IF", "equipment_I11", "equipment_I13", "equipment_I15", "equipment_I17", "equipment_I19", "equipment_I1B", "equipment_I1D", "equipment_I2A", "equipment_I2D", "equipment_I4D", "inventory_I16", "inventory_I22", "inventory_I44",
+constexpr std::array window_pictures{"questReward_IA", "questReward_IF", "questReward_I12", "bt_necromancer_I29", "bt_necromancer_I2B", "hudSlotsPopup_I6", "hudSlotsPopup_ID", "hudSlotsPopup_I11", "hudSlotsPopup_I19", "hudSlotsPopup_I1E", "hudSlotsPopup_I21", "equipment_I7", "equipment_I9", "equipment_IB", "equipment_ID", "equipment_IF", "equipment_I11", "equipment_I13", "equipment_I15", "equipment_I17", "equipment_I19", "equipment_I1B", "equipment_I1D", "equipment_I2A", "equipment_I2D", "equipment_I4D", "inventory_I16", "inventory_I22", "inventory_I44",
 	"bt_chest_I2A", "bt_chest_I2F", "bt_chest_I31", "bt_chest_I33", "bt_chest_I35", "bt_chest_I37", "bt_chest_I46", "chest_I8", "battleTower_main_IC", "animatedWait_I19", "animatedWait_I1C", "tooltip_IE", "tooltip_I13", "questLog_I53", "dialog_IB", "dialog_IE", "dialog_I11", "hud_I3C", "hud_I47", "hud_I4A", "hud_I4C", "book_IE", "book_I25", "book_I29", "scroll_I3", "menuOverview_ID", "characterCreation_I75", "mainMap_I33", "bt_disenchant_I1C", "bt_alchemistGarden_I5"};
 
 GameUi::Picture load_picture(const formats::GameFiles& files, render::Renderer& renderer, const std::string& name)

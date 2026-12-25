@@ -351,7 +351,9 @@ void GameView::change_level()
 
 bool GameView::has_choices() const
 {
-	return game->get_message(own_player) || (game->get_dialog() && !game->get_dialog()->get_choices().empty());
+	// several rewards are chosen with the mouse
+	if (const std::optional<game::Message>& message = game->get_message(own_player)) return !message->reward || message->reward->left <= 1;
+	return game->get_dialog() && !game->get_dialog()->get_choices().empty();
 }
 
 void GameView::read_input(const vkte::EventHandler& event_handler)
@@ -875,7 +877,9 @@ void GameView::draw_game_overlay()
 	if (game->get_open_container(own_player)) draw_container();
 	if (game->get_open_shrine(own_player)) return draw_shrine();
 	draw_text(insert_keys(context.keys, game->get_hint()), 0.05f, false, 0.8f);
-	draw_text(insert_keys(context.keys, game->get_notice(own_player)), 0.6f, true, 0.8f);
+	const std::optional<game::Message>& message = game->get_message(own_player);
+	// it would only repeat what the window shows
+	if (!message || !message->reward) draw_text(insert_keys(context.keys, game->get_notice(own_player)), 0.6f, true, 0.8f);
 	if (const std::optional<float> countdown = game->get_countdown()) draw_text(std::format("{}:{:02}", int(std::ceil(*countdown)) / 60, int(std::ceil(*countdown)) % 60), 0.17f, false, 1.4f);
 	if (game->get_dialog() || game->get_message(own_player)) return;
 	std::string remark;

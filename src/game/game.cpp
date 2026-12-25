@@ -222,7 +222,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		const PlayerInput input = get_input(player);
 		if (input.choice) return input.choice;
 		// there is nothing to choose
-		return asked.buttons.size() == 1 && !asked.is_offer && (input.skips || input.interacts) ? std::optional(0u) : std::nullopt;
+		return asked.buttons.size() == 1 && !(asked.reward && !asked.reward->choices.empty()) && (input.skips || input.interacts) ? std::optional(0u) : std::nullopt;
 	};
 	// everybody waits for the answer
 	if (message)
@@ -809,14 +809,14 @@ void Game::answer_own_message(uint32_t button)
 {
 	Session& session = own();
 	if (button >= session.message->buttons.size()) return;
-	const bool is_offer = session.message->is_offer;
+	const bool is_offer = session.message->reward && !session.message->reward->choices.empty();
 	session.message.reset();
 	if (!session.next_messages.empty())
 	{
 		session.message = std::move(session.next_messages.front());
 		session.next_messages.pop_front();
 	}
-	if (is_offer) take_offer(button);
+	if (is_offer) take_offer(1u << button);
 }
 
 std::optional<Target> Game::find_target(std::size_t player) const

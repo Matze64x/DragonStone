@@ -98,6 +98,7 @@ void Game::enter(const world::Level& new_level)
 {
 	if (!level_request) return;
 	const LevelRequest request = *std::exchange(level_request, std::nullopt);
+	departure.reset();
 	// out of a saved game, where the story knows it already
 	const bool is_return = std::exchange(returns, false);
 	const bool is_new = !is_return && !is_here(new_level.name);
@@ -231,6 +232,7 @@ void Game::tick(std::span<const PlayerInput> inputs)
 		}
 	};
 	for_all([&](std::size_t i) { if (const PlayerInput input = get_input(i); input.command && !level_request) run_command(*input.command); });
+	tick_departure();
 	// the game only stands still while somebody trades if nobody else plays
 	const bool is_alone = heroes.size() == 1;
 	if (is_alone && (sessions.front().trader || sessions.front().workshop)) return;

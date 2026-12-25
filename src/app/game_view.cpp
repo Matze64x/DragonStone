@@ -490,6 +490,8 @@ void GameView::read_input(const vkte::EventHandler& event_handler)
 	}
 	if (window != Window::Inventory) book.reset();
 	if (keys.was_pressed(KeyAction::Dragon)) input.command = {.kind = game::PlayerInput::Command::Kind::ChangeForm, .number = 0, .slot = {}};
+	if (game->get_departure() && keys.was_pressed(KeyAction::Agree)) input.command = {.kind = game::PlayerInput::Command::Kind::Agree, .number = 0, .slot = {}};
+	if (game->get_departure() && keys.was_pressed(KeyAction::Decline)) input.command = {.kind = game::PlayerInput::Command::Kind::Decline, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::SwitchWeapons)) input.command = {.kind = game::PlayerInput::Command::Kind::SwitchWeapons, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::Creature)) input.command = {.kind = game::PlayerInput::Command::Kind::CallCreature, .number = 0, .slot = {}};
 	if (keys.was_pressed(KeyAction::TakeAll) && game->get_open_container(own_player)) input.command = {.kind = game::PlayerInput::Command::Kind::TakeAll, .number = 0, .slot = {}};

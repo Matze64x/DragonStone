@@ -206,7 +206,7 @@ bool SharedGame::is_blocked() const
 game::PlayerInput SharedGame::take_input(Seat& seat)
 {
 	// nobody should wait for the answers of somebody who has left
-	if (seat.is_gone) return {.skips = true, .choice = 0};
+	if (seat.is_gone) return {.skips = true, .choice = 0, .command = game::PlayerInput::Command{.kind = game::PlayerInput::Command::Kind::Agree}};
 	try
 	{
 		while (const std::optional<net::Bytes> data = host->take_input(seat.player)) seat.inputs.push_back(game::read_input(*data));

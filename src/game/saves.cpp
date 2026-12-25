@@ -184,6 +184,7 @@ void Game::load(SaveData data)
 	// the story already knows that the players are there
 	level_name = data.place.level_directory;
 	level_request = std::move(data.place);
+	departure.reset();
 	returning_characters = std::move(data.characters);
 	returns = true;
 }

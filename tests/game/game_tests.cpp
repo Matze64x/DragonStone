@@ -484,6 +484,54 @@ TEST_CASE("the Dragon Stone leads to the Battle Tower and back")
 	game.enter(valley);
 	read_messages(game);
 	CHECK_FALSE(game.get_level_request());
+
+	// with others, everybody is asked who isn't close
+	REQUIRE(game.add_player({}) == 1);
+	sim::Simulation& simulation = *game.get_simulation();
+	const auto answer = [&](game::PlayerInput::Command::Kind kind) { game.tick(std::array{game::PlayerInput(), game::PlayerInput{.command = game::PlayerInput::Command{.kind = kind}}}); };
+	const auto separate = [&]
+	{
+		simulation.move_player(0, {0.0f, 0.0f, 0.1f}, 0.0f);
+		simulation.move_player(1, {40.0f, 0.0f, 0.1f}, 0.0f);
+	};
+	separate();
+	tick(use);
+	CHECK_FALSE(game.get_level_request());
+	REQUIRE(game.get_departure());
+	CHECK(game.get_departure()->player == 0);
+	CHECK(game.get_departure()->has_agreed == std::vector<bool>{true, false});
+	answer(game::PlayerInput::Command::Kind::Decline);
+	CHECK_FALSE(game.get_departure());
+	CHECK_FALSE(game.get_level_request());
+
+	// nobody waits forever
+	separate();
+	tick(use);
+	REQUIRE(game.get_departure());
+	for (int i = 0; i < 31 * sim::ticks_per_second; i++)
+	{
+		separate();
+		tick({});
+	}
+	CHECK_FALSE(game.get_departure());
+	CHECK_FALSE(game.get_level_request());
+
+	SECTION("somebody agrees")
+	{
+		separate();
+		tick(use);
+		REQUIRE(game.get_departure());
+		answer(game::PlayerInput::Command::Kind::Agree);
+	}
+	SECTION("somebody is close")
+	{
+		simulation.move_player(0, {0.0f, 0.0f, 0.1f}, 0.0f);
+		simulation.move_player(1, {2.0f, 0.0f, 0.1f}, 0.0f);
+		tick(use);
+	}
+	REQUIRE(game.get_level_request());
+	CHECK(game.get_level_request()->level_directory == "World/001_BattleTower_Beach/Main");
+	CHECK_FALSE(game.get_departure());
 }
 
 TEST_CASE("saved games have everything, and damaged ones are rejected")

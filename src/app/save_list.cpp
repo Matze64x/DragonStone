@@ -23,9 +23,17 @@ constexpr ImU32 dim_color = IM_COL32(150, 140, 120, 255);
 constexpr ImU32 panel_color = IM_COL32(0, 0, 0, 190);
 constexpr ImU32 selection_color = IM_COL32(250, 150, 70, 70);
 
-// "BrokenValley_2" becomes "Broken Valley 2"
+// "BrokenValley_2" becomes "Broken Valley 2", and "001_BattleTower_Beach" becomes "Battle Tower Beach"
 std::string make_readable(std::string_view name)
 {
+	// the original's own name for it is of no use to players
+	if (name == "DZ1") return "Orobas Fjords";
+	// what only sorts the files
+	if (const std::size_t end = name.find('_'); end != std::string_view::npos && end + 1 < name.size())
+	{
+		const std::string_view prefix = name.substr(0, end);
+		if (prefix == "Exp" || prefix == "DZ" || std::ranges::all_of(prefix, [](char letter) { return letter >= '0' && letter <= '9'; })) name.remove_prefix(end + 1);
+	}
 	std::string text;
 	for (const char letter : name)
 	{
@@ -45,6 +53,12 @@ std::string describe_time(const std::filesystem::path& path)
 	return std::format("{}-{:02}-{:02}  {:02}:{:02}", time.year, time.month, time.day, time.hour, time.minute);
 }
 } // namespace
+
+std::string describe_place(const std::string& level_directory)
+{
+	const world::LevelName place = world::split_level(level_directory);
+	return make_readable(place.part == "Main" ? place.region : place.part);
+}
 
 void SaveList::open()
 {

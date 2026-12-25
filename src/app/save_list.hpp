@@ -13,6 +13,9 @@ namespace app
 {
 struct MenuContext;
 
+// "World/BrokenValley_2/Main" becomes "Broken Valley 2"; the parts of a region have their own names
+std::string describe_place(const std::string& level_directory);
+
 // The saved games in the menu, from the newest to the oldest one, with a picture of the one that is selected.
 class SaveList
 {

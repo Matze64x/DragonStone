@@ -1212,13 +1212,13 @@ void Game::use_dragon_stone()
 	if (own_state().is_dragon) return show_notice("The Dragon Stone doesn't work for a dragon.");
 	if (formats::to_lower(level_name).starts_with(tower))
 	{
-		if (dragon_stone_return) level_request = *std::exchange(dragon_stone_return, std::nullopt);
+		if (dragon_stone_return) ask_to_leave({.place = *dragon_stone_return, .uses_dragon_stone = true});
 		else show_notice("The Dragon Stone leads back to where you have used it last.");
 		return;
 	}
 	const sim::PlayerState& player = own_state();
-	dragon_stone_return = LevelRequest{.level_directory = level_name, .position = player.position, .yaw = player.yaw};
-	go_to(*point);
+	const float yaw = std::atan2(point->direction.x, point->direction.y);
+	ask_to_leave({.place = {.level_directory = point->level_directory, .position = point->position, .yaw = yaw}, .uses_dragon_stone = true, .stone_return = LevelRequest{.level_directory = level_name, .position = player.position, .yaw = player.yaw}});
 }
 
 void Game::call_switch_lamp(Values parameters)

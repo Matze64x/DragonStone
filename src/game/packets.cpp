@@ -30,7 +30,7 @@ void transfer_name(Archive& archive, std::string& name)
 template<class Archive>
 void transfer(Archive& archive, PlayerInput::Command& value)
 {
-	transfer_enum(archive, value.kind, PlayerInput::Command::Kind::ChangeForm);
+	transfer_enum(archive, value.kind, PlayerInput::Command::Kind::Decline);
 	transfer(archive, value.number);
 	transfer_name(archive, value.slot);
 	transfer_name(archive, value.target);

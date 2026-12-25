@@ -11,6 +11,7 @@
 #include <spdlog/spdlog.h>
 
 #include "app/game_view.hpp"
+#include "app/save_list.hpp"
 #include "app/stage.hpp"
 #include "net/connection.hpp"
 #include "profile/profile.hpp"
@@ -270,12 +271,48 @@ void GameView::draw_shared()
 	}
 	if (!shared) return;
 	draw_chat();
+	draw_departure();
 	std::string waiting = shared->get_waiting_text();
 	const bool is_guest = !shared->is_host();
 	if (waiting.empty() && is_guest && game->is_everybody_dead()) waiting = "Everybody has fallen. The host loads a saved game.";
 	if (waiting.empty() && is_guest && game->get_creation()) waiting = "The host changes how the hero looks.";
 	if (waiting.empty() && has_seen_video) waiting = "Waiting until the host has seen the video.";
 	if (!waiting.empty()) draw_shaded(list, *context.ui.title, 38.0f * scale, stage.at(Stage::width / 2.0f, 420.0f), text_color, waiting, Alignment::Middle);
+}
+
+void GameView::draw_departure()
+{
+	const std::optional<game::Game::Departure>& departure = game->get_departure();
+	if (!departure || own_player >= departure->has_agreed.size()) return;
+	const std::vector<std::string>& names = shared->get_hero_names();
+	const auto get_name = [&](std::size_t player) { return player < names.size() ? names[player] : std::string("Somebody"); };
+	const std::string place = describe_place(departure->place.level_directory);
+	const std::string stays = std::format("[{}] Stay here", context.keys.get_name(KeyAction::Decline));
+	std::string text;
+	std::string answers;
+	if (!departure->has_agreed[own_player])
+	{
+		text = std::format("{} wants to go to {}", get_name(departure->player), place);
+		answers = std::format("[{}] Come along     {}", context.keys.get_name(KeyAction::Agree), stays);
+	}
+	else
+	{
+		std::string others;
+		for (std::size_t i = 0; i < departure->has_agreed.size(); i++)
+		{
+			if (!departure->has_agreed[i]) others += (others.empty() ? "" : ", ") + get_name(i);
+		}
+		text = std::format("To {}: waiting for {}", place, others);
+		answers = stays;
+	}
+	const Stage stage(ImGui::GetIO().DisplaySize);
+	ImDrawList& list = *ImGui::GetForegroundDrawList();
+	const float scale = stage.scale;
+	const float width = std::max(context.ui.title->CalcTextSizeA(34.0f * scale, 100000.0f, 0.0f, text.c_str()).x, 420.0f * scale) + 60.0f * scale;
+	const ImVec2 middle = stage.at(Stage::width / 2.0f, 200.0f);
+	list.AddRectFilled(ImVec2(middle.x - width / 2.0f, middle.y - 34.0f * scale), ImVec2(middle.x + width / 2.0f, middle.y + 74.0f * scale), IM_COL32(0, 0, 0, 170), 6.0f * scale);
+	draw_shaded(list, *context.ui.title, 34.0f * scale, middle, text_color, text, Alignment::Middle);
+	draw_shaded(list, *context.ui.text, 28.0f * scale, ImVec2(middle.x, middle.y + 42.0f * scale), text_color, std::format("{}     {} s", answers, int(std::ceil(game->get_departure_seconds()))), Alignment::Middle);
 }
 
 void GameView::draw_chat()

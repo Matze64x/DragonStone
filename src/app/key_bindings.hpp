@@ -44,6 +44,8 @@ enum class KeyAction : uint8_t
 	TakeAll,
 	Continue,
 	Chat,
+	Agree,
+	Decline,
 	QuickSave,
 	QuickLoad,
 	Fullscreen,

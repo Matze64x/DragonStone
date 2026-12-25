@@ -248,10 +248,65 @@ void Game::show_door_marker(const std::string& door)
 
 void Game::go_to(const world::Point& point)
 {
-	if (level_request) return;
 	const float yaw = std::atan2(point.direction.x, point.direction.y);
 	if (is_here(point.level_directory)) simulation->move_player(acting, point.position + glm::vec3(0.0f, 0.0f, 0.1f), yaw);
-	else level_request = LevelRequest{.level_directory = point.level_directory, .position = point.position, .yaw = yaw};
+	else ask_to_leave({.place = {.level_directory = point.level_directory, .position = point.position, .yaw = yaw}});
+}
+
+void Game::ask_to_leave(Departure next)
+{
+	constexpr uint64_t patience_ticks = 30 * sim::ticks_per_second;
+	if (level_request) return;
+	if (departure)
+	{
+		// the same way is as good as a yes
+		if (departure->place.level_directory == next.place.level_directory && departure->uses_dragon_stone == next.uses_dragon_stone) return answer_departure(true);
+		if (departure->player != acting) return show_notice("Somebody already wants to go elsewhere.");
+	}
+	departure = std::move(next);
+	departure->player = acting;
+	departure->position = own_state().position;
+	departure->end_tick = tick_count + patience_ticks;
+	departure->has_agreed.assign(heroes.size(), false);
+	departure->has_agreed[acting] = true;
+	tick_departure();
+}
+
+void Game::answer_departure(bool agrees)
+{
+	if (!departure) return;
+	if (agrees)
+	{
+		departure->has_agreed[acting] = true;
+		return;
+	}
+	const bool is_own = departure->player == acting;
+	departure.reset();
+	for_everyone([&] { show_notice(is_own ? "Everybody stays here." : "Somebody wants to stay here."); });
+}
+
+void Game::tick_departure()
+{
+	constexpr float max_distance = 8.0f;
+	if (!departure || level_request) return;
+	bool is_agreed = true;
+	for (std::size_t i = 0; i < heroes.size(); i++)
+	{
+		const bool is_close = !simulation->is_fighting(i) && glm::distance(simulation->get_player(i).position, departure->position) < max_distance;
+		is_agreed = is_agreed && (departure->has_agreed[i] || is_close);
+	}
+	// nobody is taken out of a scene
+	if (is_agreed && !dialog && !cutscene && !camera_shot && !message)
+	{
+		if (departure->uses_dragon_stone) dragon_stone_return = std::move(departure->stone_return);
+		level_request = std::move(departure->place);
+		departure.reset();
+	}
+	else if (tick_count >= departure->end_tick && !is_agreed)
+	{
+		departure.reset();
+		for_everyone([&] { show_notice("Not everybody wants to leave yet."); });
+	}
 }
 
 void Game::use_shrine(const world::Shrine& shrine, glm::vec3 position)
@@ -396,6 +451,8 @@ void Game::run_command(const PlayerInput::Command& command)
 		}
 		case Kind::CloseContainer: own().open_container.reset(); break;
 		case Kind::CloseShrine: own().open_shrine = nullptr; break;
+		case Kind::Agree: answer_departure(true); break;
+		case Kind::Decline: answer_departure(false); break;
 		case Kind::ChangeForm:
 			if (dialog || cutscene || camera_shot || message) return;
 			if (const std::optional<std::string> obstacle = find_dragon_obstacle()) return show_notice(*obstacle);

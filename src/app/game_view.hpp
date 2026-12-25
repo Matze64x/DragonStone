@@ -307,6 +307,8 @@ private:
 	MenuScreen::Together describe_together() const;
 	void draw_shared();
 	void draw_chat();
+	// asks if this player comes along to another level
+	void draw_departure();
 	// who answers now while the others watch; none if it is up to this player
 	std::optional<std::string> find_chooser() const;
 	void draw_other_players();

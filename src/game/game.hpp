@@ -115,7 +115,10 @@ struct PlayerInput
 			Travel,
 			CloseShrine,
 			// becomes a dragon, or a human again
-			ChangeForm
+			ChangeForm,
+			// comes along to another level, or doesn't want to
+			Agree,
+			Decline
 		};
 
 		Kind kind = Kind::Take;
@@ -235,6 +238,21 @@ public:
 	void start(std::optional<LevelRequest> first_level);
 	// Where the players have to go. Whoever runs the game loads the level and calls enter(); until then, nothing happens.
 	const std::optional<LevelRequest>& get_level_request() const { return level_request; }
+	// A player wants to go to another level, where everybody has to go together. Whoever is close by comes along without being asked.
+	struct Departure
+	{
+		LevelRequest place;
+		std::size_t player = 0;
+		glm::vec3 position{0.0f};
+		uint64_t end_tick = 0;
+		// by player
+		std::vector<bool> has_agreed;
+		// by the Dragon Stone, which leads back to this place afterwards, if there is one
+		bool uses_dragon_stone = false;
+		std::optional<LevelRequest> stone_return;
+	};
+	const std::optional<Departure>& get_departure() const { return departure; }
+	float get_departure_seconds() const { return departure && departure->end_tick > tick_count ? float(departure->end_tick - tick_count) * sim::seconds_per_tick : 0.0f; }
 	void request_level(LevelRequest request) { level_request = std::move(request); }
 	// the level has to stay until the next one
 	void enter(const world::Level& level);
@@ -697,6 +715,7 @@ private:
 	std::unique_ptr<sim::Simulation> simulation;
 
 	std::optional<LevelRequest> level_request;
+	std::optional<Departure> departure;
 	// in the next level, where one is human otherwise
 	bool arrives_as_dragon = false;
 	std::optional<Creation> creation;
@@ -935,6 +954,10 @@ private:
 	bool cast_at_enemy(const std::string& name, const world::Skill::Level& learned);
 	void use_shrine(const world::Shrine& shrine, glm::vec3 position);
 	void go_to(const world::Point& point);
+	// at once if nobody has to be asked
+	void ask_to_leave(Departure next);
+	void answer_departure(bool agrees);
+	void tick_departure();
 	void open(const world::Item& container);
 	void run_command(const PlayerInput::Command& command);
 	void consume(std::size_t number);

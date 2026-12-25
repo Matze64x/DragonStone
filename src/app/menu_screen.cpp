@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 #include <spdlog/spdlog.h>
 
+#include "app/crash_report.hpp"
 #include "app/version_note.hpp"
 #include "game/records.hpp"
 #include "world/episode.hpp"
@@ -111,6 +112,7 @@ void MenuScreen::show_page()
 			add_page("Join others", Page::Join).is_enabled = !all_saves.empty();
 			add_page("Options", Page::Options);
 			add("Exit game", Kind::Quit);
+			if (context.crash_report) add("Show the crash report", Kind::None).shows_report = true;
 			break;
 		case Page::Pause:
 			add("Continue", Kind::Resume);
@@ -165,6 +167,12 @@ MenuScreen::Action MenuScreen::choose(const Button& button)
 	if (button.resets_keys)
 	{
 		options.reset_keys();
+		return {};
+	}
+	if (button.shows_report)
+	{
+		if (context.crash_report) open_directory(*std::exchange(context.crash_report, std::nullopt));
+		show_page();
 		return {};
 	}
 	if (button.page)

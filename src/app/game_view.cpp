@@ -145,6 +145,60 @@ void GameView::begin_game()
 	game->start(first_level);
 }
 
+std::string GameView::describe() const
+{
+	if (!game) return "begins";
+	std::string text = game->get_episode() == world::Episode::EgoDraconis ? "Ego Draconis" : "Flames of Vengeance";
+	const sim::Simulation* const simulation = game->get_simulation();
+	if (simulation && own_player < simulation->get_player_count())
+	{
+		const sim::PlayerState& state = simulation->get_player(own_player);
+		text += std::format(", {} at {:.1f},{:.1f},{:.1f}", scene.get_level().name, state.position.x, state.position.y, state.position.z);
+		if (state.is_dragon) text += " as a dragon";
+	}
+	if (const std::optional<game::LevelRequest>& request = game->get_level_request()) text += ", goes to " + request->level_directory;
+	if (game->get_dialog()) text += ", in the dialog " + game->get_dialog()->get_dialog().name;
+	if (game->is_cutscene()) text += ", in a scene";
+	if (shared) text += std::format(", {} of {} players", shared->is_host() ? "host" : "guest", game->get_player_count());
+	if (has_cheated) text += ", with cheats";
+	return text + std::format(", tick {}", game->get_tick_count());
+}
+
+std::vector<std::byte> GameView::write_for_report()
+{
+	if (!game || !game->get_simulation() || game->get_level_request()) return {};
+	try
+	{
+		return game::write_save(game->save());
+	}
+	catch (const std::exception& e)
+	{
+		spdlog::warn("The game can't be added to the report: {}", e.what());
+		return {};
+	}
+}
+
+bool GameView::save_before_end()
+{
+	if (!context.saves.is_usable() || !game || !game->get_simulation()) return false;
+	if (guest_save)
+	{
+		save_guest();
+		return true;
+	}
+	if (!game->can_save()) return false;
+	try
+	{
+		context.saves.write(context.saves.find_automatic_path(), game::write_save(game->save()));
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		spdlog::error("{}", e.what());
+		return false;
+	}
+}
+
 void GameView::save_game(const std::filesystem::path& path, const char* notice)
 {
 	if (!context.saves.is_usable()) return;

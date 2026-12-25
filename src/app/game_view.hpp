@@ -73,6 +73,12 @@ public:
 	bool is_over() const override { return wants_to_leave || (game && game->is_story_over()); }
 	// if it isn't what the player wanted; empty otherwise
 	const std::string& get_leaving_reason() const { return leaving_reason; }
+	// where the players are and what goes on, in one line for a crash report
+	std::string describe() const;
+	// the game as it is, even if it can't be saved properly at the moment; empty if there is none
+	std::vector<std::byte> write_for_report();
+	// keeps what can be kept before the program ends; returns whether that was possible
+	bool save_before_end();
 
 private:
 	// what is seen of a list of items

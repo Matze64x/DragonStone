@@ -31,11 +31,12 @@ const char* const usage =
 	"  --validation         enable the Vulkan validation layer\n"
 	"  --frames <count>     quit after <count> frames\n"
 	"  --screenshot <file>  write the last frame as a PPM image; needs --frames\n"
+	"  --crash <kind>       crash after some frames, to try out the report: error, thread, graphics, memory or abort\n"
 	"  --help               show this text\n";
 
 namespace
 {
-constexpr std::array<std::string_view, 17> options_with_value{"--join", "--game", "--effect", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot"};
+constexpr std::array<std::string_view, 18> options_with_value{"--join", "--game", "--effect", "--light", "--level", "--at", "--look", "--model", "--animation", "--time", "--gpu", "--window", "--user-data", "--update-url", "--input", "--frames", "--screenshot", "--crash"};
 constexpr uint32_t max_frame_count = 1000000;
 constexpr uint32_t min_window_size = 240;
 constexpr uint32_t max_window_size = 16384;
@@ -112,6 +113,13 @@ std::expected<Options, std::string> parse_options(std::span<const char* const> a
 			else if (name == "--level") options.level_name = value;
 			else if (name == "--effect") options.effect_names = value;
 			else if (name == "--light") options.lighting_name = value;
+			else if (name == "--crash")
+			{
+				constexpr std::array<std::string_view, 5> kinds{"error", "thread", "graphics", "memory", "abort"};
+				const auto kind = std::ranges::find(kinds, value);
+				if (kind == kinds.end()) return std::unexpected("--crash needs error, thread, graphics, memory or abort, not \"" + std::string(value) + "\"");
+				options.crash_kind = Options::CrashKind(kind - kinds.begin());
+			}
 			else if (name == "--at")
 			{
 				options.position = parse_floats<3>(value);

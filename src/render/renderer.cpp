@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <format>
 #include <fstream>
 #include <stdexcept>
 
@@ -33,6 +34,7 @@ vkte::EngineSettings to_engine_settings(const RendererSettings& settings)
 	engine_settings.features.swapchain = true;
 	engine_settings.features.khronos_validation = settings.validation;
 	engine_settings.features.synchronization_validation = settings.validation;
+	engine_settings.features.device_features.fault_diagnostics = true;
 	engine_settings.features.device_selection.mode = vkte::DeviceSelection::Mode::Automatic;
 	engine_settings.features.device_selection.preferred_name = settings.gpu_name;
 	return engine_settings;
@@ -103,7 +105,8 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 	frame_settings.color_format = engine.get_swapchain().get_color_format();
 	frame_settings.depth_format = engine.get_swapchain().get_depth_format();
 	engine.construct_components(frame_settings);
-	static_assert(gpu_parts.size() == part_count);
+	static_assert(gpu_parts.size() == part_count && FrameMarkers::part_count == part_count + 1);
+	markers.construct(engine);
 	if (profile::is_enabled()) timer = engine.add_device_timer(uint32_t(frames.size() * gpu_parts.size()));
 	shadow_map.construct(engine.get_memory_manager());
 	screen_renderer.resize(engine.get_memory_manager(), engine.get_swapchain().get_extent());
@@ -111,7 +114,15 @@ Renderer::Renderer(const RendererSettings& settings) : engine(to_engine_settings
 
 Renderer::~Renderer()
 {
-	engine.wait_idle();
+	try
+	{
+		engine.wait_idle();
+	}
+	catch (const vk::DeviceLostError&)
+	{
+		// then it does nothing anymore either
+	}
+	markers.destruct(engine);
 	for (const auto& [id, picture] : pictures) engine.get_memory_manager().destroy(picture);
 	if (moving_picture) engine.get_memory_manager().destroy(moving_picture->image);
 	shadow_map.destruct(engine.get_memory_manager());
@@ -201,6 +212,7 @@ ImFont* Renderer::add_font(std::vector<std::byte> file, float size)
 bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui, bool show_debug_window)
 {
 	if (resize_requested && !resize()) return false;
+	workload = std::format("Latest frame: {} models, {} batches of particles\n", view.instances.size(), view.particles.size());
 
 	const FrameResources& frame = frames[engine.get_current_frame()];
 	{
@@ -216,6 +228,7 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 		const profile::Scope scope("frame: 3 wait");
 		engine.begin_frame();
 	}
+	markers.begin_frame(engine);
 	if (timer)
 	{
 		for (std::size_t i = 0; i < gpu_parts.size(); i++)
@@ -246,6 +259,7 @@ bool Renderer::draw_frame(const View& view, const std::function<void()>& draw_ui
 		const profile::Scope scope("frame: 5 record");
 		record(cb, *image_idx, view, draw_ui, show_debug_window, screenshot_buffer, picture_buffer);
 	}
+	markers.mark(engine, cb, part_count);
 	cb.end();
 
 	const vk::SemaphoreSubmitInfo wait_info(engine.get(frame.image_available), 0, vk::PipelineStageFlagBits2::eColorAttachmentOutput);
@@ -282,6 +296,19 @@ void Renderer::set_mouse_captured(bool is_captured)
 std::string Renderer::get_gpu_name() const
 {
 	return engine.get_physical_device_properties().deviceName.data();
+}
+
+std::string Renderer::describe_graphics()
+{
+	const vk::PhysicalDeviceProperties properties = engine.get_physical_device_properties();
+	const vk::Extent2D extent = engine.get_swapchain().get_extent();
+	return std::format("GPU: {}, vendor 0x{:04x}, device 0x{:04x}, driver 0x{:08x}, Vulkan {}.{}.{}\nPicture: {} x {}\n", properties.deviceName.data(), properties.vendorID, properties.deviceID, properties.driverVersion, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion), extent.width, extent.height);
+}
+
+std::string Renderer::describe_loss()
+{
+	const std::string fault = engine.describe_device_fault();
+	return "Driver: " + (fault.empty() ? "tells nothing\n" : fault) + markers.describe(engine) + workload;
 }
 
 vk::Extent2D Renderer::get_resolution()
@@ -408,6 +435,7 @@ void Renderer::draw_scene(vk::CommandBuffer cb, const View& view)
 
 void Renderer::measure(vk::CommandBuffer cb, Part part, bool begins)
 {
+	if (begins) markers.mark(engine, cb, std::size_t(part));
 	if (!timer) return;
 	const uint32_t index = uint32_t(engine.get_current_frame() * part_count + std::size_t(part));
 	if (begins) engine.get(*timer).start(cb, index, vk::PipelineStageFlagBits2::eAllCommands);

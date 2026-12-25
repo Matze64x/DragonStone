@@ -6,6 +6,8 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -21,6 +23,7 @@
 #include <spdlog/spdlog.h>
 
 #include "app/console.hpp"
+#include "app/crash_report.hpp"
 #include "app/input_script.hpp"
 #include "app/installation.hpp"
 #include "app/game_ui.hpp"
@@ -38,6 +41,7 @@
 #include "app/sound_player.hpp"
 #include "app/updates.hpp"
 #include "app/viewer.hpp"
+#include "parallel/for_each.hpp"
 #include "profile/profile.hpp"
 #include "formats/game_files.hpp"
 #include "render/renderer.hpp"
@@ -60,10 +64,28 @@ std::filesystem::path get_log_path(const app::Options& options)
 	return (get_user_directory(options) / "log.txt").make_preferred();
 }
 
+std::filesystem::path get_crash_directory(const app::Options& options)
+{
+	return (get_user_directory(options) / "crashes").make_preferred();
+}
+
+// Those of the last times are kept, as the player may start the program again before looking for what went wrong.
+void keep_old_logs(const std::filesystem::path& path)
+{
+	constexpr int kept_count = 3;
+	const auto get_old_path = [&](int age) { return path.parent_path() / std::format("log-{}.txt", age); };
+	std::error_code error;
+	for (int age = kept_count; age > 1; age--) std::filesystem::rename(get_old_path(age - 1), get_old_path(age), error);
+	std::filesystem::rename(path, get_old_path(1), error);
+}
+
 void start_log(const app::Options& options)
 {
+	// a check doesn't touch what is there about the player's games
+	if (options.is_automated() && !options.user_directory) return;
 	try
 	{
+		keep_old_logs(get_log_path(options));
 		spdlog::default_logger()->sinks().push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(get_log_path(options).string(), true));
 	}
 	catch (const spdlog::spdlog_ex& e)
@@ -72,6 +94,7 @@ void start_log(const app::Options& options)
 	}
 	spdlog::flush_on(spdlog::level::info);
 	spdlog::info("{} {}", app::product_name, app::product_version);
+	app::start_crash_reports(get_crash_directory(options), get_log_path(options));
 }
 
 std::filesystem::path get_settings_path(const app::Options& options)
@@ -226,6 +249,7 @@ public:
 		const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 		viewer.update(event_handler, std::chrono::duration<float>(time - last_time).count());
 		last_time = time;
+		if (options.crash_kind && drawn_frames == crash_frame) crash(*options.crash_kind);
 		if (profile::is_enabled()) profile::add("frame: 1 update", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - time).count());
 		const float milliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - time).count();
 		update_milliseconds += (milliseconds - update_milliseconds) * 0.05f;
@@ -240,6 +264,19 @@ public:
 	}
 
 private:
+	// to try out what the program does then
+	static constexpr uint32_t crash_frame = 60;
+	static void crash(app::Options::CrashKind kind)
+	{
+		using Kind = app::Options::CrashKind;
+		if (kind == Kind::Error) throw std::runtime_error("This error is only a test");
+		if (kind == Kind::Thread) parallel::for_each(8, [](std::size_t i) { if (i == 5) throw std::runtime_error("This error of a thread is only a test"); });
+		if (kind == Kind::Graphics) throw vk::DeviceLostError("This is only a test");
+		if (kind == Kind::Abort) std::abort();
+		int* volatile nothing = nullptr;
+		*nothing = 1;
+	}
+
 	const app::Options& options;
 	render::Renderer& renderer;
 	const app::GameUi& ui;
@@ -270,6 +307,41 @@ private:
 	}
 };
 
+// ends the program, after a report was written
+class Crash : public std::runtime_error
+{
+public:
+	Crash(const std::string& message, std::optional<std::filesystem::path> new_report) : std::runtime_error(message), report(std::move(new_report)) {}
+	const std::optional<std::filesystem::path>& get_report() const { return report; }
+
+private:
+	std::optional<std::filesystem::path> report;
+};
+
+// Does something, and leaves a report if that fails, with the game that is played, if any.
+template<class Function>
+auto guard(render::Renderer& renderer, app::GameView* game, const Function& function)
+{
+	try
+	{
+		return function();
+	}
+	catch (const std::exception& e)
+	{
+		// the report needs what is on the stack now, so nothing else comes first
+		const bool is_loss = dynamic_cast<const vk::DeviceLostError*>(&e) != nullptr;
+		if (game) app::set_crash_context("Game", game->describe());
+		const std::string details = is_loss ? renderer.describe_loss() : std::string();
+		const std::optional<std::filesystem::path> report = app::write_crash_report(e, details, game ? game->write_for_report() : std::vector<std::byte>());
+		spdlog::error("{}\n{}", e.what(), details);
+		std::string message = is_loss ? "The graphics driver has stopped working, so the program can't go on. A newer driver of the graphics card may help." : std::string(e.what()) + "\n\nThe program can't go on.";
+		// after any other error, something may be wrong with the game itself
+		if (is_loss && game && game->save_before_end()) message += "\n\nThe game was saved automatically.";
+		if (report) message += "\n\nA report that helps to find the cause is in " + report->string();
+		throw Crash(message, report);
+	}
+}
+
 void run(const app::Options& options, app::Updates* updates)
 {
 	if (options.input_path) app::InputScript::prepare();
@@ -284,6 +356,7 @@ void run(const app::Options& options, app::Updates* updates)
 		const profile::Scope scope("start: renderer");
 		return make_renderer(options);
 	}();
+	app::set_crash_context("Graphics", "\n" + renderer->describe_graphics());
 	const app::GameUi ui = [&]
 	{
 		const profile::Scope scope("start: interface");
@@ -291,10 +364,11 @@ void run(const app::Options& options, app::Updates* updates)
 	}();
 	app::KeyBindings keys(app::load_settings(get_settings_path(options)).keys);
 	Shell shell(options, *renderer, ui, keys);
+	const auto show_frame = [&](app::Viewer& viewer) { return guard(*renderer, nullptr, [&] { return shell.show(viewer); }); };
 	if (!options.model_name.empty())
 	{
 		app::ModelViewer viewer(files, *renderer, options.model_name, options.animation_name, options.animation_time);
-		while (shell.show(viewer)) {}
+		while (show_frame(viewer)) {}
 		return;
 	}
 	app::LevelScene scene(files, *renderer);
@@ -304,7 +378,7 @@ void run(const app::Options& options, app::Updates* updates)
 		effects.set_original(options.shows_original_effects);
 		const std::string level_name = options.level_name.empty() ? "BrokenValley_2/Main" : options.level_name;
 		app::LevelViewer viewer(files, scene, *renderer, app::LevelViewer::Start{.level_name = level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .effect_names = options.effect_names, .effects = &effects, .has_fixed_steps = options.is_automated()});
-		while (shell.show(viewer)) {}
+		while (show_frame(viewer)) {}
 		return;
 	}
 
@@ -314,7 +388,7 @@ void run(const app::Options& options, app::Updates* updates)
 	// automated checks only write into a directory of their own
 	const bool has_user_data = !options.is_automated() || options.user_directory;
 	app::CheatWindow cheats(files);
-	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds, .renderer = *renderer, .keys = keys, .cheats = cheats};
+	app::MenuContext context{.ui = ui, .saves = app::SaveStore(has_user_data ? get_save_directory(options) : std::filesystem::path()), .settings = app::load_settings(get_settings_path(options)), .settings_path = get_settings_path(options), .updates = updates, .sounds = sounds, .renderer = *renderer, .keys = keys, .cheats = cheats, .crash_report = has_user_data ? app::take_untold_crash(get_crash_directory(options)) : std::nullopt};
 	sounds.set_volumes(context.settings);
 	if (context.settings.is_fullscreen && !options.window_size) app::set_fullscreen(true);
 	app::GameView::Start start{.level_name = options.level_name, .position = options.position, .direction = options.direction, .lighting_name = options.lighting_name, .save = {}, .video_directory = *game_directory / "Data" / "Video", .has_sound = has_sound};
@@ -330,7 +404,7 @@ void run(const app::Options& options, app::Updates* updates)
 			app::MainMenu menu(context, std::exchange(notice, {}));
 			while (!menu.is_over())
 			{
-				if (!shell.show(menu)) return;
+				if (!show_frame(menu)) return;
 			}
 			using Kind = app::MenuScreen::Action::Kind;
 			const app::MenuScreen::Action& action = menu.get_action();
@@ -354,19 +428,24 @@ void run(const app::Options& options, app::Updates* updates)
 			app::JoinView view(files, context, join_address, start.save.empty() && !saves.empty() ? saves.front() : start.save);
 			while (!view.is_over())
 			{
-				if (!shell.show(view)) return;
+				if (!show_frame(view)) return;
 			}
 			join_address.clear();
 			start.joined = view.get_result();
 			notice = view.get_error();
 			if (!start.joined) continue;
 		}
-		app::GameView view(files, scene, *renderer, context, start);
-		while (!view.is_over())
+		const std::unique_ptr<app::GameView> view = guard(*renderer, nullptr, [&] { return std::make_unique<app::GameView>(files, scene, *renderer, context, start); });
+		uint64_t frame_count = 0;
+		while (!view->is_over())
 		{
-			if (!shell.show(view)) return;
+			// for a crash that comes without an error
+			constexpr uint64_t description_interval = 30;
+			if (frame_count++ % description_interval == 0) app::set_crash_context("Game", view->describe());
+			if (!guard(*renderer, view.get(), [&] { return shell.show(*view); })) return;
 		}
-		notice = view.get_leaving_reason();
+		app::set_crash_context("Game", "");
+		notice = view->get_leaving_reason();
 	}
 }
 
@@ -420,6 +499,16 @@ int main(int argc, char** argv)
 	try
 	{
 		show(*options);
+	}
+	catch (const Crash& e)
+	{
+		std::fprintf(stderr, "%s\n", e.what());
+		if (options->is_automated()) return EXIT_FAILURE;
+		constexpr std::array<SDL_MessageBoxButtonData, 2> buttons{{{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Close"}, {0, 1, "Show the report"}}};
+		const SDL_MessageBoxData box{.flags = SDL_MESSAGEBOX_ERROR, .window = nullptr, .title = app::product_name, .message = e.what(), .numbuttons = e.get_report() ? 2 : 1, .buttons = buttons.data(), .colorScheme = nullptr};
+		int button = 0;
+		if (SDL_ShowMessageBox(&box, &button) && button == 1) app::open_directory(*e.get_report());
+		return EXIT_FAILURE;
 	}
 	catch (const std::exception& e)
 	{

@@ -10,6 +10,8 @@ FetchContent_MakeAvailable(meshoptimizer)
 
 add_library(render STATIC
 	blending.hpp
+	frame_markers.cpp
+	frame_markers.hpp
 	frustum.hpp
 	mesh_data.cpp
 	mesh_data.hpp

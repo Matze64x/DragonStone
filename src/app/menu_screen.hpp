@@ -35,6 +35,8 @@ struct MenuContext
 	render::Renderer& renderer;
 	KeyBindings& keys;
 	CheatWindow& cheats;
+	// of the last time, if the program couldn't tell the player about it
+	std::optional<std::filesystem::path> crash_report;
 
 	// what has been changed; if it can't be written, it only lasts until the end
 	void save_settings() const;
@@ -132,6 +134,7 @@ private:
 		bool needs_save = false;
 		bool deletes = false;
 		bool resets_keys = false;
+		bool shows_report = false;
 	};
 
 	MenuContext& context;

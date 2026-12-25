@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "model/model.hpp"
+#include "render/frame_markers.hpp"
 #include "render/model_renderer.hpp"
 #include "render/particle_renderer.hpp"
 #include "render/screen_renderer.hpp"
@@ -88,6 +89,10 @@ public:
 	// hides the mouse pointer and keeps it from leaving the window
 	void set_mouse_captured(bool is_captured);
 	std::string get_gpu_name() const;
+	// name, driver and size of the picture, for a report
+	std::string describe_graphics();
+	// What is known about why the GPU doesn't work anymore, for a report. That is after a vk::DeviceLostError, which any function here may throw; then the renderer can only be destroyed.
+	std::string describe_loss();
 	vk::Extent2D get_resolution();
 
 private:
@@ -102,6 +107,7 @@ private:
 	ParticleRenderer particle_renderer;
 	ScreenRenderer screen_renderer;
 	ShadowMap shadow_map;
+	FrameMarkers markers;
 	vkte::Engine engine;
 	std::array<FrameResources, vkte::frames_in_flight> frames;
 	// per swapchain image, since presenting uses them until the image is acquired again
@@ -121,6 +127,8 @@ private:
 	// for profiling: when the parts of a frame begin and end on the GPU; only there if somebody has asked for it
 	std::optional<vkte::DeviceTimerHandle> timer;
 	bool resize_requested = false;
+	// how much the latest frame had to draw
+	std::string workload;
 	// of models and their textures; the next frame waits for them
 	Uploads uploads;
 	std::optional<std::filesystem::path> screenshot_path;
@@ -136,7 +144,7 @@ private:
 	std::optional<uint32_t> acquire_image(const FrameResources& frame);
 	void draw_shadows(vk::CommandBuffer cb);
 	void draw_scene(vk::CommandBuffer cb, const View& view);
-	// what is measured on the GPU
+	// what is measured on the GPU, with the numbers of FrameMarkers
 	enum class Part : uint8_t
 	{
 		Shadows,

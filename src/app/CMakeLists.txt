@@ -7,6 +7,8 @@ add_executable(engine
 	character_view.hpp
 	console.cpp
 	console.hpp
+	crash_report.cpp
+	crash_report.hpp
 	fly_camera.cpp
 	fly_camera.hpp
 	creation_window.cpp
@@ -88,6 +90,7 @@ if (WIN32)
 	set_target_properties(engine PROPERTIES WIN32_EXECUTABLE ON)
 	if (MSVC)
 		target_link_options(engine PRIVATE /ENTRY:mainCRTStartup)
+		target_link_libraries(engine PRIVATE dbghelp)
 		target_sources(engine PRIVATE "${PROJECT_SOURCE_DIR}/src/utf8.manifest")
 	endif()
 	# vkte is static, but its dependencies may come as DLLs

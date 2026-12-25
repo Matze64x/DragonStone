@@ -102,6 +102,10 @@ there must be none. They don't tell everything: on the AMD GPU, uploading buffer
 Windows PC: `--gpu NVIDIA` and `--gpu AMD`. Always run the app with a timeout. `--input <file>` plays mouse and keyboard events and takes
 screenshots at given frames (see `input_script.hpp`); add `--user-data <directory>` to stay out of the user's data.
 
+A crash leaves a directory in `crashes` of the user's data (`src/app/crash_report`): a text with what was played and the functions, the log, a minidump and the game as `game.save`. `./scripts/read_crash.ps1 [<directory>]`
+shows it (the newest one by default) with the functions and lines of the released version, whose symbols it gets from the artifact `symbols-<version>` of the workflow's run; they are kept for 90 days. `--crash error|thread|graphics|memory|abort` tries it out.
+When the graphics driver gives up, the report also has what the driver tells and how far the GPU got with the frame (`FrameMarkers`). Epochwright has the same, so tell its session about improvements.
+
 ## Releases
 
 `cmake --workflow --preset package` tests and makes the installer (if Inno Setup is found, else see `ENGINE_INNO_SETUP_COMPILER`) and the zip in `build/release/package` (`cmake/packaging.cmake`).

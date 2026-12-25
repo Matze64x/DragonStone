@@ -487,13 +487,19 @@ void Simulation::move(Player& player)
 	glm::vec3 velocity(horizontal, vertical);
 	const bool jumps = vertical > 0.1f;
 
-	character.SetLinearVelocity(to_jolt(velocity));
+	// slopes don't slow anybody down: they can be walked on or not at all
+	const float min_ground_z = std::cos(glm::radians(max_slope_degrees));
+	glm::vec3 wanted = velocity;
+	if (const glm::vec3 ground = to_glm(character.GetGroundNormal()); is_supported && !jumps && ground.z >= min_ground_z) wanted.z = -glm::dot(glm::vec2(ground), horizontal) / ground.z;
+	character.SetLinearVelocity(to_jolt(wanted));
 	JPH::CharacterVirtual::ExtendedUpdateSettings settings;
 	settings.mWalkStairsStepUp = JPH::Vec3(0.0f, 0.0f, max_step_height);
 	// down slopes and stairs, one doesn't jump from step to step
 	settings.mStickToFloorStepDown = jumps ? JPH::Vec3::sZero() : JPH::Vec3(0.0f, 0.0f, -max_step_height);
 	const JPH::PhysicsSystem& system = collision.get_system();
 	character.ExtendedUpdate(seconds_per_tick, JPH::Vec3(0.0f, 0.0f, -gravity), settings, system.GetDefaultBroadPhaseLayerFilter(solid_layer), system.GetDefaultLayerFilter(solid_layer), {}, {}, memory->allocator);
+	// nor does one take off at the upper end
+	if (is_supported && !jumps && character.GetGroundState() == JPH::CharacterVirtual::EGroundState::InAir) character.StickToFloor(settings.mStickToFloorStepDown, system.GetDefaultBroadPhaseLayerFilter(solid_layer), system.GetDefaultLayerFilter(solid_layer), {}, {}, memory->allocator);
 
 	const glm::vec3 last_position = state.position;
 	state.position = to_glm(character.GetPosition());
@@ -502,7 +508,12 @@ void Simulation::move(Player& player)
 	// what was in the way takes the speed; without that, one would run on the spot and shoot off at the end of a wall
 	const glm::vec3 actual = (state.position - last_position) / seconds_per_tick;
 	const float speed = glm::length(horizontal);
-	if (speed > 0.0f)
+	const bool is_blocked = !state.is_on_ground || std::ranges::any_of(character.GetActiveContacts(), [&](const auto& contact)
+	{
+		const glm::vec3 normal = to_glm(contact.mSurfaceNormal);
+		return contact.mHadCollision && normal.z < min_ground_z && glm::dot(glm::vec2(normal), horizontal) < 0.0f;
+	});
+	if (speed > 0.0f && is_blocked)
 	{
 		const float progress = std::clamp(glm::dot(glm::vec2(actual), horizontal) / (speed * speed), 0.0f, 1.0f);
 		velocity = glm::vec3(horizontal * progress, velocity.z);

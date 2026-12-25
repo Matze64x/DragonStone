@@ -81,6 +81,35 @@ TEST_CASE("a player falls to the ground and runs")
 	CHECK(glm::length(simulation.get_player(player).velocity) == Approx(0.0f).margin(0.01));
 }
 
+TEST_CASE("slopes are as fast as flat ground, or can't be walked on")
+{
+	const auto measure = [](float degrees)
+	{
+		TestLevel level;
+		// it begins at the player's feet and goes up
+		level.meshes.push_back(make_box({10.0f, 60.0f, 1.0f}));
+		level.placements.push_back({.mesh = level.meshes.size() - 1, .transform = glm::translate(glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)), glm::vec3(0.0f, 0.0f, -1.0f))});
+		sim::Collision collision(level);
+		sim::Simulation simulation(collision);
+		const std::size_t player = simulation.add_player({0.0f, -4.0f, 0.1f}, 0.0f);
+		simulation.set_input(player, {.direction = {0.0f, 1.0f}});
+		run(simulation, 1.5f);
+		const glm::vec3 start = simulation.get_player(player).position;
+		run(simulation, 1.0f);
+		return simulation.get_player(player).position - start;
+	};
+	const float flat = measure(0.0f).y;
+	CHECK(flat > 5.0f);
+	for (const float degrees : {10.0f, 25.0f, 40.0f, 47.0f})
+	{
+		INFO(degrees);
+		const glm::vec3 way = measure(degrees);
+		CHECK(way.y == Approx(flat).epsilon(0.03));
+		CHECK(way.z == Approx(flat * std::tan(glm::radians(degrees))).epsilon(0.05));
+	}
+	CHECK(measure(60.0f).z < 0.3f);
+}
+
 TEST_CASE("walls stop a player, low steps don't")
 {
 	TestLevel level;

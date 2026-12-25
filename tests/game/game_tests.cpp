@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "formats/archive_writer.hpp"
 #include "formats/byte_writer.hpp"
@@ -210,7 +211,16 @@ TEST_CASE("players take things, open containers and put on clothes")
 		game.get_simulation()->move_player(0, {float(number * 10), 0.0f, 0.0f}, 0.0f);
 		tick({.interacts = true});
 	};
-	SECTION("everybody finds something of its own")
+	enum class Variant
+	{
+		Alone,
+		// everybody finds something of its own
+		Pair,
+		// somebody comes later, and they help each other
+		Joined
+	};
+	const Variant variant = GENERATE(Variant::Alone, Variant::Pair, Variant::Joined);
+	if (variant == Variant::Pair)
 	{
 		REQUIRE(game.add_player({}) == 1);
 		CHECK(game.get_player_count() == 2);
@@ -227,11 +237,36 @@ TEST_CASE("players take things, open containers and put on clothes")
 		CHECK(game.get_open_container(0)->size() == 2);
 		game.tick(std::array{takes, game::PlayerInput()});
 		CHECK(game.get_hero(0).gold == 30);
+
+		// what one puts down, the other one can take
+		REQUIRE(game.get_hero(1).inventory.count("coat") == 1);
+		// the only floor, which is small
+		game.get_simulation()->move_player(1, {0.05f, 0.05f, 0.1f}, 0.0f);
+		for (int i = 0; i < 60; i++) game.tick(std::array{game::PlayerInput(), game::PlayerInput()});
+		REQUIRE(game.get_simulation()->get_player(1).is_on_ground);
+		game.tick(std::array{game::PlayerInput(), game::PlayerInput{.command = game::PlayerInput::Command{.kind = Kind::Drop}}});
+		CHECK(game.get_hero(1).inventory.count("coat") == 0);
+		REQUIRE(game.get_dropped_bags().size() == 1);
+		CHECK(game.list_loot(0).size() == 1);
+		CHECK(game::read_save(game::write_save(game.save())).dropped_bags.begin()->second.contents.at(0).prototype == "coat");
+		game.get_simulation()->move_player(0, game.get_dropped_bags().begin()->second.position, 0.0f);
+		game.tick(std::array{game::PlayerInput{.interacts = true}, game::PlayerInput()});
+		REQUIRE(game.get_open_container(0));
+		const int count = game.get_hero(0).inventory.count("coat");
+		game.tick(std::array{takes, game::PlayerInput()});
+		CHECK(game.get_hero(0).inventory.count("coat") == count + 1);
+		CHECK(game.get_dropped_bags().empty());
+
 		// the first one has the keys for the group
 		game.get_simulation()->move_player(1, {60.0f, 0.0f, 0.0f}, 0.0f);
 		game.tick(std::array{game::PlayerInput(), game::PlayerInput{.interacts = true}});
 		CHECK(game.get_hero(0).inventory.count("key") == 1);
 		CHECK(game.get_hero(1).inventory.count("key") == 0);
+		const std::vector<rpg::ItemStack>& bag = game.get_hero(0).inventory.get_bag();
+		const auto key = std::ranges::find(bag, "key", &rpg::ItemStack::prototype);
+		// nobody can lose it
+		game.tick(std::array{game::PlayerInput{.command = game::PlayerInput::Command{.kind = Kind::Drop, .number = uint32_t(key - bag.begin())}}, game::PlayerInput()});
+		CHECK(game.get_dropped_bags().empty());
 		game.get_simulation()->move_player(1, {40.0f, 0.0f, 0.0f}, 0.0f);
 		game.tick(std::array{game::PlayerInput(), game::PlayerInput{.interacts = true}});
 		CHECK(game.get_open_container(1));
@@ -276,7 +311,7 @@ TEST_CASE("players take things, open containers and put on clothes")
 	CHECK(hero.inventory.count("key") == 0);
 	tick({.command = game::PlayerInput::Command{.kind = Kind::CloseContainer}});
 
-	SECTION("somebody joins")
+	if (variant == Variant::Joined)
 	{
 		REQUIRE(game.add_player({.level = 3}) == 1);
 		const auto tick_both = [&](const game::PlayerInput& first, const game::PlayerInput& second)
@@ -308,10 +343,15 @@ TEST_CASE("players take things, open containers and put on clothes")
 		CHECK(game.find_target(1)->kind == game::Target::Kind::Player);
 		tick_both({}, {.interacts = true});
 		CHECK(game.get_help_progress(1));
-		for (int i = 0; i < 160; i++) tick_both({}, {});
+		for (int i = 0; i < 160; i++)
+		{
+			// there is no floor
+			game.get_simulation()->move_player(1, {1.0f, 0.0f, 0.0f}, 0.0f);
+			tick_both({}, {});
+		}
 		CHECK_FALSE(game.is_dead(0));
 		CHECK_FALSE(game.get_simulation()->get_player(0).is_dead);
-		CHECK(hero.health > 0.0f);
+		CHECK(game.get_hero(0).health > 0.0f);
 
 		// nobody is left to help
 		for (int i = 0; i < 200; i++) tick_both({}, {});

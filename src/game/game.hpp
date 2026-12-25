@@ -73,6 +73,8 @@ struct PlayerInput
 			RestoreMana,
 			// what is in this slot
 			TakeOff,
+			// puts what has this number in the bag onto the ground, for anybody
+			Drop,
 			// one of the stats, in the order of rpg::Stats
 			RaiseStat,
 			// the skill whose name is in the slot's place
@@ -103,6 +105,7 @@ struct PlayerInput
 
 		Kind kind = Kind::Take;
 		uint32_t number = 0;
+		// Of Take, it may be the prototype that is meant, as others may take something out of the same bag at the same time.
 		std::string slot;
 		// of Enchant: the slot in which it is worn; empty for the bag
 		std::string target = {};
@@ -120,11 +123,13 @@ struct Target
 		Character,
 		Item,
 		// one who needs help
-		Player
+		Player,
+		// that a player has put down
+		DroppedBag
 	};
 
 	Kind kind = Kind::Item;
-	// among the characters of the simulation, the items of the level or the players
+	// among the characters of the simulation, the items of the level, the players or the dropped bags
 	std::size_t index = 0;
 };
 
@@ -380,6 +385,9 @@ public:
 		glm::vec3 position{0.0f};
 	};
 	std::vector<Loot> list_loot(std::size_t player) const;
+	// not if the story or a quest needs it
+	bool can_drop(const rpg::ItemStack& stack) const;
+	const std::map<std::string, DroppedBag>& get_dropped_bags() const { return dropped_bags; }
 	// how far a player is with helping a fallen one, or with being helped, from 0 to 1; nullopt if nobody helps
 	std::optional<float> get_help_progress(std::size_t player) const;
 	// only a saved game helps then
@@ -678,6 +686,7 @@ private:
 	std::set<std::string> escorts;
 	std::vector<ShownPath> shown_paths;
 	Staging staging;
+	std::map<std::string, DroppedBag> dropped_bags;
 	// the areas of traps that a player is in
 	std::set<std::string> entered_traps;
 	bool has_ended = false;
@@ -799,6 +808,8 @@ private:
 	const std::vector<rpg::ItemStack>* find_contents(std::size_t player, const std::string& container) const;
 	// what the story knows is found by everybody at once: keys and the like go to the first player, who has them for the group
 	void take_story_items(const std::string& container);
+	void drop(std::size_t number);
+	void clear_empty_bags();
 	std::size_t find_holder(const rpg::ItemStack& stack) const;
 	void tick_help();
 	// that all players have together

@@ -864,6 +864,12 @@ std::optional<Target> Game::find_target(std::size_t player) const
 		// and some end above the floor or below it
 		consider({.kind = Target::Kind::Item, .index = i}, place, item.type == "Ladder" ? 3.5f : 2.0f);
 	}
+	std::size_t number = 0;
+	for (const auto& [id, bag] : dropped_bags)
+	{
+		if (is_here(bag.level_directory)) consider({.kind = Target::Kind::DroppedBag, .index = number}, bag.position, 1.0f);
+		number++;
+	}
 	return nearest;
 }
 
@@ -930,6 +936,13 @@ void Game::interact(std::size_t player)
 		if (sessions[player].helped == target->index) return;
 		sessions[player].helped = target->index;
 		sessions[player].help_tick = tick_count;
+		return;
+	}
+	if (target->kind == Target::Kind::DroppedBag)
+	{
+		const auto bag = std::next(dropped_bags.begin(), std::ptrdiff_t(target->index));
+		own().open_container = bag->first;
+		own().open_container_position = bag->second.position;
 		return;
 	}
 	if (target->kind == Target::Kind::Character && simulation->get_characters()->get_state(target->index).is_dead) loot(target->index);

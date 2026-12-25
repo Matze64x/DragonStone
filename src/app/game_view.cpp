@@ -1015,6 +1015,14 @@ void GameView::draw_target()
 		if (is_dead && !name.empty()) name += " (dead)";
 		place = all.get_state(target->index).position + glm::vec3(0.0f, 0.0f, is_dead ? 0.6f : all.get_source(target->index).height + 0.25f);
 	}
+	else if (target->kind == game::Target::Kind::DroppedBag)
+	{
+		const auto& bags = game->get_dropped_bags();
+		if (target->index >= bags.size()) return;
+		name = "Bag";
+		action = "Open";
+		place = std::next(bags.begin(), std::ptrdiff_t(target->index))->second.position + glm::vec3(0.0f, 0.0f, 0.9f);
+	}
 	else if (target->kind == game::Target::Kind::Player)
 	{
 		action = "Help up";

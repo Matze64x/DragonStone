@@ -89,6 +89,14 @@ struct ItemRecord
 	bool is_destroyed = false;
 };
 
+// A bag that a player has put down. Anybody can take what is in it.
+struct DroppedBag
+{
+	std::string level_directory;
+	glm::vec3 position{0.0f};
+	std::vector<rpg::ItemStack> contents;
+};
+
 struct Timer
 {
 	std::string name;
@@ -300,6 +308,8 @@ struct SaveData
 	std::set<std::string> escorts;
 	std::vector<ShownPath> shown_paths;
 	Staging staging;
+	// by "dropped/<number>"
+	std::map<std::string, DroppedBag> dropped_bags;
 	std::vector<rpg::Hero> heroes;
 	std::vector<Present> characters;
 	uint64_t created_count = 0;

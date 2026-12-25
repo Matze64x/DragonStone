@@ -108,6 +108,8 @@ const std::vector<rpg::ItemStack>* Game::get_open_container(std::size_t player) 
 
 const std::vector<rpg::ItemStack>* Game::find_contents(std::size_t player, const std::string& container) const
 {
+	// that is the same for everybody
+	if (const auto bag = dropped_bags.find(container); bag != dropped_bags.end()) return &bag->second.contents;
 	if (player == 0)
 	{
 		const auto record = item_records.find(container);
@@ -119,6 +121,8 @@ const std::vector<rpg::ItemStack>* Game::find_contents(std::size_t player, const
 
 std::vector<rpg::ItemStack>* Game::find_contents(std::size_t player, const std::string& container)
 {
+	// that is the same for everybody
+	if (const auto bag = dropped_bags.find(container); bag != dropped_bags.end()) return &bag->second.contents;
 	if (player == 0)
 	{
 		const auto record = item_records.find(container);
@@ -366,15 +370,23 @@ void Game::run_command(const PlayerInput::Command& command)
 			std::vector<rpg::ItemStack>& contents = *all;
 			std::vector<rpg::ItemStack> taken;
 			if (command.kind == Kind::TakeAll) taken = std::exchange(contents, {});
-			else if (command.number < contents.size())
+			else if (command.number < contents.size() && (command.slot.empty() || contents[command.number].prototype == command.slot))
 			{
 				taken.push_back(contents[command.number]);
 				contents.erase(contents.begin() + command.number);
 			}
 			if (contents.empty()) own().open_container.reset();
+			clear_empty_bags();
 			for (rpg::ItemStack& stack : taken)
 			{
-				if (!stack.name.empty()) give_item(stack.name, player_name);
+				// it has belonged to the players all the time
+				if (const auto known = item_records.find(stack.name); !stack.name.empty() && known != item_records.end() && known->second.owner == player_name)
+				{
+					show_notice("+ " + get_title(stack));
+					add_item_sound(stack.prototype, "AddItemToInventory");
+					hero.inventory.add(std::move(stack), item_data);
+				}
+				else if (!stack.name.empty()) give_item(stack.name, player_name);
 				else receive(std::move(stack));
 			}
 			steal_from(owner);
@@ -439,6 +451,7 @@ void Game::run_command(const PlayerInput::Command& command)
 			tell_equipment(before);
 			break;
 		}
+		case Kind::Drop: return drop(command.number);
 		case Kind::Buy: return buy(command.number);
 		case Kind::Sell: return sell(command.number);
 		case Kind::CloseTrade:
@@ -474,6 +487,55 @@ void Game::run_command(const PlayerInput::Command& command)
 			break;
 		}
 	}
+}
+
+bool Game::can_drop(const rpg::ItemStack& stack) const
+{
+	const world::ItemPrototype* const prototype = item_data.find(stack.prototype);
+	return prototype && prototype->type != "QuestItem" && prototype->type != "Key" && !formats::to_lower(prototype->name).starts_with("it_unique_");
+}
+
+void Game::drop(std::size_t number)
+{
+	constexpr float distance = 0.8f;
+	constexpr float bag_radius = 0.2f;
+	// what is put down at the same place comes into the same bag
+	constexpr float max_bag_distance = 1.5f;
+	rpg::Hero& hero = own_hero();
+	const sim::PlayerState& state = own_state();
+	if (number >= hero.inventory.get_bag().size() || is_dead(acting) || is_dragon(acting) || dialog || cutscene || camera_shot || message) return;
+	if (!state.is_on_ground) return show_notice("You can't put anything down here.");
+	if (!can_drop(hero.inventory.get_bag()[number])) return show_notice("You will still need that.");
+	const glm::vec3 chest = state.position + glm::vec3(0.0f, 0.0f, 0.8f);
+	const glm::vec3 view(std::sin(state.yaw), std::cos(state.yaw), 0.0f);
+	const glm::vec3 place = chest + view * std::max(collision->cast_sphere(chest, bag_radius, view, distance).value_or(distance) - 0.1f, 0.0f);
+	const std::optional<float> depth = collision->cast_ray(place, glm::vec3(0.0f, 0.0f, -1.0f), 2.0f);
+	const glm::vec3 position = depth ? place - glm::vec3(0.0f, 0.0f, *depth) : state.position;
+	rpg::ItemStack stack = hero.inventory.take(number);
+	show_notice("- " + get_title(stack));
+	add_item_sound(stack.prototype, "MoveItemFromInventoryToWorld");
+	if (stack.name.empty()) raise("CharacterItemPrototypeRemovedFromInventory", {std::string(player_object), "ITEMPROTOTYPE_" + stack.prototype, int32_t(stack.amount)});
+	const auto near = std::ranges::find_if(dropped_bags, [&](const auto& entry) { return is_here(entry.second.level_directory) && glm::distance(entry.second.position, position) < max_bag_distance; });
+	DroppedBag& bag = near == dropped_bags.end() ? dropped_bags[std::format("dropped/{}", ++created_count)] : near->second;
+	if (near == dropped_bags.end())
+	{
+		bag.level_directory = level_name;
+		bag.position = position;
+	}
+	bag.contents.push_back(std::move(stack));
+}
+
+void Game::clear_empty_bags()
+{
+	std::erase_if(dropped_bags, [&](const auto& entry)
+	{
+		if (!entry.second.contents.empty()) return false;
+		for (Session& session : sessions)
+		{
+			if (session.open_container == entry.first) session.open_container.reset();
+		}
+		return true;
+	});
 }
 
 void Game::consume(std::size_t number)
@@ -652,6 +714,8 @@ void Game::give_item(const std::string& item, const std::string& owner)
 		{
 			if (heroes[i].inventory.remove_named(item)) sessions[i].outfit_version++;
 		}
+		for (auto& [id, bag] : dropped_bags) std::erase_if(bag.contents, [&](const rpg::ItemStack& other) { return other.name == item; });
+		clear_empty_bags();
 		raise("CharacterItemRemovedFromInventory", {std::string(player_object), "ITEM_" + item});
 	}
 	else if (const auto seller = character_records.find(last_owner); seller != character_records.end()) std::erase_if(seller->second.goods, [&](const rpg::ItemStack& other) { return other.name == item; });

@@ -17,7 +17,7 @@ namespace
 {
 constexpr uint32_t magic = 0x56415344;
 // 2: heroes have skills. All since the first one can be read.
-constexpr uint32_t format_version = 20;
+constexpr uint32_t format_version = 21;
 constexpr uint32_t first_format_version = 1;
 constexpr uint32_t skill_version = 2;
 constexpr uint32_t marker_version = 3;
@@ -38,6 +38,7 @@ constexpr uint32_t destruction_version = 17;
 constexpr uint32_t escort_version = 18;
 constexpr uint32_t staging_version = 19;
 constexpr uint32_t weapon_version = 20;
+constexpr uint32_t bag_version = 21;
 constexpr std::size_t header_size = 3 * sizeof(uint32_t) + sizeof(uint32_t);
 
 void require(bool is_valid)
@@ -323,6 +324,12 @@ void transfer(Archive& archive, ShownPath& value)
 }
 
 template<class Archive>
+void transfer(Archive& archive, DroppedBag& value)
+{
+	transfer_all(archive, value.level_directory, value.position, value.contents);
+}
+
+template<class Archive>
 void transfer(Archive& archive, Timer& value)
 {
 	transfer_all(archive, value.name, value.end_tick);
@@ -423,6 +430,7 @@ void transfer(Archive& archive, SaveData& value)
 	if (archive.version >= countdown_version) transfer_all(archive, value.countdown, value.crews, value.watchers);
 	if (archive.version >= escort_version) transfer_all(archive, value.escorts, value.shown_paths);
 	if (archive.version >= staging_version) transfer(archive, value.staging);
+	if (archive.version >= bag_version) transfer(archive, value.dropped_bags);
 }
 
 // FNV-1a; against damage, not against cheating

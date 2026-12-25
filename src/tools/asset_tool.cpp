@@ -876,6 +876,8 @@ private:
 		else if (game.get_trade(1)) partner_input.command = game::PlayerInput::Command{.kind = Kind::CloseTrade};
 		else if (game.get_workshop(1)) partner_input.command = game::PlayerInput::Command{.kind = Kind::CloseWorkshop};
 		else if (game.get_open_shrine(1)) partner_input.command = game::PlayerInput::Command{.kind = Kind::CloseShrine};
+		// now and then, it leaves something behind for the first one
+		else if (partner_random.next_int(0, 200) == 0 && !game.get_hero(1).inventory.get_bag().empty()) partner_input.command = game::PlayerInput::Command{.kind = Kind::Drop, .number = uint32_t(partner_random.next_int(0, int(game.get_hero(1).inventory.get_bag().size()) - 1))};
 		partner_help_count += game.get_help_progress(1).value_or(0.0f) >= 0.99f ? 1 : 0;
 		return partner_input;
 	}

@@ -267,6 +267,10 @@ std::vector<Game::Loot> Game::list_loot(std::size_t player) const
 	{
 		if (!item.debris_file.empty() && has_remains(player, item)) all.push_back({.id = item.id, .position = glm::vec3(get_item_transform(item)[3])});
 	}
+	for (const auto& [id, bag] : dropped_bags)
+	{
+		if (is_here(bag.level_directory)) all.push_back({.id = id, .position = bag.position});
+	}
 	return all;
 }
 

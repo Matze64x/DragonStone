@@ -398,6 +398,7 @@ void GameView::draw_inventory()
 		write(1510.0f, y, is_open ? title_color : bright_color, values[i].second, Alignment::Right);
 	}
 
+	std::string note;
 	const std::vector<rpg::ItemStack>& bag = hero.inventory.get_bag();
 	draw_tabs(list, bag_view, stage.at(766.0f, 97.0f), scale);
 	const Selection selection = draw_items(list, bag_view, bag, {.start = stage.at(800.0f, 173.0f), .cell = {71.0f, 68.5f}, .columns = 10, .rows = 7}, scale, {});
@@ -405,6 +406,11 @@ void GameView::draw_inventory()
 	{
 		described = &bag[*selection.hovered];
 		hovered = std::format("bag{}", *selection.hovered);
+		if (game->can_drop(*described))
+		{
+			note = "Right click: put it down, for anybody to take";
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) input.command = {.kind = Kind::Drop, .number = uint32_t(*selection.hovered), .slot = {}};
+		}
 	}
 	if (selection.clicked)
 	{
@@ -417,7 +423,7 @@ void GameView::draw_inventory()
 	// the red one is a part of the frame
 	if (is_mouse_in(stage.at(1536.0f, 60.0f), stage.at(1576.0f, 100.0f)) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) open_window(Window::None);
 	note_hover(std::move(hovered));
-	if (described) draw_item_description(*described, {});
+	if (described) draw_item_description(*described, note);
 }
 
 void GameView::open_book(const rpg::ItemStack& stack)
@@ -559,7 +565,7 @@ void GameView::draw_container()
 	GameUi::draw(list, ui.find("chest_I8"), stage.at(corner.x, corner.y - 21.0f), scale);
 	draw_line(list, *ui.title, 32.0f * scale, stage.at(corner.x + 455.0f, corner.y + 90.0f), title_color, "Contents", Alignment::Middle);
 	const Selection selection = draw_items(list, container_view, contents, {.start = stage.at(corner.x + 126.0f, corner.y + 120.3f), .cell = {72.0f, 69.2f}, .columns = 9, .rows = 6, .has_lines = false}, scale, {});
-	if (selection.clicked) input.command = {.kind = Kind::Take, .number = uint32_t(*selection.clicked), .slot = {}};
+	if (selection.clicked) input.command = {.kind = Kind::Take, .number = uint32_t(*selection.clicked), .slot = contents[*selection.clicked].prototype};
 	if (draw_plate_button(list, std::format("Take all ({})", context.keys.get_name(KeyAction::TakeAll)), stage.at(corner.x + 340.0f, corner.y + 585.0f), scale)) input.command = {.kind = Kind::TakeAll, .number = 0, .slot = {}};
 	if (draw_close_button(list, stage.at(corner.x + 790.0f, corner.y + 90.0f), 14.0f * scale)) input.command = {.kind = Kind::CloseContainer, .number = 0, .slot = {}};
 	note_hover(selection.hovered ? std::format("container{}", *selection.hovered) : std::string());

@@ -12,6 +12,12 @@
 
 namespace game
 {
+bool Game::is_intro(world::Episode episode, const std::string& level_directory)
+{
+	// in Flames of Vengeance, the class is chosen before the game begins
+	return episode == world::Episode::EgoDraconis && formats::to_lower(level_directory).starts_with("world/004_tutorial/");
+}
+
 bool Game::can_share(uint32_t ignored_players) const
 {
 	return simulation && !level_request && videos.empty() && !creation && !dialog && !message && !cutscene && !camera_shot && is_everybody_calm(ignored_players) && transformations.empty();
@@ -171,11 +177,12 @@ void Game::load(SaveData data)
 	awake_encounters.clear();
 	burns.clear();
 	stuns.clear();
-	// only the hero of the first player is in there; the others stay as they are
+	// only the hero of the first player is in there; the others stay as they are, but for what belongs to the story
 	if (data.heroes.empty()) throw formats::FormatError("The saved game has no hero");
 	heroes.front() = std::move(data.heroes.front());
 	for (std::size_t i = 1; i < heroes.size(); i++)
 	{
+		settle_items(heroes.front(), heroes[i]);
 		if (is_dead(i)) heroes[i].health = float(rpg::get_max_health(heroes[i]));
 	}
 	acting = talker = 0;

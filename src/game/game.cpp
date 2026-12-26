@@ -977,11 +977,12 @@ std::size_t Game::add_player(rpg::Hero hero)
 		if (is_new)
 		{
 			begin_hero();
-			if (heroes.front().level > 1)
-			{
-				set_hero_level(heroes.front().level);
-				equip_hero();
-			}
+			if (heroes.front().level > 1) set_hero_level(heroes.front().level);
+			equip_hero();
+			// what choosing a class in the intro gives
+			constexpr int class_stat_points = 3;
+			constexpr int class_skill_points = 1;
+			if (setup.episode == world::Episode::EgoDraconis) add_to_hero(class_stat_points, class_skill_points, 0);
 		}
 		// whoever comes is well rested
 		rpg::update_bonuses(own_hero(), item_data);

@@ -957,4 +957,18 @@ TEST_CASE("the items of different stories stay apart")
 	game::hand_over(guest, saved);
 	CHECK(list(saved) == Items{"sword:new_sword"});
 	CHECK(list(guest) == Items{"apple:", "handR=sword:guest/old_sword"});
+	// each of them exists only once
+	guest.inventory.add({.prototype = "sword", .name = "new_sword"}, data);
+	game::hand_over(guest, saved);
+	CHECK(saved.inventory.get_bag().size() == 1);
+}
+
+TEST_CASE("nobody else can play in the intro")
+{
+	const auto is_intro = [](world::Episode episode, const std::string& level) { return game::Game::is_intro(episode, level); };
+	CHECK(is_intro(world::Episode::EgoDraconis, "World/004_Tutorial/Main"));
+	CHECK(is_intro(world::Episode::EgoDraconis, "world/004_tutorial/subregions/Tut_House"));
+	CHECK_FALSE(is_intro(world::Episode::EgoDraconis, "World/BrokenValley_2/Main"));
+	CHECK_FALSE(is_intro(world::Episode::EgoDraconis, ""));
+	CHECK_FALSE(is_intro(world::Episode::FlamesOfVengeance, "World/004_Tutorial/Main"));
 }

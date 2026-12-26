@@ -289,6 +289,9 @@ public:
 
 	// not while something goes on that isn't saved, such as a fight or a dialog
 	bool can_save() const { return can_share(0); }
+	// The story's beginning, where the hero is created and chooses a class. Nobody else can play there.
+	bool is_intro() const { return is_intro(setup.episode, level_request ? level_request->level_directory : level_name); }
+	static bool is_intro(world::Episode episode, const std::string& level_directory);
 	// The same for take_snapshot(). What the players of these bits do doesn't matter, as they are gone.
 	bool can_share(uint32_t ignored_players) const;
 	// Whether the game should be saved now, as the story has got further. Only once for each time.
@@ -1126,6 +1129,7 @@ private:
 	void call_remove_items(Values parameters);
 	void call_add_experience(Values parameters);
 	void call_set_skill_level(Values parameters);
+	void change_stat(int rpg::Stats::* stat, int value);
 	void call_add_stat_points(Values parameters);
 	void call_add_skill_points(Values parameters);
 	void call_set_vitality(Values parameters);

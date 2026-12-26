@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -46,6 +47,7 @@
 #include "formats/xml_document.hpp"
 #include "game/game.hpp"
 #include "game/packets.hpp"
+#include "game/visitors.hpp"
 #include "model/animation.hpp"
 #include "model/character_library.hpp"
 #include "model/loader.hpp"
@@ -840,7 +842,7 @@ private:
 			rpg::Hero hero = one.get_hero(0);
 			hero.skills["mindread"] = std::max(rpg::get_learned_level(hero, "mindread"), 1);
 			one.set_hero(std::move(hero));
-			if (has_partner && one.get_player_count() == 1) one.add_player(one.get_hero(0));
+			if (has_partner && one.get_player_count() == 1) one.add_player(game::prepare_visit(one.get_hero(0), one.get_item_data()));
 		});
 		finish_talk();
 	}
@@ -980,7 +982,18 @@ private:
 			follow(place);
 			load_count++;
 			// everything has to be as it was
-			if (!game.is_dead(0) && game::write_save(game.save()) == *last_save) continue;
+			// except for the copies of enemies, which are only there for several players, and the order of the items
+			const auto simplify = [](game::SaveData data)
+			{
+				std::erase_if(data.characters, [](const game::SaveData::Present& present) { return present.name.contains("/copy/"); });
+				// what somebody else carries of the story comes last, in the order of that one's bag
+				rpg::Inventory& inventory = data.heroes.at(0).inventory;
+				std::vector<rpg::ItemStack> bag = inventory.get_bag();
+				std::ranges::sort(bag, {}, [](const rpg::ItemStack& stack) { return std::tie(stack.name, stack.prototype, stack.amount); });
+				inventory = rpg::Inventory(std::move(bag), inventory.get_worn());
+				return game::write_save(data);
+			};
+			if (!game.is_dead(0) && simplify(game.save()) == simplify(game::read_save(*last_save))) continue;
 			problems.insert(std::format("A game that was saved in {} isn't the same after loading", level.name));
 			endless_count++;
 		}

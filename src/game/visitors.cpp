@@ -88,7 +88,9 @@ void hand_over(rpg::Hero& from, rpg::Hero& to)
 	change_items(from, [&](const rpg::ItemStack& stack)
 	{
 		if (!is_of_this_story(stack)) return true;
-		bag.push_back(stack);
+		// each of them exists only once
+		const bool is_known = std::ranges::contains(bag, stack.name, &rpg::ItemStack::name) || std::ranges::any_of(to.inventory.get_worn(), [&](const auto& worn) { return worn.second.name == stack.name; });
+		if (!is_known) bag.push_back(stack);
 		return false;
 	});
 	to.inventory = rpg::Inventory(std::move(bag), to.inventory.get_worn());

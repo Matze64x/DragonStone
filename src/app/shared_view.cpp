@@ -34,6 +34,7 @@ void draw_shaded(ImDrawList& list, ImFont& font, float size, ImVec2 place, ImU32
 void GameView::open_to_others(bool only_here)
 {
 	if (shared) return;
+	if (game->is_intro()) return game->show_notice("Others can join as soon as you have left Farglow, where the story begins.");
 	try
 	{
 		shared = std::make_unique<coop::SharedGame>(make_rules(files), context.settings.player_name, net::default_port, only_here);

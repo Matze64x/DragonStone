@@ -1070,7 +1070,16 @@ void Game::call_add_experience(Values parameters)
 
 void Game::call_set_skill_level(Values parameters)
 {
-	if (get_name(parameters, 0) == player_name) for_everyone([&] { rpg::give_skill_level(own_hero(), skill_data, get_text(parameters, 1), get_integer(parameters, 2)); });
+	if (get_name(parameters, 0) != player_name) return;
+	const std::string name = get_text(parameters, 1);
+	const int new_level = get_integer(parameters, 2);
+	const int change = new_level - rpg::get_learned_level(own_hero(), name);
+	// others may know more about it already
+	for_everyone([&]
+	{
+		const int known = rpg::get_learned_level(own_hero(), name);
+		rpg::give_skill_level(own_hero(), skill_data, name, change > 0 ? std::max(known, new_level) : std::max(known + change, 0));
+	});
 }
 
 void Game::call_add_stat_points(Values parameters)
@@ -1083,29 +1092,39 @@ void Game::call_add_skill_points(Values parameters)
 	for_everyone([&] { own_hero().skill_points += std::max(get_integer(parameters, 1), 0); });
 }
 
+void Game::change_stat(int rpg::Stats::* stat, int value)
+{
+	// nobody gets further in the intro, so this is a hero who has played in the stories of others and doesn't have to begin again
+	constexpr int max_intro_level = 3;
+	if (is_intro() && own_hero().level > max_intro_level) return;
+	// what it is for the others as well, who may have other stats
+	const int change = std::max(value, 0) - own_hero().stats.*stat;
+	for_everyone([&] { own_hero().stats.*stat = std::max(own_hero().stats.*stat + change, 0); });
+}
+
 void Game::call_set_vitality(Values parameters)
 {
-	own_hero().stats.vitality = std::max(get_integer(parameters, 1), 1);
+	change_stat(&rpg::Stats::vitality, get_integer(parameters, 1));
 }
 
 void Game::call_set_strength(Values parameters)
 {
-	own_hero().stats.strength = std::max(get_integer(parameters, 1), 1);
+	change_stat(&rpg::Stats::strength, get_integer(parameters, 1));
 }
 
 void Game::call_set_dexterity(Values parameters)
 {
-	own_hero().stats.dexterity = std::max(get_integer(parameters, 1), 1);
+	change_stat(&rpg::Stats::dexterity, get_integer(parameters, 1));
 }
 
 void Game::call_set_intelligence(Values parameters)
 {
-	own_hero().stats.intelligence = std::max(get_integer(parameters, 1), 1);
+	change_stat(&rpg::Stats::intelligence, get_integer(parameters, 1));
 }
 
 void Game::call_set_spirit(Values parameters)
 {
-	own_hero().stats.spirit = std::max(get_integer(parameters, 1), 1);
+	change_stat(&rpg::Stats::spirit, get_integer(parameters, 1));
 }
 
 void Game::call_register_trigger(Values parameters)

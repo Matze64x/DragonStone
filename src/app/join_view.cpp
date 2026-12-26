@@ -39,6 +39,12 @@ JoinView::JoinView(const formats::GameFiles& files, MenuContext& context, const 
 			own_save.heroes.emplace_back();
 		}
 		else own_save = game::read_save(read_file(save));
+		if (game::Game::is_intro(own_save.episode, own_save.place.level_directory))
+		{
+			error = "This hero has to leave Farglow first, where the story begins";
+			has_ended = true;
+			return;
+		}
 		if (context.settings.player_key == 0)
 		{
 			std::random_device random;

@@ -37,6 +37,8 @@ struct Fighter
 };
 
 Fighter make_fighter(const world::CombatValues& values);
+// What a character would be like if it had this level, if that is higher than its own. It gives as much as before.
+world::CombatValues raise_level(world::CombatValues values, int level);
 // with what the hero has learned, and what works at the moment
 Fighter make_fighter(const Hero& hero, const world::ItemData& data, const world::SkillData& skills);
 // how much of a blow the armor holds off, from 0 to 1

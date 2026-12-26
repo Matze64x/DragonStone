@@ -49,6 +49,25 @@ Fighter make_fighter(const world::CombatValues& values)
 	return fighter;
 }
 
+world::CombatValues raise_level(world::CombatValues values, int level)
+{
+	const int before = values.level;
+	// dummies for training have none
+	if (before < 1 || level <= before) return values;
+	values.level = level;
+	// how the values of those in the levels grow, see docs/formats/encounters.md
+	const float gained = float(level - before);
+	for (float* const stat : {&values.vitality, &values.strength, &values.dexterity, &values.intelligence}) *stat += gained;
+	constexpr float extra_health_per_level = 14.0f;
+	values.extra_health += extra_health_per_level * gained;
+	constexpr float first_damage = 4.0f;
+	const float damage_factor = (float(level) + first_damage) / (float(before) + first_damage);
+	for (int* const damage : {&values.min_melee_damage, &values.max_melee_damage, &values.min_ranged_damage, &values.max_ranged_damage, &values.min_magic_damage, &values.max_magic_damage}) *damage = int(std::lround(float(*damage) * damage_factor));
+	const float armor_factor = float(level) / float(before);
+	for (int* const armor : {&values.melee_armor, &values.ranged_armor, &values.magic_armor}) *armor = int(std::lround(float(*armor) * armor_factor));
+	return values;
+}
+
 Fighter make_fighter(const Hero& hero, const world::ItemData& data, const world::SkillData& skills)
 {
 	const Range damage = get_damage(hero, data);

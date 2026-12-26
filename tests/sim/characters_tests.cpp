@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <string>
@@ -490,6 +491,40 @@ TEST_CASE("players smash things, but others don't")
 	world.characters->shoot(0, {0.0f, 1.0f, 0.0f}, {.kind = rpg::DamageKind::Magic}, 4.0f);
 	world.run(1.0f, players);
 	CHECK(get_broken() == std::vector<std::string>{"crate", "urn"});
+}
+
+TEST_CASE("weak enemies are as strong as each of the players who fight with them")
+{
+	TestWorld world;
+	add_enemy(world, "Goblin", {0.0f, 1.2f, 0.0f}, "");
+	const std::vector<glm::vec3> players{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+	world.run(0.1f, players);
+	constexpr rpg::Range damage{.min = 20, .max = 20};
+	world.characters->set_player_fighter(0, {.level = 1, .melee_damage = damage});
+	world.characters->set_player_fighter(1, {.level = 11, .melee_damage = damage});
+	const float health = world.get(0).max_health;
+	world.characters->strike(0, 1.3f, 1.0f);
+	CHECK(world.get(0).health == health - 20.0f);
+	// for the stronger one, it has ten levels more
+	const float raised_health = health + 10.0f * (4.0f + 4.0f + 14.0f);
+	world.characters->strike(1, 1.3f, 1.0f);
+	CHECK(std::abs(world.get(0).health - (health - 20.0f - 20.0f * health / raised_health)) < 0.01f);
+	// also when it strikes
+	world.characters->take_reports();
+	const auto get_damage = [&](sim::CharacterId player)
+	{
+		// the other one isn't in the way
+		std::vector<glm::vec3> places(2, glm::vec3(0.0f, 50.0f, 0.0f));
+		places[std::size_t(player)] = glm::vec3(0.0f);
+		world.run(0.1f, places);
+		world.characters->take_reports();
+		world.characters->shoot(sim::Characters::to_id(0), {0.0f, -1.0f, 0.0f}, {.kind = rpg::DamageKind::Melee}, 0.0f, player);
+		world.run(0.5f, places);
+		return sum_damage(world.characters->take_reports(), player);
+	};
+	const float weak = get_damage(0);
+	CHECK(weak > 0.0f);
+	CHECK(get_damage(1) > weak * 2.0f);
 }
 
 TEST_CASE("a player strikes what is in front until it dies")

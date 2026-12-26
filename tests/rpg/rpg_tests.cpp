@@ -526,3 +526,19 @@ TEST_CASE("a strong body and will shorten what is bad")
 	hero.bonuses.points["indomitablewillflatmods"] = -1000.0f;
 	CHECK(rpg::get_will_resistance(hero) == 0.0f);
 }
+
+TEST_CASE("characters of a higher level are like those that have it from the beginning")
+{
+	const world::CombatValues low{.level = 6, .vitality = 6.0f, .strength = 6.0f, .extra_health = 84.0f, .min_melee_damage = 6, .max_melee_damage = 10, .melee_armor = 3, .experience = 120};
+	const world::CombatValues high = rpg::raise_level(low, 26);
+	CHECK(high.level == 26);
+	CHECK(rpg::make_fighter(high).max_health == 4.0f + 26.0f * (4.0f + 4.0f + 14.0f));
+	CHECK(high.min_melee_damage == 18);
+	CHECK(high.max_melee_damage == 30);
+	CHECK(high.melee_armor == 13);
+	// what they give stays the same
+	CHECK(high.experience == 120);
+	// nobody gets weaker
+	CHECK(rpg::raise_level(low, 3).level == 6);
+	CHECK(rpg::make_fighter(rpg::raise_level({.level = 0, .extra_health = -100.0f}, 20)).max_health == 1.0f);
+}

@@ -314,6 +314,8 @@ public:
 	// Hits all enemies in front of the attacker, or around it. Returns how many.
 	std::size_t strike(CharacterId attacker, float reach, const Impact& impact, bool is_all_around = false);
 	std::size_t strike(CharacterId attacker, float reach, float strength) { return strike(attacker, reach, Impact{.strength = strength}); }
+	// What it is like against somebody stronger who is a player or serves one; nothing if that changes nothing. So each of the players has an equal fight with it, whoever else is there.
+	std::optional<rpg::Fighter> raise(CharacterId id, CharacterId opponent) const;
 	void hit(CharacterId attacker, CharacterId victim, const Impact& impact);
 	void add_condition(CharacterId attacker, CharacterId victim, const Condition& condition);
 	// a place that does something to all enemies in it

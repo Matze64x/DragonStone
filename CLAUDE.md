@@ -32,7 +32,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
   `is_supported` in `rpg/skills.cpp` lists those that work.
 - `src/sim`: what happens in a level (`Simulation`), 60 ticks per second, only from the inputs of the players. The game's own Lua scripts tell the characters what to do
   (`ScriptHost` runs them, `Characters` has the functions that they call; docs/formats/scripts.md). Uses Jolt for collisions and
-  Recast to find ways (`Navigation`), which only its `.cpp` files include. How characters fight is in `fights.cpp`; blows happen when the animations say so. Without vkte.
+  Recast to find ways (`Navigation`), which only its `.cpp` files include. How characters fight is in `fights.cpp`; an enemy of a lower level than a player counts as being of that level in each blow between the two (`Characters::raise`), but gives the experience of its own; blows happen when the animations say so. Without vkte.
 - `src/story`: `StoryMachine` runs the rules of the original's compiled story (docs/formats/osiris.md). It knows nothing about the game but what `StoryHost` tells.
 - `src/game`: `Game` is the whole campaign without a picture: the current level's simulation, the story (`story_calls.cpp` has what it can tell the game to do), dialogs, quests, and what
   is kept about characters and items while the players are elsewhere. There may be several players: what one of them does at the moment is in its `Session`, `acting` is the one whose deed is looked at

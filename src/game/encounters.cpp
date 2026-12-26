@@ -119,6 +119,7 @@ void Game::begin_encounter(const std::string& point)
 		characters.add(std::move(*enemy));
 	}
 	add_copies();
+	fit_levels();
 }
 
 void Game::tick_encounters()

@@ -53,6 +53,7 @@ std::size_t Characters::add(world::Character source)
 	character.state.position = character.source.position;
 	character.state.yaw = get_yaw(character.source.direction);
 	character.running_speed = character.source.running_speed;
+	character.own_combat = character.source.combat;
 	character.fighter = rpg::make_fighter(character.source.combat);
 	if (character.source.building) character.fighter.max_health = character.source.building->health;
 	character.state.health = character.state.max_health = character.fighter.max_health;
@@ -75,6 +76,20 @@ std::optional<std::size_t> Characters::find_index(const std::string& name) const
 void Characters::set_on_stage(std::size_t character, bool is_on_stage)
 {
 	characters.at(character).state.is_on_stage = is_on_stage;
+}
+
+void Characters::set_min_level(std::size_t index, int level)
+{
+	Character& character = characters.at(index);
+	const world::CombatValues& own = character.own_combat;
+	// Buildings have no levels. Small animals don't become monsters.
+	if (character.source.building || (own.level <= 1 && own.experience <= 0)) return;
+	if (own.level < 1 || std::max(own.level, level) == character.source.combat.level) return;
+	character.source.combat = rpg::raise_level(own, level);
+	const float part = character.state.health / character.state.max_health;
+	character.fighter = rpg::make_fighter(character.source.combat);
+	character.state.max_health = character.fighter.max_health;
+	character.state.health = character.state.max_health * part;
 }
 
 void Characters::set_script(std::size_t index, const std::string& script)

@@ -606,7 +606,7 @@ void Characters::shoot_flight_weapon(const Character& character, glm::vec3 start
 	Impact fire = impact;
 	fire.kind = rpg::DamageKind::Magic;
 	fire.strength = 0.0f;
-	fire.extra_damage = weapon.damage;
+	fire.extra_damage = weapon.damage * get_growth(character);
 	const std::size_t count = projectiles.size();
 	shoot_from(to_id(std::size_t(&character - characters.data())), start, aim / length + error, std::max(weapon.speed, 1.0f), fire, 0.0f);
 	if (projectiles.size() > count) projectiles.back().end_tick = get_tick_in(double(weapon.seconds));
@@ -623,7 +623,7 @@ Impact Characters::make_shot(const Character& character, const Attack& attack)
 	};
 	if (attack.kind == Attack::Kind::Spell)
 	{
-		if (attack.power) impact.extra_damage = attack.power->damage;
+		if (attack.power) impact.extra_damage = attack.power->damage * get_growth(character);
 		// how much of a usual blow it does in all of its time
 		constexpr float lasting_part = 0.6f;
 		const float damage = float(character.fighter.magic_damage.min + character.fighter.magic_damage.max) / 2.0f * lasting_part;
@@ -642,29 +642,11 @@ Impact Characters::make_shot(const Character& character, const Attack& attack)
 	return impact;
 }
 
-std::optional<rpg::Fighter> Characters::raise(CharacterId id, CharacterId opponent) const
-{
-	const Character* const character = find(id);
-	const rpg::Fighter* const other = find_fighter(opponent);
-	if (!character || !other || character->source.building || serves_players(id) || (find(opponent) && !serves_players(opponent)) || other->level <= character->fighter.level) return std::nullopt;
-	return rpg::make_fighter(rpg::raise_level(character->source.combat, other->level));
-}
-
 void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& impact)
 {
-	const rpg::Fighter* attacking = find_fighter(attacker);
-	const rpg::Fighter* defending = find_fighter(victim);
+	const rpg::Fighter* const attacking = find_fighter(attacker);
+	const rpg::Fighter* const defending = find_fighter(victim);
 	if (!attacking || !defending || !can_be_target(victim) || evades(victim)) return;
-	// nobody is weaker than the player that it fights with
-	const std::optional<rpg::Fighter> raised_attacker = raise(attacker, victim);
-	const std::optional<rpg::Fighter> raised_victim = raise(victim, attacker);
-	const auto get_middle = [](const rpg::Range& range) { return std::max(float(range.min + range.max) / 2.0f, 1.0f); };
-	// for what isn't part of the usual damage
-	const float damage_factor = raised_attacker ? std::max(get_middle(raised_attacker->magic_damage) / get_middle(attacking->magic_damage), 1.0f) : 1.0f;
-	// the health that it has is worth so much more
-	const float health_factor = raised_victim ? raised_victim->max_health / std::max(defending->max_health, 1.0f) : 1.0f;
-	if (raised_attacker) attacking = &*raised_attacker;
-	if (raised_victim) defending = &*raised_victim;
 	if (impact.kind == rpg::DamageKind::Melee && random.next_float() * 100.0f < defending->evasion) return;
 	Character* const character = find(victim);
 	// others have no weaker values than their own
@@ -680,26 +662,23 @@ void Characters::hit(CharacterId attacker, CharacterId victim, const Impact& imp
 	const int weakness = int(get_weakness(victim));
 	weakened.armor = {.melee = weakened.armor.melee - weakness, .ranged = weakened.armor.ranged - weakness, .magic = weakened.armor.magic - weakness};
 	rpg::Blow blow;
-	if (impact.strength > 0.0f || impact.extra_damage > 0.0f) blow = rpg::roll_blow(*attacking, weakened, impact.kind, impact.strength, random, impact.extra_damage * damage_factor - get_weakness(attacker));
-	const float toughness = character ? character->strength * health_factor : 1.0f;
-	std::optional<Condition> condition = impact.condition;
-	if (condition && condition->kind == Condition::Kind::Burning) condition->value *= damage_factor / health_factor;
+	if (impact.strength > 0.0f || impact.extra_damage > 0.0f) blow = rpg::roll_blow(*attacking, weakened, impact.kind, impact.strength, random, impact.extra_damage - get_weakness(attacker));
 	const bool is_deadly = character && character->can_be_hurt && character->can_die && character->state.health < character->state.max_health * impact.deadly_part;
-	if (is_deadly) blow = {.damage = std::max(character->state.health * toughness, blow.damage), .is_critical = true};
+	if (is_deadly) blow = {.damage = std::max(character->state.health * character->strength, blow.damage), .is_critical = true};
 	reports.push_back({.kind = Report::Kind::Blow, .victim = victim, .attacker = attacker, .blow = blow});
 	if (!character)
 	{
-		if (condition && random.next_float() * 100.0f < condition->chance) reports.push_back({.kind = Report::Kind::Condition, .victim = victim, .attacker = attacker, .condition = condition});
+		if (impact.condition && random.next_float() * 100.0f < impact.condition->chance) reports.push_back({.kind = Report::Kind::Condition, .victim = victim, .attacker = attacker, .condition = impact.condition});
 		return;
 	}
-	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage / toughness, character->can_die ? 0.0f : 1.0f);
+	if (character->can_be_hurt) character->state.health = std::max(character->state.health - blow.damage / character->strength, character->can_die ? 0.0f : 1.0f);
 	if (character->state.health <= 0.0f) return kill(std::size_t(victim - first_character_id), attacker);
 	const bool is_unnoticed = impact.kind == rpg::DamageKind::Ranged && random.next_float() * 100.0f < attacking->stealth;
 	if (character->mood != Mood::Fighting && !character->is_held && !is_unnoticed) begin_fight(*character, attacker);
-	if (condition) add_condition(attacker, victim, *condition);
+	if (impact.condition) add_condition(attacker, victim, *impact.condition);
 	const bool is_knocked_down = random.next_float() * 100.0f < impact.knockdown_chance;
 	if (is_knocked_down) return stagger(*character, "hit_knockdown");
-	if (tick_count >= character->next_stagger_tick && (blow.damage / toughness >= character->state.max_health * stagger_part || blow.is_critical)) stagger(*character, "hit_front");
+	if (tick_count >= character->next_stagger_tick && (blow.damage / character->strength >= character->state.max_health * stagger_part || blow.is_critical)) stagger(*character, "hit_front");
 }
 
 void Characters::stagger(Character& character, const std::string& name)

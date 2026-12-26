@@ -106,6 +106,30 @@ public:
 				const std::string& command = waiting[next++];
 				tell(tick, std::format("> {}", command));
 				if (command == "kill") kills = true;
+				else if (command == "spare") kills = false;
+				else if (command.starts_with("destroy "))
+				{
+					sim::Characters& characters = *game.get_simulation()->get_characters();
+					for (std::size_t i = 0; i < characters.get_count(); i++)
+					{
+						if (characters.get_source(i).name.contains(command.substr(8))) characters.kill(i, 0);
+					}
+				}
+				else if (command.starts_with("travel ")) game.request_level({.level_directory = command.substr(7)});
+				else if (command == "count")
+				{
+					const sim::Characters& characters = *game.get_simulation()->get_characters();
+					int people = 0;
+					int buildings = 0;
+					for (std::size_t i = 0; i < characters.get_count(); i++)
+					{
+						if (!characters.get_state(i).is_on_stage || characters.get_state(i).is_dead) continue;
+						// only dragons fight with buildings
+						if (characters.get_source(i).building) buildings++;
+						else if (characters.are_enemies(0, sim::Characters::to_id(i))) people++;
+					}
+					tell(tick, std::format("{} enemies and {} buildings", people, buildings));
+				}
 				else if (const int wait = std::atoi(command.c_str()); wait > 0) pause = wait * sim::ticks_per_second;
 				else if (command.starts_with("talk ")) talk_to(game, player, command.substr(5));
 				else if (command == "who")

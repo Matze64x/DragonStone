@@ -1120,6 +1120,11 @@ private:
 	int count_copies(const std::string& name) const;
 	void add_copies();
 	void strengthen_enemies();
+	// nobody is weaker than the strongest hero
+	void fit_levels();
+	// Whether it is there again when the players come back, although they have killed it: nobody whom the story knows by name.
+	bool comes_back(const world::Character& character) const;
+	void revive_enemies(const world::Level& new_level);
 	void call_prevent_encounter(Values parameters);
 	void call_repeat_encounter(Values parameters);
 	void afflict_player(std::size_t player, const sim::Condition& condition);

@@ -26,4 +26,6 @@ level, the damage is up to the level plus 4 and at least 60 % of that, and the e
 
 With several players, each member is there once for each of them (`src/game/copies.cpp`), like the usual enemies that stand in the levels.
 
+Whenever the players enter a level, all of its points have new groups, although the original only lets some of them come back.
+
 The story can forbid a point (`TriggerPreventSpawning`) or let others appear at once (`TriggerForceRespawn`).

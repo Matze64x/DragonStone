@@ -340,10 +340,21 @@ TEST_CASE("enemies that die give experience and leave something behind")
 	CHECK(game.get_simulation()->get_player(0).is_dead);
 	CHECK_FALSE(game.can_save());
 
-	// whoever died isn't there anymore when the players come back
+	// a stronger hero has stronger enemies, which give more
+	const auto get_source = [&](std::size_t character) { return game.get_simulation()->get_characters()->get_source(character); };
+	const float health = get_state(1).max_health;
+	game.set_hero_level(20);
+	for (int i = 0; i < 20; i++) game.tick({});
+	CHECK(get_source(1).combat.level == 20);
+	CHECK(get_source(1).combat.experience > 13 * 20);
+	CHECK(get_state(1).max_health > health * 2.0f);
+	CHECK(get_state(1).health == get_state(1).max_health);
+
+	// whoever died is there again when the players come back
 	game.request_level({.level_directory = "World/Valley/Main"});
 	game.enter(level);
-	CHECK_FALSE(get_state(0).is_on_stage);
+	CHECK(get_state(0).is_on_stage);
+	CHECK_FALSE(get_state(0).is_dead);
 	CHECK(get_state(1).is_on_stage);
 
 	game.load(game::read_save(save));
@@ -436,12 +447,14 @@ TEST_CASE("groups of enemies appear near the players and stay dead")
 	CHECK(characters->get_source(0).title == "Angry Imp");
 	CHECK(characters->get_source(0).combat.level == 20);
 
-	// and when the players come back
+	// but others are there when the players come back
 	other.request_level({.level_directory = "World/Valley/Main"});
 	other.enter(level);
 	read_messages(other);
 	wait(other);
-	CHECK(other.get_simulation()->get_characters()->get_count() == 1);
+	CHECK(other.get_simulation()->get_characters()->get_count() == 2);
+	CHECK_FALSE(other.get_simulation()->get_characters()->get_state(0).is_dead);
+	CHECK_FALSE(other.get_simulation()->get_characters()->get_state(1).is_dead);
 
 	// with two players, everybody is there twice, but gives as much as before
 	game::Game shared(files, {});
@@ -1062,4 +1075,36 @@ TEST_CASE("everybody chooses an own way in the intro")
 	CHECK(game.get_hero(0).stat_points == 0);
 	choose(2, rpg::Path::Wizard);
 	CHECK(game.get_hero(2).stats.intelligence == 0);
+}
+
+TEST_CASE("whom the story knows stays dead")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_character = [](const std::string& name, int number)
+	{
+		TestElement character = make_item(name, "Troll", number);
+		character.name = "Character";
+		return character;
+	};
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story(Action{.name = "CharacterStopEffect", .arguments = {"CHARACTER_Known_Troll"}})},
+		{episode + "rpgstats_characterprototypes.xml", make_xml(make_element("Characters", {}, {make_element("Character", {{"UUID", "Troll"}})}))},
+		{episode + "Regions\\Valley\\Characters\\a.xml", make_xml(make_element("CRpgStats_V2_CharacterManager", {}, {make_character("Known_Troll", 1), make_character("Other_Troll", 5)}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	const world::Level level = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	game.enter(level);
+	read_messages(game);
+	REQUIRE(game.get_simulation()->get_characters()->get_count() == 2);
+	for (std::size_t i = 0; i < 2; i++) game.get_simulation()->get_characters()->kill(i, sim::no_character);
+	game.tick({});
+	game.request_level({.level_directory = "World/Valley/Main"});
+	game.enter(level);
+	const sim::Characters& characters = *game.get_simulation()->get_characters();
+	for (std::size_t i = 0; i < 2; i++) CHECK(characters.get_state(i).is_on_stage == (characters.get_source(i).name == "Other_Troll"));
 }

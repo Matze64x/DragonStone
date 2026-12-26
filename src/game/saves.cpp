@@ -258,6 +258,7 @@ void Game::bring_back_characters()
 			if (prototype != character_prototypes.end()) created_characters.insert(present.name);
 			update_character(present.name);
 		}
+		fit_levels();
 		characters.set_on_stage(*character, true);
 		characters.restore(*character, present.memory);
 	}

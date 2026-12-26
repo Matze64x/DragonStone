@@ -1171,9 +1171,7 @@ void GameView::draw_enemy_frame()
 	GameUi::draw(list, right, at(width - right.width, 0.0f), scale);
 	constexpr float name_y = 53.0f;
 	constexpr float text_size = 27.0f;
-	// that at which it fights with this player
-	const int shown_level = all.are_enemies(sim::CharacterId(own_player), sim::Characters::to_id(*enemy)) ? std::max(source.combat.level, game->get_hero(own_player).level) : source.combat.level;
-	const std::string level = source.building ? std::string() : std::to_string(shown_level);
+	const std::string level = source.building ? std::string() : std::to_string(source.combat.level);
 	draw_line(list, *ui.title, text_size * scale, at(42.0f, name_y), text_color, source.title.empty() ? "Enemy" : source.title, Alignment::Left, (level.empty() ? 356.0f : 300.0f) * scale);
 	if (!level.empty()) draw_line(list, *ui.title, text_size * scale, at(width - 42.0f, name_y), text_color, level, Alignment::Right);
 }

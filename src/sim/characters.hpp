@@ -266,6 +266,8 @@ public:
 	void cancel_orders(std::size_t character);
 	// besides turning around
 	bool has_order(std::size_t character) const;
+	// Makes it as strong as others of this level, or as it is by itself if that is more. It keeps the part of its health.
+	void set_min_level(std::size_t character, int level);
 	// it can take so many times more
 	void set_strength(std::size_t character, float strength) { characters.at(character).strength = strength; }
 	// since the last call
@@ -314,8 +316,6 @@ public:
 	// Hits all enemies in front of the attacker, or around it. Returns how many.
 	std::size_t strike(CharacterId attacker, float reach, const Impact& impact, bool is_all_around = false);
 	std::size_t strike(CharacterId attacker, float reach, float strength) { return strike(attacker, reach, Impact{.strength = strength}); }
-	// What it is like against somebody stronger who is a player or serves one; nothing if that changes nothing. So each of the players has an equal fight with it, whoever else is there.
-	std::optional<rpg::Fighter> raise(CharacterId id, CharacterId opponent) const;
 	void hit(CharacterId attacker, CharacterId victim, const Impact& impact);
 	void add_condition(CharacterId attacker, CharacterId victim, const Condition& condition);
 	// a place that does something to all enemies in it
@@ -463,6 +463,8 @@ private:
 	{
 		world::Character source;
 		rpg::Fighter fighter;
+		// at its own level
+		world::CombatValues own_combat;
 		std::size_t faction = 0;
 		Mood mood = Mood::Calm;
 		CharacterId enemy = no_character;
@@ -610,6 +612,8 @@ private:
 	std::string find_variant(const Character& character, const std::string& name) const;
 	void begin_attack(Character& character, Attack& attack, const std::string& animation, uint64_t& end_tick);
 	// what somebody throws or shoots
+	// how much more damage it does than at its own level, for what isn't part of its values
+	static float get_growth(const Character& character) { return float(character.source.combat.level + 4) / float(character.own_combat.level + 4); }
 	static Impact make_shot(const Character& character, const Attack& attack);
 	void launch(Projectile projectile, glm::vec3 direction);
 	void stagger(Character& character, const std::string& animation);

@@ -11,6 +11,7 @@
 
 #include "formats/text.hpp"
 #include "game/game.hpp"
+#include "world/buildings.hpp"
 
 namespace game
 {
@@ -33,10 +34,12 @@ std::unordered_set<std::string> find_story_characters(const formats::OsirisStory
 	const auto add = [&](const formats::OsirisStory::Value& value)
 	{
 		constexpr std::string_view start = "character_";
+		constexpr std::string_view building = "building_";
 		const std::string* const text = std::get_if<std::string>(&value);
 		if (!text) return;
 		const std::string name = formats::to_lower(*text);
 		if (name.starts_with(start)) names.insert(name.substr(start.size()));
+		if (name.starts_with(building)) names.insert(std::string(world::building_start) + name.substr(building.size()));
 	};
 	const auto add_calls = [&](const std::vector<formats::OsirisStory::Call>& calls)
 	{
@@ -139,6 +142,61 @@ void Game::add_copies()
 			equip(*copy);
 			characters.add(std::move(*copy));
 		}
+	}
+}
+
+void Game::fit_levels()
+{
+	// The strongest hero counts; the others are carried. Those who don't fight for the players all grow alike, so nothing changes between them.
+	const int strongest = std::ranges::max(heroes, {}, &rpg::Hero::level).level;
+	sim::Characters& characters = *simulation->get_characters();
+	for (std::size_t i = 0; i < characters.get_count(); i++)
+	{
+		if (!characters.serves_players(sim::Characters::to_id(i))) characters.set_min_level(i, strongest);
+	}
+}
+
+bool Game::comes_back(const world::Character& character) const
+{
+	const std::string name = formats::to_lower(character.name);
+	if (!character.dialog.empty() || story_characters.contains(name)) return false;
+	// something for the story still lies there
+	const auto body = item_records.find(get_body_id(name));
+	return body == item_records.end() || std::ranges::all_of(body->second.contents, [](const rpg::ItemStack& stack) { return stack.name.empty(); });
+}
+
+void Game::revive_enemies(const world::Level& new_level)
+{
+	const auto forget_body = [&](const std::string& name)
+	{
+		item_records.erase(get_body_id(name));
+		for (Session& session : sessions) session.contents.erase(get_body_id(name));
+	};
+	for (const world::Character& character : new_level.characters)
+	{
+		const std::string name = formats::to_lower(character.name);
+		if (const auto record = character_records.find(name); record != character_records.end() && record->second.is_dead && comes_back(character))
+		{
+			record->second.is_dead = false;
+			forget_body(name);
+		}
+		// the copies are made again
+		for (int i = 1; i <= max_copy_count; i++)
+		{
+			if (character_records.erase(make_copy_name(name, i)) > 0) forget_body(make_copy_name(name, i));
+		}
+	}
+	for (const auto& [name, point] : triggers.encounter_points)
+	{
+		const auto record = encounters.find(name);
+		if (record == encounters.end() || !record->second.choice || record->second.is_prevented || formats::to_lower(point.level_directory) != formats::to_lower(new_level.name)) continue;
+		for (const std::string& enemy : list_encounter_enemies(name))
+		{
+			forget_body(enemy);
+			for (int i = 1; i <= max_copy_count; i++) forget_body(make_copy_name(enemy, i));
+		}
+		// others may come this time
+		repeat_encounter(name);
 	}
 }
 

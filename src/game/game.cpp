@@ -163,6 +163,8 @@ void Game::enter(const world::Level& new_level)
 	transformations.clear();
 	// they stay behind
 	if (!is_return) summons.clear();
+	if (!is_return) revive_enemies(new_level);
+	fit_levels();
 	// what the story did to them while nobody was here
 	std::vector<std::string> names;
 	for (const auto& [name, record] : character_records) names.push_back(name);
@@ -170,6 +172,7 @@ void Game::enter(const world::Level& new_level)
 	bring_back_characters();
 	add_copies();
 	update_escorts();
+	fit_levels();
 	restore_item_places();
 	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
 	for (const world::Item& item : new_level.items)
@@ -329,7 +332,11 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	for_all([&](std::size_t) { tick_hiding(); tick_auras(); });
 	tick_help();
 	constexpr uint64_t strength_interval = 15;
-	if (tick_count % strength_interval == 0) strengthen_enemies();
+	if (tick_count % strength_interval == 0)
+	{
+		fit_levels();
+		strengthen_enemies();
+	}
 	tick_creature();
 	tick_dialogs();
 	tick_timers();

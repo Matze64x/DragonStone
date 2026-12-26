@@ -65,6 +65,7 @@ world::CombatValues raise_level(world::CombatValues values, int level)
 	for (int* const damage : {&values.min_melee_damage, &values.max_melee_damage, &values.min_ranged_damage, &values.max_ranged_damage, &values.min_magic_damage, &values.max_magic_damage}) *damage = int(std::lround(float(*damage) * damage_factor));
 	const float armor_factor = float(level) / float(before);
 	for (int* const armor : {&values.melee_armor, &values.ranged_armor, &values.magic_armor}) *armor = int(std::lround(float(*armor) * armor_factor));
+	values.experience = int(std::lround(double(values.experience) * double(get_kill_experience(level)) / double(get_kill_experience(before))));
 	return values;
 }
 

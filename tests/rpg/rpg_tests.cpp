@@ -536,8 +536,7 @@ TEST_CASE("characters of a higher level are like those that have it from the beg
 	CHECK(high.min_melee_damage == 18);
 	CHECK(high.max_melee_damage == 30);
 	CHECK(high.melee_armor == 13);
-	// what they give stays the same
-	CHECK(high.experience == 120);
+	CHECK(high.experience == 120 * rpg::get_kill_experience(26) / rpg::get_kill_experience(6));
 	// nobody gets weaker
 	CHECK(rpg::raise_level(low, 3).level == 6);
 	CHECK(rpg::make_fighter(rpg::raise_level({.level = 0, .extra_health = -100.0f}, 20)).max_health == 1.0f);

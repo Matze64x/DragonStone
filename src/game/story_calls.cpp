@@ -1072,6 +1072,7 @@ void Game::call_set_skill_level(Values parameters)
 {
 	if (get_name(parameters, 0) != player_name) return;
 	const std::string name = get_text(parameters, 1);
+	if (is_intro() && is_gift_of_path(name)) return;
 	const int new_level = get_integer(parameters, 2);
 	const int change = new_level - rpg::get_learned_level(own_hero(), name);
 	// others may know more about it already
@@ -1094,9 +1095,8 @@ void Game::call_add_skill_points(Values parameters)
 
 void Game::change_stat(int rpg::Stats::* stat, int value)
 {
-	// nobody gets further in the intro, so this is a hero who has played in the stories of others and doesn't have to begin again
-	constexpr int max_intro_level = 3;
-	if (is_intro() && own_hero().level > max_intro_level) return;
+	// There, the story makes the hero an experienced one who then loses everything, and gives the only one that it knows what belongs to the chosen way. We begin with nothing, and see to the ways ourselves.
+	if (is_intro()) return;
 	// what it is for the others as well, who may have other stats
 	const int change = std::max(value, 0) - own_hero().stats.*stat;
 	for_everyone([&] { own_hero().stats.*stat = std::max(own_hero().stats.*stat + change, 0); });
@@ -1177,6 +1177,7 @@ void Game::call_item_set_can_interact(Values parameters)
 
 void Game::call_item_move_to(Values parameters)
 {
+	if (is_intro() && get_name(parameters, 1) == player_name && is_gift_of_path(get_name(parameters, 0))) return;
 	give_item(get_name(parameters, 0), get_name(parameters, 1));
 }
 

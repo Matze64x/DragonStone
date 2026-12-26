@@ -239,8 +239,8 @@ TEST_CASE("up to four play, and whoever starts the program again goes on with th
 	const std::size_t old_one = std::size_t(std::ranges::find(names, "Cleo") - names.begin());
 	REQUIRE(new_one < 4);
 	REQUIRE(old_one < 4);
-	// somebody new isn't weaker than the host
-	CHECK(host.game->get_hero(new_one).level == 9);
+	// everybody keeps the own level
+	CHECK(host.game->get_hero(new_one).level == 1);
 	CHECK(host.game->get_hero(old_one).level == 4);
 	// a fifth one can't join
 	Machine emil = join("Emil", experienced, 4);

@@ -738,10 +738,10 @@ TEST_CASE("quests have rewards to choose from, and points can be given back")
 	CHECK(hero.stats.strength == strength + 1);
 	CHECK(hero.stat_points == points - 1);
 	for (int i = 0; i < 50; i++) tell({.kind = Kind::LowerStat, .number = 1});
-	CHECK(hero.stats.strength == 1);
-	CHECK(hero.stat_points == points + strength - 1);
+	CHECK(hero.stats.strength == 0);
+	CHECK(hero.stat_points == points + strength);
 	tell({.kind = Kind::LowerStat, .number = 99});
-	CHECK(hero.stat_points == points + strength - 1);
+	CHECK(hero.stat_points == points + strength);
 
 	// only what can be used belongs into the bar, and nothing is there twice
 	tell({.kind = Kind::SetSlot, .number = 2, .slot = "item:apple"});
@@ -1003,4 +1003,63 @@ TEST_CASE("nobody else can play in the intro")
 	CHECK_FALSE(is_intro(world::Episode::EgoDraconis, "World/BrokenValley_2/Main"));
 	CHECK_FALSE(is_intro(world::Episode::EgoDraconis, ""));
 	CHECK_FALSE(is_intro(world::Episode::FlamesOfVengeance, "World/004_Tutorial/Main"));
+}
+
+TEST_CASE("everybody chooses an own way in the intro")
+{
+	const std::string episode = "Episodes\\Episode_1_Extended\\";
+	const auto make_weapon = [](const std::string& name) { return make_element("item", {{"UUID", name}, {"ItemType", "Weapon"}, {"ItemSubType", "WeaponSword2H"}, {"CanPickUp", "1"}}, {make_element("preferredslots", {}, {make_element("preferredslot", {{"PreferredSlot", "handR"}})})}); };
+	const TemporaryDirectory directory;
+	const formats::GameFiles files({directory.write("a.dv2", make_archive({
+		{episode + "story\\story.div.osi", make_story()},
+		{episode + "rpgstats_itemprototypes.xml", make_xml(make_element("Items", {}, {make_weapon("EQ_Weapons_Tutorial_Mace"), make_weapon("EQ_Weapons_Tutorial_Sword")}))},
+		{"Scripts\\CoreLibrary.lua", "--"},
+		{"World\\004_Tutorial\\Main\\StaticMeshes.nif", make_level_file()},
+		{"World\\Valley\\Main\\StaticMeshes.nif", make_level_file()}
+	}))});
+	model::TextureCache textures(files);
+	const world::Level intro = world::load_level(files, {}, world::Episode::EgoDraconis, "World/004_Tutorial/Main", textures);
+	const world::Level valley = world::load_level(files, {}, world::Episode::EgoDraconis, "World/Valley/Main", textures);
+	game::Game game(files, {});
+	game.start(game::LevelRequest{.level_directory = "World/004_Tutorial/Main"});
+	game.enter(intro);
+	REQUIRE(game.add_player({}) == 1);
+	REQUIRE(game.is_intro());
+	CHECK(game.get_hero(0).stats.vitality == 0);
+	CHECK(game.get_hero(1).stat_points == 0);
+	const auto count = [&](std::size_t player, const char* weapon) { return game.get_hero(player).inventory.count(weapon); };
+	const auto choose = [&](std::size_t player, rpg::Path path) { game.choose_path(player, path); };
+
+	CHECK_FALSE(game.can_leave_intro());
+	choose(0, rpg::Path::Wizard);
+	CHECK_FALSE(game.can_leave_intro());
+	choose(1, rpg::Path::Wizard);
+	CHECK(game.can_leave_intro());
+	// each has an own weapon
+	CHECK(count(0, "eq_weapons_tutorial_mace") == 1);
+	CHECK(count(1, "eq_weapons_tutorial_mace") == 1);
+	// only one of them changes the mind
+	choose(1, rpg::Path::Warrior);
+	CHECK(game.get_hero(0).path == rpg::Path::Wizard);
+	CHECK(game.get_hero(0).stats.intelligence == 4);
+	CHECK(game.get_hero(1).stats.intelligence == 1);
+	CHECK(game.get_hero(1).stats.strength == 4);
+	CHECK(count(1, "eq_weapons_tutorial_mace") == 0);
+	CHECK(count(1, "eq_weapons_tutorial_sword") == 1);
+	CHECK(count(0, "eq_weapons_tutorial_mace") == 1);
+
+	// it is saved
+	const game::SaveData save = game::read_save(game::write_save(game.save()));
+	CHECK(save.heroes.at(0).path == rpg::Path::Wizard);
+
+	// who comes later or has seen more doesn't have to choose, but gets as much
+	game.request_level({.level_directory = "World/Valley/Main"});
+	game.enter(valley);
+	REQUIRE(game.add_player({}) == 2);
+	CHECK(game.get_hero(2).path == rpg::Path::Finished);
+	CHECK(game.get_hero(2).stat_points == 8);
+	CHECK(game.get_hero(2).level == 1);
+	CHECK(game.get_hero(0).stat_points == 0);
+	choose(2, rpg::Path::Wizard);
+	CHECK(game.get_hero(2).stats.intelligence == 0);
 }

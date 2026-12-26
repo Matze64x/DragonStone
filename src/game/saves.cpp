@@ -185,7 +185,7 @@ void Game::load(SaveData data)
 		settle_items(heroes.front(), heroes[i]);
 		if (is_dead(i)) heroes[i].health = float(rpg::get_max_health(heroes[i]));
 	}
-	acting = talker = 0;
+	acting = talker = last_chooser = 0;
 	// whoever shows them has to look again
 	const uint64_t version = sessions.front().outfit_version + 1;
 	sessions.assign(heroes.size(), {});

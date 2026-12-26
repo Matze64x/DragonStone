@@ -43,7 +43,7 @@ Claude commits here on its own: one self-contained, working change per commit. T
 - `src/coop`: `SharedGame` joins a `Game` with the network: who sits where, what everybody does in a tick, and from which snapshot all go on when somebody comes, leaves or differs. Without a window; its tests use real connections.
   The window's part of it is in `src/app/shared_view.cpp` and `join_view`. To try it out, start one program with `--host` and another one with `--join 127.0.0.1` and its own `--user-data`; the log tells if the games differ.
   Whatever changes the game while others play along has to be a `PlayerInput`, and nothing in `Game` may depend on which hero belongs to this machine.
-  Nobody can join in the intro (`Game::is_intro`), whose story resets the hero's stats. What the story does to the hero is done to everybody, as a change instead of a value where the others may have more.
+  In the intro (`Game::is_intro`), every hero chooses an own way (`paths.cpp`), although the story knows only one; nobody leaves before all have. What the story does to the hero is done to everybody, as a change instead of a value where the others may have more.
   What leads players to another level goes through `Game::ask_to_leave`, which asks the others first; only the story sets `level_request` itself.
 - `src/tools`: `asset_tool` lists, unpacks and verifies the game's files; `asset_tool xml` prints a binary XML file as text, `asset_tool animations` the
   animations of a KFM file or a character with their events.

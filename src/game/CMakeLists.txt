@@ -16,6 +16,7 @@ add_library(game STATIC
 	magic.cpp
 	packets.cpp
 	packets.hpp
+	paths.cpp
 	records.hpp
 	save_file.cpp
 	save_version.hpp

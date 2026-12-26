@@ -8,6 +8,7 @@
 
 #include "formats/byte_reader.hpp"
 #include "formats/error.hpp"
+#include "game/game.hpp"
 #include "game/archive.hpp"
 #include "game/records.hpp"
 
@@ -227,6 +228,16 @@ SaveData read_save(std::span<const std::byte> file)
 	SaveData data;
 	transfer(reader, data);
 	require(reader.is_at_end());
+	if (version < path_version)
+	{
+		for (rpg::Hero& hero : data.heroes)
+		{
+			hero.path = rpg::Path::Finished;
+			if (!Game::is_intro(data.episode, data.place.level_directory)) continue;
+			hero.path = rpg::Path::None;
+			for (const std::string& event : data.global_events) hero.path = Game::find_path(event).value_or(hero.path);
+		}
+	}
 	return data;
 }
 } // namespace game

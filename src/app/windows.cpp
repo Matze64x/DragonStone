@@ -377,7 +377,7 @@ void GameView::draw_inventory()
 		write(786.0f, y, text_color, stats[i].first);
 		// green if something helps at the moment
 		write(1012.0f, y, stats[i].second > own_stats[i] ? IM_COL32(140, 225, 130, 255) : bright_color, std::to_string(stats[i].second), Alignment::Right);
-		const int change = draw_arrows(list, stage.at(stat_circle.x, y - 1.0f), 15.0f * scale, scale * 0.62f, own_stats[i] > 1, hero.stat_points > 0);
+		const int change = draw_arrows(list, stage.at(stat_circle.x, y - 1.0f), 15.0f * scale, scale * 0.62f, own_stats[i] > 0, hero.stat_points > 0);
 		if (change == 0) continue;
 		input.command = {.kind = change > 0 ? Kind::RaiseStat : Kind::LowerStat, .number = uint32_t(i), .slot = {}};
 		context.sounds.post(change > 0 ? "StatUp" : "StatDown");

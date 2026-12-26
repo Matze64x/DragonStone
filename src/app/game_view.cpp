@@ -256,7 +256,6 @@ void GameView::load_game(const std::filesystem::path& path)
 			game->set_hero(std::move(data.heroes.front()));
 			return;
 		}
-		if (shared && game::Game::is_intro(data.episode, data.place.level_directory)) return game->show_notice("Nobody else can play at the beginning of the story.");
 		if (shared && data.episode != game->get_episode()) return game->show_notice("That is another story. The others would have to join again.");
 		if (data.episode != game->get_episode())
 		{

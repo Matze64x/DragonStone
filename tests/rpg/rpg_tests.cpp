@@ -84,7 +84,7 @@ TEST_CASE("what one wears and has learned makes one stronger")
 	const world::ItemData data = make_data();
 	rpg::Hero hero;
 	CHECK(rpg::get_damage(hero, data).max == 2);
-	CHECK(rpg::get_max_health(hero) == 71);
+	CHECK(rpg::get_max_health(hero) == 64);
 	hero.inventory.add({.prototype = "sword"}, data);
 	hero.inventory.add({.prototype = "armor"}, data);
 	hero.inventory.wear(0, data);
@@ -237,10 +237,10 @@ TEST_CASE("potions work over time and only for a while")
 	const int damage = rpg::get_damage(hero, data).min;
 	rpg::consume(hero, data.prototypes["tonic"]);
 	rpg::consume(hero, data.prototypes["tonic"]);
-	CHECK(rpg::get_stats(hero).strength == 11);
+	CHECK(rpg::get_stats(hero).strength == 10);
 	CHECK(rpg::get_damage(hero, data).min == damage + 5);
 	rpg::tick_effects(hero, 3.0f);
-	CHECK(rpg::get_stats(hero).strength == 1);
+	CHECK(rpg::get_stats(hero).strength == 0);
 	CHECK_FALSE(rpg::can_consume(data.prototypes["apple"]));
 }
 
@@ -391,7 +391,7 @@ TEST_CASE("what one wears raises values and skills")
 	while (!hero.inventory.get_bag().empty()) CHECK(hero.inventory.wear(0, data));
 	CHECK(hero.inventory.get_worn().contains("dragon torso"));
 	rpg::update_bonuses(hero, data);
-	CHECK(rpg::get_stats(hero).strength == 11);
+	CHECK(rpg::get_stats(hero).strength == 10);
 	CHECK(rpg::get_max_health(hero) == health + 4 * 7 + 50);
 	CHECK(rpg::get_skill_level(hero, "Fireball") == 2);
 	CHECK(rpg::get_learned_level(hero, "Fireball") == 0);
@@ -441,7 +441,7 @@ TEST_CASE("potions need their ingredients, and enchantments a thing that they fi
 	CHECK(rpg::enchant(hero, data, "handR", 0, "charm"));
 	CHECK_FALSE(rpg::enchant(hero, data, "handR", 0, "charm"));
 	rpg::update_bonuses(hero, data);
-	CHECK(rpg::get_stats(hero).strength == 6);
+	CHECK(rpg::get_stats(hero).strength == 5);
 }
 
 TEST_CASE("lessons raise how far a skill can be learned")

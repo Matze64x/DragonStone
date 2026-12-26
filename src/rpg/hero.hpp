@@ -19,12 +19,12 @@ constexpr int max_level = 60;
 // what a player can raise
 struct Stats
 {
-	int vitality = 1;
-	int strength = 1;
-	int dexterity = 1;
-	int intelligence = 1;
+	int vitality = 0;
+	int strength = 0;
+	int dexterity = 0;
+	int intelligence = 0;
 	// for mana; the original calls it stamina or fatigue in its data
-	int spirit = 1;
+	int spirit = 0;
 };
 
 // something that has been drunk or eaten and still works
@@ -56,6 +56,17 @@ struct Bonuses
 };
 
 // A player's character.
+// what a hero has chosen in the intro
+enum class Path : uint8_t
+{
+	None,
+	Wizard,
+	Ranger,
+	Warrior,
+	// has begun somewhere else, or long ago
+	Finished
+};
+
 struct Hero
 {
 	bool is_female = false;
@@ -72,6 +83,7 @@ struct Hero
 	int dragon_points = 0;
 	int gold = 0;
 	Stats stats;
+	Path path = Path::None;
 	float health = 0.0f;
 	float mana = 0.0f;
 	Inventory inventory;

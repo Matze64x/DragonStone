@@ -52,6 +52,9 @@ public:
 		bool kills = false;
 		std::string followed;
 		bool defends = false;
+		// who does what the commands say
+		std::size_t player = 0;
+		std::string wanted_choice;
 		std::string last_message;
 		bool was_dead = false;
 		std::string last_dialog;
@@ -104,7 +107,7 @@ public:
 				tell(tick, std::format("> {}", command));
 				if (command == "kill") kills = true;
 				else if (const int wait = std::atoi(command.c_str()); wait > 0) pause = wait * sim::ticks_per_second;
-				else if (command.starts_with("talk ")) talk_to(game, command.substr(5));
+				else if (command.starts_with("talk ")) talk_to(game, player, command.substr(5));
 				else if (command == "who")
 				{
 					tell_who(game);
@@ -123,12 +126,25 @@ public:
 					defends = true;
 				}
 				else if (command.starts_with("level ")) game.set_hero_level(std::atoi(command.c_str() + 6));
-				else if (command.starts_with("go ")) go_to(game, command.substr(3));
+				else if (command.starts_with("go ")) go_to(game, player, command.substr(3));
 				else if (command.starts_with("at "))
 				{
 					glm::vec3 position(0.0f);
 					std::istringstream(command.substr(3)) >> position.x >> position.y >> position.z;
-					game.get_simulation()->move_player(0, position, 0.0f);
+					game.get_simulation()->move_player(player, position, 0.0f);
+				}
+				else if (command == "join") game.add_player({});
+				else if (command.starts_with("player ")) player = std::min(std::size_t(std::max(std::atoi(command.c_str() + 7), 0)), game.get_player_count() - 1);
+				else if (command.starts_with("choose ")) wanted_choice = command.substr(7);
+				else if (command == "heroes")
+				{
+					for (std::size_t i = 0; i < game.get_player_count(); i++)
+					{
+						const rpg::Hero& hero = game.get_hero(i);
+						tell(tick, std::format("hero {}: level {}, stats {} {} {} {} {}, {} points, way {}", i, hero.level, hero.stats.vitality, hero.stats.strength, hero.stats.dexterity, hero.stats.intelligence, hero.stats.spirit, hero.stat_points, int(hero.path)));
+						for (const auto& [slot, stack] : hero.inventory.get_worn()) std::println("           {} in {}", stack.prototype, slot);
+						for (const auto& [name, skill_level] : hero.skills) std::println("           {} {}", name, skill_level);
+					}
 				}
 				else if (command == "where")
 				{
@@ -141,7 +157,7 @@ public:
 			const std::string message = game.get_message(0) ? game.get_message(0)->text : std::string();
 			if (std::exchange(last_message, message) != message && !message.empty()) tell(tick, std::format("MESSAGE {}", message.substr(0, 100)));
 			if (std::exchange(was_dead, game.is_dead(0)) != was_dead) tell(tick, was_dead ? "GAME OVER" : "the player lives again");
-			game::PlayerInput input{.skips = true, .choice = 0};
+			game::PlayerInput input{.skips = true, .choice = find_choice(game, wanted_choice)};
 			if (defends)
 			{
 				input.movement = defend(game, followed);
@@ -149,10 +165,16 @@ public:
 				constexpr std::array<uint32_t, 4> slots{6, 0, 7, 0};
 				if (input.movement.attacks && tick % 40 == 0) input.skill = slots[std::size_t(tick / 40) % slots.size()];
 			}
-			game.tick(std::span(&input, 1));
+			if (!wanted_choice.empty() && game.get_dialog())
+			{
+				const std::vector<std::size_t>& choices = game.get_dialog()->get_choices();
+				for (std::size_t i = 0; i < choices.size(); i++) tell(tick, std::format("{} {}", int(i) == *input.choice ? "ANSWER" : "      ", game.get_dialog()->get_dialog().lines[choices[i]].text));
+			}
+			// everybody answers and skips; only the one who talks matters
+			game.tick(std::vector<game::PlayerInput>(game.get_player_count(), input));
 		}
-		const sim::PlayerState& player = game.get_simulation()->get_player(0);
-		std::println("The time is over at {:.1f},{:.1f},{:.1f} in {}{}", player.position.x, player.position.y, player.position.z, level->name, player.is_dragon ? " as a dragon" : "");
+		const sim::PlayerState& state = game.get_simulation()->get_player(0);
+		std::println("The time is over at {:.1f},{:.1f},{:.1f} in {}{}", state.position.x, state.position.y, state.position.z, level->name, state.is_dragon ? " as a dragon" : "");
 	}
 
 	void review_level(const std::string& name)
@@ -269,8 +291,28 @@ private:
 		}
 	}
 
+	// The answer with the text; there may be several, separated by "|", of which the first ones are better. Without any, the last one, which usually says goodbye.
+	static int find_choice(const game::Game& game, const std::string& texts)
+	{
+		if (!game.get_dialog() || texts.empty()) return 0;
+		const std::vector<std::size_t>& choices = game.get_dialog()->get_choices();
+		const auto contains = [&](std::size_t choice, std::string_view text) { return game.get_dialog()->get_dialog().lines[choices[choice]].text.contains(text); };
+		for (const auto part : std::views::split(texts, '|'))
+		{
+			for (std::size_t i = 0; i < choices.size(); i++)
+			{
+				if (contains(i, std::string_view(part.begin(), part.end()))) return int(i);
+			}
+		}
+		for (std::size_t i = choices.size(); i > 0; i--)
+		{
+			if (!contains(i - 1, "[MindRead]")) return int(i - 1);
+		}
+		return 0;
+	}
+
 	// into an area or to a point of the story
-	void go_to(game::Game& game, const std::string& name) const
+	void go_to(game::Game& game, std::size_t player, const std::string& name) const
 	{
 		const auto point = triggers.points.find(formats::to_lower(name));
 		const auto area = triggers.areas.find(formats::to_lower(name));
@@ -282,19 +324,20 @@ private:
 			place.z = (area->second.bottom + area->second.top) / 2.0f;
 		}
 		else return std::println("           there is no {}", name);
-		game.get_simulation()->move_player(0, place, 0.0f);
+		game.get_simulation()->move_player(player, place, 0.0f);
 	}
 
-	static void talk_to(game::Game& game, const std::string& name)
+	static void talk_to(game::Game& game, std::size_t player, const std::string& name)
 	{
 		sim::Characters& characters = *game.get_simulation()->get_characters();
 		const std::optional<std::size_t> character = characters.find_index(name);
 		if (!character) return std::println("           there is no {}", name);
-		game.get_simulation()->move_player(0, characters.get_state(*character).position + glm::vec3(0.0f, -1.2f, 0.1f), 0.0f);
-		const auto target = game.find_target(0);
+		game.get_simulation()->move_player(player, characters.get_state(*character).position + glm::vec3(0.0f, -1.2f, 0.1f), 0.0f);
+		const auto target = game.find_target(player);
 		if (!target || target->kind != game::Target::Kind::Character || target->index != *character) return std::println("           {} can't be talked to ({})", name, game.get_dialog_name(*character));
-		const game::PlayerInput input{.interacts = true};
-		game.tick(std::span(&input, 1));
+		std::vector<game::PlayerInput> inputs(game.get_player_count());
+		inputs[player].interacts = true;
+		game.tick(inputs);
 	}
 
 	static void finish_talk(game::Game& game)

@@ -292,9 +292,14 @@ public:
 
 	// not while something goes on that isn't saved, such as a fight or a dialog
 	bool can_save() const { return can_share(0); }
-	// The story's beginning, where the hero is created and chooses a class. Nobody else can play there.
+	// the story's beginning, where the heroes choose their ways
 	bool is_intro() const { return is_intro(setup.episode, level_request ? level_request->level_directory : level_name); }
 	static bool is_intro(world::Episode episode, const std::string& level_directory);
+	// the way that somebody chooses with an event of the story
+	static std::optional<rpg::Path> find_path(const std::string& event);
+	void choose_path(std::size_t player, rpg::Path path);
+	// whether everybody has chosen one; tells who still has to
+	bool can_leave_intro();
 	// The same for take_snapshot(). What the players of these bits do doesn't matter, as they are gone.
 	bool can_share(uint32_t ignored_players) const;
 	// Whether the game should be saved now, as the story has got further. Only once for each time.
@@ -436,7 +441,7 @@ public:
 	// Whether anything is on its way. Then get_item_transform() changes all the time.
 	bool has_moving_items() const { return !item_moves.empty(); }
 	// Somebody joins, next to the first player. Returns the number of the new one.
-	// One that has nothing at all yet gets the level of the first player, with everything that belongs to it.
+	// One that has nothing at all yet gets what everybody begins with in this story.
 	std::size_t add_player(rpg::Hero hero);
 	std::size_t get_player_count() const { return heroes.size(); }
 	// who chooses in the dialog
@@ -731,6 +736,8 @@ private:
 	std::unique_ptr<DialogPlayer> dialog;
 	// the player who has begun it and chooses; the others watch
 	std::size_t talker = 0;
+	// who has chosen a way in the intro at last, for the effects that follow
+	std::size_t last_chooser = 0;
 	std::vector<std::unique_ptr<DialogPlayer>> remarks;
 	// those that have to wait until a scene is over, or a scene that waits for a talk
 	std::deque<std::string> next_dialogs;
@@ -1092,6 +1099,12 @@ private:
 	void repeat_encounter(const std::string& point);
 	// The enemy with such a name, if it is one of an encounter: "encounter/<point>/<round>/<number>".
 	std::optional<world::Character> make_encounter_enemy(const std::string& name) const;
+	// see paths.cpp; for the acting player
+	void choose_path(rpg::Path path);
+	// for those who play without having seen the intro
+	void finish_path();
+	// whether it is a skill or an item that the story would give to the only hero that it knows
+	static bool is_gift_of_path(const std::string& name);
 	std::vector<std::string> list_encounter_enemies(const std::string& point) const;
 	// a free place next to others of a group, whose numbers begin with 1
 	glm::vec3 find_place_around(glm::vec3 middle, float radius, int number, const std::string& group) const;

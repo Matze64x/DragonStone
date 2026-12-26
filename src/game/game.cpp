@@ -113,6 +113,7 @@ void Game::enter(const world::Level& new_level)
 	for (const std::string& name : std::exchange(next_dialogs, {})) raise("EngineDialogEnds", {std::string(engine_object), name, int32_t(1)});
 	level = &new_level;
 	level_name = new_level.name;
+	for_everyone([&] { finish_path(); });
 	remarks.clear();
 	for (Session& session : sessions)
 	{
@@ -398,6 +399,8 @@ void Game::tick_timers()
 		}
 		const std::string name = std::move(timers[i].name);
 		timers.erase(timers.begin() + std::ptrdiff_t(i));
+		// in the intro, they are about whoever has just chosen a way
+		const ActingGuard guard(*this, is_intro() && last_chooser < heroes.size() ? last_chooser : acting);
 		raise("EngineTimerFinished", {std::string(engine_object), name});
 	}
 	if (hint_name.empty() || tick_count < hint_end_tick) return;
@@ -527,9 +530,21 @@ DialogPlayer::Flags Game::make_flags(const std::string& dialog_name)
 	// those that belong to the dialog begin with a number
 	const auto is_own = [](const std::string& flag) { return flag.contains(';'); };
 	const std::string key = formats::to_lower(dialog_name);
-	return {.is_set = [this, is_own, key](const std::string& flag) { return is_own(flag) ? dialog_flags[key].contains(flag) : global_events.contains(formats::to_lower(flag)); }, .set = [this, is_own, key](const std::string& flag, bool value)
+	return {.is_set = [this, is_own, key](const std::string& flag)
 	{
-		if (!is_own(flag)) set_event(formats::to_lower(flag), value);
+		if (is_own(flag)) return dialog_flags[key].contains(flag);
+		// everybody has an own way
+		const rpg::Path own_path = heroes[talker].path;
+		const std::optional<rpg::Path> path = find_path(flag);
+		if (path && (is_intro() || (own_path != rpg::Path::None && own_path != rpg::Path::Finished))) return own_path == *path;
+		return global_events.contains(formats::to_lower(flag));
+	}, .set = [this, is_own, key](const std::string& flag, bool value)
+	{
+		if (!is_own(flag))
+		{
+			if (const std::optional<rpg::Path> path = find_path(flag); path && value && is_intro()) choose_path(*path);
+			set_event(formats::to_lower(flag), value);
+		}
 		else if (value) dialog_flags[key].insert(flag);
 		else dialog_flags[key].erase(flag);
 	}, .can_read_minds = [this] { return rpg::get_skill_level(heroes[talker], mind_reading) > 0; }};
@@ -632,6 +647,8 @@ std::optional<Game::Speaker> Game::find_speaker(const DialogPlayer& player, cons
 
 void Game::begin_dialog(const std::string& name)
 {
+	// the one that leads out of the intro
+	if (is_intro() && formats::to_lower(name) == "tut_rhode_outro" && !can_leave_intro()) return;
 	// scenes tell their characters to talk even if they already do
 	if (dialog && formats::to_lower(dialog->get_dialog().name) == formats::to_lower(name)) return;
 	std::optional<world::Dialog> source = world::load_dialog(files, setup.episode, name);
@@ -977,13 +994,11 @@ std::size_t Game::add_player(rpg::Hero hero)
 		if (is_new)
 		{
 			begin_hero();
-			if (heroes.front().level > 1) set_hero_level(heroes.front().level);
-			equip_hero();
-			// what choosing a class in the intro gives
-			constexpr int class_stat_points = 3;
-			constexpr int class_skill_points = 1;
-			if (setup.episode == world::Episode::EgoDraconis) add_to_hero(class_stat_points, class_skill_points, 0);
+			if (setup.episode == world::Episode::FlamesOfVengeance) begin_experienced();
+			else if (!is_intro()) equip_hero();
+			if (rpg::get_skill_level(heroes.front(), mind_reading) > 0) rpg::give_skill_level(own_hero(), skill_data, mind_reading, 1);
 		}
+		finish_path();
 		// whoever comes is well rested
 		rpg::update_bonuses(own_hero(), item_data);
 		own_hero().health = float(rpg::get_max_health(own_hero()));

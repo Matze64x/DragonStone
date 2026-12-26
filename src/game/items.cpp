@@ -562,8 +562,7 @@ void Game::run_command(const PlayerInput::Command& command)
 			if (command.number >= std::size(all)) return;
 			int& stat = *all[command.number];
 			const bool is_raised = command.kind == Kind::RaiseStat;
-			// everybody begins with one of each
-			if (is_raised ? hero.stat_points <= 0 : stat <= 1) return;
+			if (is_raised ? hero.stat_points <= 0 : stat <= 0) return;
 			hero.stat_points += is_raised ? -1 : 1;
 			stat += is_raised ? 1 : -1;
 			hero.health = std::min(hero.health, float(rpg::get_max_health(hero)));

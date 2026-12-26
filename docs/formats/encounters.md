@@ -24,4 +24,6 @@ Many enemies aren't among the characters of a level. They appear in groups at ce
 The strength in these prototypes doesn't fit the levels: goblins with a strength of 3 are meant for level 21. How the original makes up for that isn't known. We use what enemies of the same level that stand in the levels have: all attributes are equal to the
 level, the damage is up to the level plus 4 and at least 60 % of that, and the experience is close to 1.8 x level² + 9.5 x level.
 
+With several players, each member is there once for each of them (`src/game/copies.cpp`), like the usual enemies that stand in the levels.
+
 The story can forbid a point (`TriggerPreventSpawning`) or let others appear at once (`TriggerForceRespawn`).

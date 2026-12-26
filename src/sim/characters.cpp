@@ -179,16 +179,6 @@ void Characters::hold(std::size_t index, bool is_held)
 	character.order.reset();
 }
 
-void Characters::strengthen_enemies(float factor)
-{
-	constexpr CharacterId first_player = 0;
-	for (std::size_t i = 0; i < characters.size(); i++)
-	{
-		Character& character = characters[i];
-		character.strength = are_enemies(first_player, to_id(i)) ? factor : 1.0f;
-	}
-}
-
 bool Characters::has_order(std::size_t index) const
 {
 	const Character& character = characters.at(index);

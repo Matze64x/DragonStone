@@ -383,7 +383,9 @@ TEST_CASE("enemies that die give experience and leave something behind")
 TEST_CASE("groups of enemies appear near the players and stay dead")
 {
 	const std::string episode = "Episodes\\Episode_1_Extended\\";
-	const TestElement prototype = make_element("Character", {{"UUID", "ARCH_Imp"}}, {make_element("BaseStats", {}, {make_element("Stat", {{"Type", "Strength"}, {"Value", "3"}})})});
+	const auto make_text = [](const std::string& name, const std::string& text) { return TestElement{.name = name, .attributes = {}, .children = {}, .text = text}; };
+	const TestElement prototype = make_element("Character", {{"UUID", "ARCH_Imp"}}, {make_element("BaseStats", {}, {make_element("Stat", {{"Type", "Strength"}, {"Value", "3"}})}), make_text("FactionName", "Evil")});
+	const TestElement rule = make_element("Rule", {{"First", "Evil"}, {"Second", "Player"}, {"Value", "0"}});
 	const auto make_point = [](const std::string& name, const std::string& x)
 	{
 		const TestElement place = make_element("Trigger_PointEncounter", {{"AreaName", "Cave"}}, {make_element("NiPoint3", {{"x", x}, {"y", "0"}, {"z", "0"}})});
@@ -394,6 +396,7 @@ TEST_CASE("groups of enemies appear near the players and stay dead")
 	const formats::GameFiles files({directory.write("a.dv2", make_archive({
 		{episode + "story\\story.div.osi", make_story()},
 		{episode + "rpgstats_characterprototypes.xml", make_xml(make_element("Characters", {}, {prototype}))},
+		{episode + "rpgstats_alignments.xml", make_xml(make_element("Alignments", {}, {make_element("Rules", {}, {rule}), make_element("Groups", {}, {})}))},
 		{episode + "rpgstats_encounters.xml", make_xml(make_element("Areas", {}, {make_element("Area", {{"ID", "cave"}}, {make_element("Encounter", {{"ID", "Imps"}, {"Freq", "10"}}, {member})})}))},
 		{episode + "Triggers\\a.xml", make_xml(make_element("CRpgStats_V2_TriggerManager", {}, {make_point("Near", "20"), make_point("Far", "500")}))},
 		{"Scripts\\CoreLibrary.lua", "--"},
@@ -439,6 +442,35 @@ TEST_CASE("groups of enemies appear near the players and stay dead")
 	read_messages(other);
 	wait(other);
 	CHECK(other.get_simulation()->get_characters()->get_count() == 1);
+
+	// with two players, everybody is there twice, but gives as much as before
+	game::Game shared(files, {});
+	shared.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	REQUIRE(shared.add_player({.experience = 1}) == 1);
+	shared.enter(level);
+	read_messages(shared);
+	wait(shared);
+	characters = shared.get_simulation()->get_characters();
+	REQUIRE(characters->get_count() == 4);
+	std::set<std::string> names;
+	for (std::size_t i = 0; i < 4; i++) names.insert(characters->get_source(i).name);
+	CHECK(names.size() == 4);
+	CHECK(std::ranges::count_if(names, [](const std::string& name) { return name.ends_with("/copy/1"); }) == 2);
+	const int64_t experience = shared.get_hero(0).experience;
+	for (std::size_t i = 0; i < 4; i++) characters->kill(i, 0);
+	wait(shared);
+	const int64_t gained = shared.get_hero(0).experience - experience;
+	CHECK(gained >= 2 * 455);
+	CHECK(gained <= 2 * 455 + 2);
+
+	// who comes back alone only finds the usual ones
+	const std::vector<std::byte> shared_save = game::write_save(shared.save());
+	game::Game alone(files, {});
+	alone.start(game::LevelRequest{.level_directory = "World/Valley/Main"});
+	alone.load(game::read_save(shared_save));
+	alone.enter(level);
+	wait(alone);
+	CHECK(alone.get_simulation()->get_characters()->get_count() == 2);
 }
 
 TEST_CASE("the Dragon Stone leads to the Battle Tower and back")

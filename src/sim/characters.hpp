@@ -266,8 +266,8 @@ public:
 	void cancel_orders(std::size_t character);
 	// besides turning around
 	bool has_order(std::size_t character) const;
-	// Enemies of the players can take so many times more. Has to be called again for new ones.
-	void strengthen_enemies(float factor);
+	// it can take so many times more
+	void set_strength(std::size_t character, float strength) { characters.at(character).strength = strength; }
 	// since the last call
 	std::vector<Report> take_reports();
 	std::vector<Effect> take_effects() { return std::exchange(effects, {}); }
@@ -507,7 +507,7 @@ private:
 		bool is_held = false;
 		// where it turns while it is held
 		std::optional<float> held_yaw;
-		// All damage is divided by it, see strengthen_enemies(). So its health stays what it is, whoever plays along.
+		// All damage is divided by it, see set_strength(). So its health stays what it is, whoever plays along.
 		float strength = 1.0f;
 		// until then, it does nothing after its script has ended
 		// of a building

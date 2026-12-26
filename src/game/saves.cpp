@@ -241,11 +241,13 @@ void Game::bring_back_characters()
 	for (const SaveData::Present& present : std::exchange(returning_characters, {}))
 	{
 		std::optional<std::size_t> character = characters.find_index(present.name);
+		// somebody has left in the meantime
+		if (is_copy(present.name) && !is_copy_needed(present.name)) continue;
 		if (!character)
 		{
 			const auto prototype = character_prototypes.find(present.prototype);
 			const auto source = all_characters.find(present.name);
-			std::optional<world::Character> enemy = make_encounter_enemy(present.name);
+			std::optional<world::Character> enemy = is_copy(present.name) ? make_copy(present.name) : make_encounter_enemy(present.name);
 			if (!enemy && prototype == character_prototypes.end() && source == all_characters.end()) continue;
 			world::Character added = enemy ? std::move(*enemy) : prototype == character_prototypes.end() ? source->second : prototype->second;
 			added.name = present.name;

@@ -197,22 +197,38 @@ void Game::handle_death(const sim::Characters::Report& report)
 	const std::string name = formats::to_lower(source.name);
 	character_records[name].is_dead = true;
 	const bool is_own_deed = is_player(report.attacker) || simulation->get_characters()->serves_players(report.attacker);
-	if (is_own_deed && source.combat.experience > 0)
+	// all of them together give as much as the original alone
+	const int count = count_copies(name);
+	bool is_first = true;
+	for (std::size_t i = 0; i < simulation->get_characters()->get_count() && count > 1; i++)
+	{
+		const std::string other = formats::to_lower(simulation->get_characters()->get_source(i).name);
+		if (i != report.character && simulation->get_characters()->get_state(i).is_dead && get_first_name(other) == get_first_name(name)) is_first = false;
+	}
+	const int experience = source.combat.experience > 0 ? std::max(int(std::lround(float(source.combat.experience) / float(count))), 1) : 0;
+	if (is_own_deed && experience > 0)
 	{
 		for_everyone([&]
 		{
-			show_notice(std::format("+ {} experience", source.combat.experience));
-			give_experience(source.combat.experience);
+			show_notice(std::format("+ {} experience", experience));
+			give_experience(experience);
 		});
 	}
 	if (source.building) return destroy_building(source, simulation->get_characters()->get_state(report.character).position);
 	ItemRecord& body = item_records[get_body_id(name)];
 	body.has_treasure = true;
 	body.position = simulation->get_characters()->get_state(report.character).position;
-	body.contents = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
-	for (std::size_t i = 1; i < heroes.size(); i++) sessions[i].contents[get_body_id(name)] = rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random);
+	const auto roll_treasure = [&]
+	{
+		const bool has_treasure = count == 1 || random.next_float() * float(count) < 1.0f;
+		return has_treasure ? rpg::roll_treasure(item_data, source.combat.treasure, std::max(source.combat.level, 1), random) : std::vector<rpg::ItemStack>();
+	};
+	body.contents = roll_treasure();
+	for (std::size_t i = 1; i < heroes.size(); i++) sessions[i].contents[get_body_id(name)] = roll_treasure();
 	leave_belongings(name);
-	const std::string victim = "CHARACTER_" + source.name;
+	// For the story, all of them are one, which has died with the first of them.
+	if (!is_first) return;
+	const std::string victim = "CHARACTER_" + (count > 1 ? get_first_name(name) : source.name);
 	const std::string prototype = "CHARACTERPROTOTYPE_" + source.prototype;
 	if (const std::string attacker = get_object(report.attacker); !attacker.empty())
 	{

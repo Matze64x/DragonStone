@@ -19,7 +19,28 @@ constexpr std::string_view name_start = "encounter/";
 // nobody sees them appear, as they are only drawn from closer by
 constexpr float appearance_distance = 80.0f;
 constexpr float forget_seconds = 600.0f;
+
+// Where somebody of a group stands. The number is that within the group, which is turned by its name.
+float get_angle(int number, const std::string& group)
+{
+	constexpr float golden_angle = 2.4f;
+	return float(number) * golden_angle + float(std::hash<std::string>()(group) % 628) / 100.0f;
+}
 } // namespace
+
+glm::vec3 Game::find_place_around(glm::vec3 middle, float radius, int number, const std::string& group) const
+{
+	constexpr float distance = 1.8f;
+	if (!collision) return middle;
+	const float angle = get_angle(number, group);
+	const glm::vec3 direction(std::sin(angle), std::cos(angle), 0.0f);
+	const float wanted = distance * std::sqrt(float(number));
+	const glm::vec3 start = middle + glm::vec3(0.0f, 0.0f, 1.0f);
+	const float free = collision->cast_ray(start, direction, wanted + radius).value_or(wanted + radius);
+	const glm::vec3 place = start + direction * std::max(free - radius, 0.0f);
+	// nobody has to stand over an abyss
+	return collision->cast_ray(place, glm::vec3(0.0f, 0.0f, -1.0f), 2.5f) ? place - glm::vec3(0.0f, 0.0f, 0.8f) : middle;
+}
 
 std::vector<std::string> Game::list_encounter_enemies(const std::string& point) const
 {
@@ -61,21 +82,10 @@ std::optional<world::Character> Game::make_encounter_enemy(const std::string& na
 		character.name = name;
 		character.level_directory = source->second.level_directory;
 		// they stand around the point
-		constexpr float distance = 1.8f;
-		constexpr float golden_angle = 2.4f;
-		const float angle = float(number) * golden_angle + float(std::hash<std::string>()(source->first) % 628) / 100.0f;
-		const glm::vec3 direction(std::sin(angle), std::cos(angle), 0.0f);
+		const float angle = get_angle(number, source->first);
 		character.position = source->second.position;
-		character.direction = direction;
-		if (number > 0)
-		{
-			const float wanted = distance * std::sqrt(float(number));
-			const glm::vec3 middle = character.position + glm::vec3(0.0f, 0.0f, 1.0f);
-			const float free = collision ? collision->cast_ray(middle, direction, wanted + character.radius).value_or(wanted + character.radius) : 0.0f;
-			const glm::vec3 place = middle + direction * std::max(free - character.radius, 0.0f);
-			// nobody has to stand over an abyss
-			if (collision && collision->cast_ray(place, glm::vec3(0.0f, 0.0f, -1.0f), 2.5f)) character.position = place - glm::vec3(0.0f, 0.0f, 0.8f);
-		}
+		character.direction = glm::vec3(std::sin(angle), std::cos(angle), 0.0f);
+		if (number > 0) character.position = find_place_around(character.position, character.radius, number, source->first);
 		return character;
 	}
 	return std::nullopt;
@@ -108,6 +118,7 @@ void Game::begin_encounter(const std::string& point)
 		equip(*enemy);
 		characters.add(std::move(*enemy));
 	}
+	add_copies();
 }
 
 void Game::tick_encounters()
@@ -141,6 +152,7 @@ void Game::repeat_encounter(const std::string& point)
 	for (const std::string& name : list_encounter_enemies(point))
 	{
 		character_records.erase(name);
+		std::erase_if(character_records, [&](const auto& entry) { return is_copy(entry.first) && get_first_name(entry.first) == name; });
 	}
 	record.choice.reset();
 	record.round++;

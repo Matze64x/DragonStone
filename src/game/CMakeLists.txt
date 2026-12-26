@@ -2,6 +2,7 @@ add_library(game STATIC
 	archive.hpp
 	buildings.cpp
 	cheats.cpp
+	copies.cpp
 	creature.cpp
 	dialog_player.cpp
 	dialog_player.hpp

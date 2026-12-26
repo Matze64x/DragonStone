@@ -209,6 +209,9 @@ struct Cheats
 	bool is_dragon_allowed = false;
 };
 
+// the characters that a story mentions, by their names in lower case
+std::unordered_set<std::string> find_story_characters(const formats::OsirisStory& story);
+
 // The whole campaign: the level where the players are, and everything that is kept while they are elsewhere. It shows nothing by itself. Levels are loaded by whoever
 // runs it, as they are needed for the pictures as well.
 class Game : private story::StoryHost
@@ -575,6 +578,8 @@ private:
 	Setup setup;
 	formats::OsirisStory story;
 	std::unique_ptr<story::StoryMachine> story_machine;
+	// whom it mentions, by their names in lower case
+	std::unordered_set<std::string> story_characters;
 	std::unordered_map<std::string, void (Game::*)(Values)> story_calls;
 	std::unordered_map<std::string, world::Character> all_characters;
 	std::unordered_map<std::string, world::Character> character_prototypes;
@@ -1088,6 +1093,20 @@ private:
 	// The enemy with such a name, if it is one of an encounter: "encounter/<point>/<round>/<number>".
 	std::optional<world::Character> make_encounter_enemy(const std::string& name) const;
 	std::vector<std::string> list_encounter_enemies(const std::string& point) const;
+	// a free place next to others of a group, whose numbers begin with 1
+	glm::vec3 find_place_around(glm::vec3 middle, float radius, int number, const std::string& group) const;
+	// see copies.cpp; all names are in lower case
+	static bool is_copy(const std::string& name);
+	// that of the original
+	static std::string get_first_name(const std::string& name);
+	bool is_usual_enemy(const world::Character& character) const;
+	std::optional<world::Character> make_copy(const std::string& name) const;
+	// whether there are as many players
+	bool is_copy_needed(const std::string& name) const;
+	// how many of them there are in the level, with the original and the dead ones; 1 for all others
+	int count_copies(const std::string& name) const;
+	void add_copies();
+	void strengthen_enemies();
 	void call_prevent_encounter(Values parameters);
 	void call_repeat_encounter(Values parameters);
 	void afflict_player(std::size_t player, const sim::Condition& condition);

@@ -64,6 +64,7 @@ Game::Game(const formats::GameFiles& files, Setup new_setup) : files(files), set
 	if (!entry) throw std::runtime_error(std::format("The game has no file \"{}\"", name));
 	story = formats::read_osiris(files.read(*entry));
 	story_machine = std::make_unique<story::StoryMachine>(story, static_cast<story::StoryHost&>(*this));
+	story_characters = find_story_characters(story);
 	add_story_calls();
 	for (auto& [character_name, character] : all_characters) equip(character);
 	for (auto& [character_name, character] : character_prototypes) equip(character);
@@ -166,6 +167,7 @@ void Game::enter(const world::Level& new_level)
 	for (const auto& [name, record] : character_records) names.push_back(name);
 	for (const std::string& name : names) update_character(name);
 	bring_back_characters();
+	add_copies();
 	update_escorts();
 	restore_item_places();
 	for (const std::string& name : hidden_scenery) collision->set_solid("scenery/" + name, false);
@@ -325,10 +327,8 @@ void Game::tick(std::span<const PlayerInput> inputs)
 	tick_buildings();
 	for_all([&](std::size_t) { tick_hiding(); tick_auras(); });
 	tick_help();
-	// Two are more than twice as good as one, as enemies only fight with one of them at a time. The health makes up for that; a blow hurts as much as ever.
-	constexpr float health_per_player = 0.7f;
 	constexpr uint64_t strength_interval = 15;
-	if (tick_count % strength_interval == 0) simulation->get_characters()->strengthen_enemies(1.0f + health_per_player * float(heroes.size() - 1));
+	if (tick_count % strength_interval == 0) strengthen_enemies();
 	tick_creature();
 	tick_dialogs();
 	tick_timers();
